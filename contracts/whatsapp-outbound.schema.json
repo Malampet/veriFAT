@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/whatsapp-outbound.schema.json",
+  "title": "veriFAT WhatsApp Outbound Contract (GoWA)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "provider",
+    "cadences",
+    "layout_rules",
+    "security_rules",
+    "idempotency_policy"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "whatsapp-outbound/1"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["approved"]
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gateway_type", "auth_mode", "device_header", "send_endpoint", "pairing_endpoint"],
+      "properties": {
+        "gateway_type": { "const": "gowa_rest_multidevice" },
+        "auth_mode": { "const": "http_basic_auth" },
+        "device_header": { "const": "X-Device-Id" },
+        "send_endpoint": { "const": "/send/message" },
+        "pairing_endpoint": { "const": "/app/login-with-code" }
+      }
+    },
+    "cadences": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "string",
+        "enum": ["daily", "weekly", "monthly", "quarterly", "annual"]
+      }
+    },
+    "layout_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vertical_one_point_per_line", "pipe_character_allowed", "emoji_allowed", "em_en_dash_allowed"],
+      "properties": {
+        "vertical_one_point_per_line": { "const": true },
+        "pipe_character_allowed": { "const": false },
+        "emoji_allowed": { "const": false },
+        "em_en_dash_allowed": { "const": false }
+      }
+    },
+    "security_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pii_guard_fail_closed", "one_way_outbound_only", "autoreply_disabled"],
+      "properties": {
+        "pii_guard_fail_closed": { "const": true },
+        "one_way_outbound_only": { "const": true },
+        "autoreply_disabled": { "const": true }
+      }
+    },
+    "idempotency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receipt_store", "atomic_write", "scope_per_recipient", "key_pattern"],
+      "properties": {
+        "receipt_store": { "type": "string", "minLength": 1 },
+        "atomic_write": { "const": true },
+        "scope_per_recipient": { "const": true },
+        "key_pattern": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

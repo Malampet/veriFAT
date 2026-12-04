@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>veriFAT: Asisten Otomatis Keuangan, Akuntansi, dan Pajak untuk Pemilik Bisnis</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #071612;
+      --dot: rgba(122, 206, 174, 0.12);
+      --panel: #0C211B;
+      --panel-alt: #091914;
+      --panel-elev: #102B23;
+      --border: #1F5443;
+      --border-soft: #163C30;
+      --text: #EDF5F1;
+      --text-body: #C2D8CE;
+      --muted: #87AEA0;
+      --emerald: #4FB892;
+      --emerald-soft: #13352A;
+      --emerald-ink: #9ED9C3;
+      --copper: #E68B67;
+      --copper-bg: #2E1B16;
+      --copper-ink: #F7C6B3;
+      --nav-bg: rgba(7, 22, 18, 0.94);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      font-family: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    body { margin: 0; background-color: var(--bg); color: var(--text); overflow-x: hidden; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+    .page-shell {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      color: var(--text);
+    }
+    #themeToggle:checked ~ .page-shell {
+      --bg: #F4F7F5;
+      --dot: rgba(15, 76, 58, 0.08);
+      --panel: #FFFFFF;
+      --panel-alt: #EDF3F0;
+      --panel-elev: #E6F0EC;
+      --border: #C4D8D0;
+      --border-soft: #D7E5DF;
+      --text: #0C211B;
+      --text-body: #234036;
+      --muted: #4A6A5F;
+      --emerald: #127355;
+      --emerald-soft: #E3F3EC;
+      --emerald-ink: #0D5640;
+      --copper: #B8522E;
+      --copper-bg: #FDF0EB;
+      --copper-ink: #8E3A1C;
+      --nav-bg: rgba(244, 247, 245, 0.95);
+    }
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--nav-bg);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); text-decoration: none; }
+    .brand-badge {
+      background: var(--emerald-soft);
+      border: 1px solid var(--border);
+      color: var(--emerald-ink);
+      font-size: 0.75rem;
+      padding: 2px 10px;
+      border-radius: 999px;
+    }
+    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; font-size: 0.88rem; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-weight: 500; }
+    .nav-links a:hover { color: var(--emerald); }
+    .theme-btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-elev);
+      color: var(--emerald-ink);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+    main { max-width: 1120px; margin: 0 auto; padding: 38px 24px 80px; }
+    .hero {
+      background: linear-gradient(135deg, var(--panel) 0%, var(--panel-elev) 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px 38px 34px;
+      margin-bottom: 30px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--copper);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: clamp(2.2rem, 4.2vw, 3.2rem);
+      line-height: 1.12;
+      font-weight: 400;
+      margin: 0 0 14px;
+      color: var(--text);
+    }
+    .hero-sub { color: var(--text-body); max-width: 780px; margin: 0 0 26px; font-size: 1.02rem; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .kpi-card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 1.32rem; font-weight: 600; color: var(--emerald-ink); margin: 4px 0 2px; }
+    .kpi-note { font-size: 0.84rem; color: var(--text-body); }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 28px 30px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 1.85rem;
+      font-weight: 400;
+      margin: 0 0 8px;
+      color: var(--text);
+    }
+    .sec-lead { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    h3 { font-size: 1.06rem; margin: 0 0 8px; color: var(--emerald-ink); }
+    p { margin: 0 0 12px; color: var(--text-body); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card-copper {
+      background: var(--copper-bg);
+      border: 1px solid var(--copper);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card-copper h3 { color: var(--copper-ink); }
+    ul { margin: 6px 0 0; padding-left: 20px; color: var(--text-body); }
+    li { margin-bottom: 7px; }
+    .svg-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 18px;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+    th { background: var(--panel-alt); color: var(--emerald-ink); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    td { color: var(--text-body); }
+    .table-wrap { overflow-x: auto; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-soft);
+    }
+  </style>
+</head>
+<body>
+<input type="checkbox" id="themeToggle" class="sr-only">
+<div class="page-shell">
+  <header class="top-nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <span>veriFAT</span>
+        <span class="brand-badge">Ringkasan Solusi</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#alur">Cara Kerja Umum</a>
+        <a href="#kapabilitas">Kapabilitas Utama</a>
+        <a href="#jaminan">Keamanan &amp; Akurasi</a>
+        <a href="#penerapan">Skala Penerapan</a>
+        <label for="themeToggle" class="theme-btn">Ganti Tema</label>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <span class="eyebrow">Sistem Otomasi Keuangan, Akuntansi, dan Pajak</span>
+      <h1>Laporan Keuangan Rapi, Terverifikasi, dan Siap Diputuskan Direksi</h1>
+      <p class="hero-sub">
+        <strong>veriFAT</strong> membantu pemilik bisnis dan grup usaha mengubah data pencatatan operasional menjadi laporan keuangan lengkap, simulasi keputusan manajemen, konsolidasi multi-unit, serta ringkasan rutin di WhatsApp tanpa proses rekap manual yang berulang.
+      </p>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Paket Laporan Lengkap</div>
+          <div class="kpi-val">5 Laporan Terpadu</div>
+          <div class="kpi-note">Laba Rugi, Arus Kas, Proyeksi Kas, Neraca, dan Rekap Pajak</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Skala Bisnis</div>
+          <div class="kpi-val">1 Unit hingga Grup</div>
+          <div class="kpi-note">Mendukung konsolidasi multi-unit lintas sektor usaha</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Pemantauan Direksi</div>
+          <div class="kpi-val">WhatsApp Terjadwal</div>
+          <div class="kpi-note">Ringkasan Harian, Mingguan, Bulanan, hingga Tahunan</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Standar Pengendalian</div>
+          <div class="kpi-val">Teruji &amp; Terlindungi</div>
+          <div class="kpi-note">Pemeriksaan keseimbangan otomatis dan proteksi data pribadi</div>
+        </div>
+      </div>
+    </div>
+
+    <section id="alur">
+      <h2>1. Alur Kerja Umum dari Data ke Keputusan</h2>
+      <p class="sec-lead">Tim operasional tetap mencatat seperti biasa; veriFAT merapikan, memeriksa keseimbangan, lalu menyajikan laporan siap baca bagi manajemen.</p>
+      <div class="svg-box">
+        <svg viewBox="0 0 980 140" width="100%" role="img" aria-label="Alur Umum Layanan veriFAT">
+          <defs>
+            <marker id="arrPub" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4FB892"/>
+            </marker>
+          </defs>
+          <rect x="12" y="25" width="210" height="88" rx="10" fill="#102B23" stroke="#4FB892" stroke-width="1.5"/>
+          <text x="117" y="56" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">1. Data Operasional</text>
+          <text x="117" y="76" text-anchor="middle" fill="#9ED9C3" font-size="11">Catatan kas, penjualan,</text>
+          <text x="117" y="93" text-anchor="middle" fill="#9ED9C3" font-size="11">belanja, dan pembukuan</text>
+
+          <line x1="222" y1="69" x2="258" y2="69" stroke="#4FB892" stroke-width="1.8" marker-end="url(#arrPub)"/>
+
+          <rect x="261" y="25" width="210" height="88" rx="10" fill="#102B23" stroke="#4FB892" stroke-width="1.5"/>
+          <text x="366" y="56" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">2. Validasi Otomatis</text>
+          <text x="366" y="76" text-anchor="middle" fill="#9ED9C3" font-size="11">Uji keseimbangan angka</text>
+          <text x="366" y="93" text-anchor="middle" fill="#9ED9C3" font-size="11">dan deteksi anomali dini</text>
+
+          <line x1="471" y1="69" x2="507" y2="69" stroke="#4FB892" stroke-width="1.8" marker-end="url(#arrPub)"/>
+
+          <rect x="510" y="25" width="215" height="88" rx="10" fill="#102B23" stroke="#E68B67" stroke-width="1.5"/>
+          <text x="617" y="56" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">3. Analisis &amp; Laporan</text>
+          <text x="617" y="76" text-anchor="middle" fill="#F7C6B3" font-size="11">Ruang analisis terpisah</text>
+          <text x="617" y="93" text-anchor="middle" fill="#F7C6B3" font-size="11">dan laporan direksi siap cetak</text>
+
+          <line x1="725" y1="69" x2="761" y2="69" stroke="#E68B67" stroke-width="1.8" marker-end="url(#arrPub)"/>
+
+          <rect x="764" y="25" width="204" height="88" rx="10" fill="#2E1B16" stroke="#E68B67" stroke-width="1.5"/>
+          <text x="866" y="56" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">4. Ringkasan WhatsApp</text>
+          <text x="866" y="76" text-anchor="middle" fill="#F7C6B3" font-size="11">Laporan ringkas terjadwal</text>
+          <text x="866" y="93" text-anchor="middle" fill="#F7C6B3" font-size="11">langsung ke gawai direksi</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="kapabilitas">
+      <h2>2. Empat Pilar Kapabilitas Utama</h2>
+      <p class="sec-lead">Dirancang untuk menjawab kebutuhan nyata tim keuangan sekaligus kecepatan baca pemilik bisnis.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Lima Laporan Keuangan Terpadu</h3>
+          <p>Setiap siklus pelaporan menghasilkan Laba Rugi, Arus Kas, Proyeksi Kas 6 Bulan, Neraca, dan Rekap Kewajiban Pajak dalam tampilan rapi siap cetak beserta grafik tren yang mudah dibaca.</p>
+        </div>
+        <div class="card">
+          <h3>Ruang Analisis dan Simulasi Keputusan</h3>
+          <p>Dilengkapi ruang kerja analisis terpisah agar manajemen dapat menguji skenario perubahan penjualan, efisiensi biaya, atau rencana ekspansi tanpa mengganggu angka laporan resmi.</p>
+        </div>
+        <div class="card">
+          <h3>Konsolidasi Grup Multi-Unit Usaha</h3>
+          <p>Menggabungkan kinerja banyak unit bisnis lintas sektor secara otomatis, menghapus transaksi internal antarunit agar tidak tercatat ganda, dan menyusun pemeringkatan kinerja secara adil.</p>
+        </div>
+        <div class="card-copper">
+          <h3>Ringkasan WhatsApp Terjadwal</h3>
+          <p>Menyajikan posisi kas harian, peringatan tagihan jatuh tempo mingguan, serta ringkasan kinerja bulanan dan tahunan dalam format ringkas yang nyaman dibaca di layar ponsel.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="jaminan">
+      <h2>3. Standar Akurasi, Transparansi, dan Keamanan Data</h2>
+      <p class="sec-lead">Kepercayaan direksi dibangun dari angka yang dapat dipertanggungjawabkan dan pengendalian yang ketat.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3>Keseimbangan Terverifikasi</h3>
+          <p>Setiap laporan melewati pemeriksaan silang otomatis antara laba rugi, arus kas, neraca, dan pajak sebelum diserahkan kepada manajemen.</p>
+        </div>
+        <div class="card">
+          <h3>Komparasi Periode yang Jujur</h3>
+          <p>Perbandingan bulanan, triwulanan, hingga tahunan selalu berbasis data aktual yang setara. Jika data pembanding belum tersedia, sistem menyatakannya secara terbuka tanpa angka perkiraan.</p>
+        </div>
+        <div class="card">
+          <h3>Privasi dan Kendali Penuh</h3>
+          <p>Informasi sensitif seperti nomor rekening, telepon, dan data identitas disaring otomatis sebelum keluar ke pesan ringkasan. Keputusan final dan pelaporan pajak resmi tetap sepenuhnya di tangan perusahaan.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="penerapan">
+      <h2>4. Ringkasan Cakupan Siklus dan Skala Penerapan</h2>
+      <p class="sec-lead">Fleksibel untuk perusahaan tunggal yang sedang bertumbuh maupun grup induk dengan banyak lini usaha.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Siklus Pelaporan</th><th>Fokus Utama bagi Manajemen</th><th>Media Penyajian</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Harian</strong></td><td>Posisi kas likuid, arus kas harian, belanja harian, dan deteksi kenaikan harga beli pemasok.</td><td>Ringkasan WhatsApp Terjadwal</td></tr>
+            <tr><td><strong>Mingguan</strong></td><td>Arus kas pekanan, proyeksi kas jangka pendek, dan pemantauan tagihan pemasok jatuh tempo.</td><td>Ringkasan WhatsApp Terjadwal</td></tr>
+            <tr><td><strong>Bulanan</strong></td><td>Realisasi kinerja vs anggaran, margin usaha, proyeksi kas 6 bulan, dan cadangan pajak.</td><td>Laporan Resmi + Ruang Analisis + WhatsApp</td></tr>
+            <tr><td><strong>Triwulanan &amp; Tahunan</strong></td><td>Evaluasi strategis lintas kuartal/tahun, kinerja portofolio grup, dan rencana kerja tahun berikutnya.</td><td>Laporan Resmi + Konsolidasi Grup + WhatsApp</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      veriFAT | Solusi Otomasi Keuangan, Akuntansi, dan Pajak untuk Pemilik Bisnis dan Grup Usaha
+    </footer>
+  </main>
+</div>
+</body>
+</html>

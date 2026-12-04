@@ -1,0 +1,104 @@
+{
+  "schema_version": "group-consolidation-map/1",
+  "company_id": "induk_group_01",
+  "group_chart_version": "1.0.0",
+  "fat_reports": [
+    "Laba Rugi",
+    "Arus Kas",
+    "Proyeksi Kas",
+    "Neraca",
+    "Pajak"
+  ],
+  "canonical_accounts": [
+    {
+      "group_account_code": "GRP-1100",
+      "group_account_name": "Kas dan Setara Kas",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-1290",
+      "group_account_name": "Piutang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-2190",
+      "group_account_name": "Utang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-4100",
+      "group_account_name": "Pendapatan Usaha Pihak Ketiga",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-4900",
+      "group_account_name": "Pendapatan Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-5100",
+      "group_account_name": "Beban Pokok Pendapatan",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-5900",
+      "group_account_name": "Beban Pokok Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6100",
+      "group_account_name": "Beban Gaji dan Tunjangan Tetap",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6200",
+      "group_account_name": "Beban Sewa dan Utilitas",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6300",
+      "group_account_name": "Beban Penyusutan dan Amortisasi",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6900",
+      "group_account_name": "Beban Jasa Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-7100",
+      "group_account_name": "Beban dan Cadangan Pajak",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    }
+  ],
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  }
+}

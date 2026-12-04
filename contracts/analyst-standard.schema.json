@@ -1,0 +1,370 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:analyst-standard:1",
+  "title": "Kontrak Standar Ruang Kerja Analitik 04 - Analyst veriFAT_1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "file_naming",
+    "cycle_dependency_policy",
+    "numeric_coloring_policy",
+    "period_comparison_policy",
+    "workbook_structure",
+    "visual_palette_hex",
+    "main_fat_tabs_layout",
+    "curated_findings_block",
+    "consolidated_analytical_tabs",
+    "whatif_simulator",
+    "data_mirror_bridge",
+    "formula_hygiene",
+    "forbidden_elements"
+  ],
+  "properties": {
+    "schema_version": { "const": "analyst-standard/1" },
+    "status": { "const": "approved" },
+    "file_naming": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern_monthly", "pattern_quarterly", "pattern_annual", "reference_live_id", "folder_hierarchy"],
+      "properties": {
+        "pattern_monthly": { "const": "<Nama Merek>_analyst_<MM/YY>" },
+        "pattern_quarterly": { "const": "<Nama Merek>_analyst_Q<1-4>/<YY>" },
+        "pattern_annual": { "const": "<Nama Merek>_analyst_FY/<YY>" },
+        "reference_live_id": { "type": "string", "minLength": 10 },
+        "folder_hierarchy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["monthly_subpath", "quarterly_subpath", "annual_subpath", "lazy_create_on_demand"],
+          "properties": {
+            "monthly_subpath": { "const": "Bulanan/<YYYY>" },
+            "quarterly_subpath": { "const": "Triwulanan/<YYYY>" },
+            "annual_subpath": { "const": "Tahunan" },
+            "lazy_create_on_demand": { "const": true }
+          }
+        }
+      }
+    },
+    "cycle_dependency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "check_existing_before_build",
+        "quarterly_requires_component_months",
+        "annual_requires_component_months",
+        "annual_requires_component_quarters",
+        "skip_existing_forward_cycles",
+        "allow_explicit_user_override_skip_components",
+        "operational_start_period",
+        "historical_quarterly_only",
+        "allow_explicit_historical_monthly_override",
+        "execution_order",
+        "resolver_function"
+      ],
+      "properties": {
+        "check_existing_before_build": { "const": true },
+        "quarterly_requires_component_months": { "const": true },
+        "annual_requires_component_months": { "const": true },
+        "annual_requires_component_quarters": { "const": true },
+        "skip_existing_forward_cycles": { "const": true },
+        "allow_explicit_user_override_skip_components": { "const": true },
+        "operational_start_period": { "type": "string", "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+        "historical_quarterly_only": { "const": true },
+        "allow_explicit_historical_monthly_override": { "const": true },
+        "execution_order": { "const": "chronological_monthly_then_quarterly_then_annual" },
+        "resolver_function": { "const": "engine.plan_cycle_production_sequence" }
+      }
+    },
+    "numeric_coloring_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "green_red_only_for_versus_columns",
+        "allowed_versus_column_patterns",
+        "non_versus_numeric_green_red_allowed"
+      ],
+      "properties": {
+        "green_red_only_for_versus_columns": { "const": true },
+        "allowed_versus_column_patterns": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "type": "string" }
+        },
+        "non_versus_numeric_green_red_allowed": { "const": false }
+      }
+    },
+    "period_comparison_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "static_py_proxy_allowed",
+        "missing_comparator_fallback",
+        "monthly",
+        "quarterly",
+        "annual"
+      ],
+      "properties": {
+        "static_py_proxy_allowed": { "const": false },
+        "missing_comparator_fallback": { "const": "n.a." },
+        "monthly": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "MoM" },
+            "neraca_points": { "type": "array", "const": ["M-2", "M-1", "M"] },
+            "trend_window": { "const": "6_actual_months" }
+          }
+        },
+        "quarterly": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "QoQ" },
+            "neraca_points": { "type": "array", "const": ["Q-2", "Q-1", "Qx"] },
+            "trend_window": { "const": "4_actual_quarters" }
+          }
+        },
+        "annual": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "YoY_FY" },
+            "neraca_points": { "type": "array", "const": ["FY-2", "FY-1", "FY"] },
+            "trend_window": { "const": "4_actual_quarters" }
+          }
+        }
+      }
+    },
+    "workbook_structure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_sheets", "ordered_sheets", "hidden_sheets", "frozen_columns_main_fat"],
+      "properties": {
+        "total_sheets": { "type": "integer", "const": 11 },
+        "ordered_sheets": {
+          "type": "array",
+          "minItems": 11,
+          "maxItems": 11,
+          "items": { "type": "string" }
+        },
+        "hidden_sheets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "frozen_columns_main_fat": { "type": "integer", "const": 4 }
+      }
+    },
+    "visual_palette_hex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "header_teal",
+        "subtotal_bg",
+        "favorable_bg",
+        "favorable_txt",
+        "unfavorable_bg",
+        "unfavorable_txt",
+        "warning_amber_bg",
+        "warning_amber_txt",
+        "zebra_bg",
+        "input_yellow_bg"
+      ],
+      "properties": {
+        "header_teal": { "const": "#0F3D3E" },
+        "subtotal_bg": { "const": "#E6F4F1" },
+        "favorable_bg": { "const": "#DCFCE7" },
+        "favorable_txt": { "const": "#166534" },
+        "unfavorable_bg": { "const": "#FEE2E2" },
+        "unfavorable_txt": { "const": "#991B1B" },
+        "warning_amber_bg": { "const": "#FEF3C7" },
+        "warning_amber_txt": { "const": "#92400E" },
+        "zebra_bg": { "const": "#F8FAFC" },
+        "input_yellow_bg": { "const": "#FFFBEB" }
+      }
+    },
+    "main_fat_tabs_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tabs",
+        "monthly_columns_count",
+        "monthly_column_range",
+        "monthly_blocks",
+        "quarterly_annual_extra_right_blocks",
+        "quarterly_annual_below_table_blocks",
+        "extra_qtd_columns_allowed",
+        "fva_matches_bva_conditional_formatting",
+        "fva_pct_required",
+        "polarity_sign_required",
+        "nm_ratio_guard_required"
+      ],
+      "properties": {
+        "tabs": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": { "enum": ["Laba_Rugi", "Neraca", "Arus_Kas", "Proyeksi_Kas", "Pajak"] }
+        },
+        "monthly_columns_count": { "type": "integer", "const": 18 },
+        "monthly_column_range": { "const": "A:R" },
+        "monthly_blocks": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string" }
+        },
+        "quarterly_annual_extra_right_blocks": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string" }
+        },
+        "quarterly_annual_below_table_blocks": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "type": "string" }
+        },
+        "extra_qtd_columns_allowed": { "const": false },
+        "fva_matches_bva_conditional_formatting": { "const": true },
+        "fva_pct_required": { "const": true },
+        "polarity_sign_required": { "const": true },
+        "nm_ratio_guard_required": { "const": true }
+      }
+    },
+    "curated_findings_block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placement",
+        "candidates_per_report",
+        "default_checked_count",
+        "recommended_max_checked_for_a4",
+        "checkbox_validation_type",
+        "priority_levels",
+        "columns_split_respects_frozen_boundary",
+        "live_bridge_range",
+        "curated_findings_contract",
+        "required_authoring_skills",
+        "fabricated_numbers_allowed"
+      ],
+      "properties": {
+        "placement": { "const": "below_main_table_above_quarterly_blocks" },
+        "candidates_per_report": { "type": "integer", "const": 4 },
+        "default_checked_count": { "type": "integer", "const": 2 },
+        "recommended_max_checked_for_a4": { "type": "integer", "const": 3 },
+        "checkbox_validation_type": { "const": "BOOLEAN" },
+        "priority_levels": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "enum": ["Tinggi", "Sedang", "Pantau"] }
+        },
+        "columns_split_respects_frozen_boundary": { "const": true },
+        "live_bridge_range": { "const": "Data_Deret_12B!A78:H97" },
+        "curated_findings_contract": { "const": "curated-findings/1" },
+        "required_authoring_skills": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "fpa-analytical-forecasting-core",
+              "humanizer-indonesia",
+              "antislop-copywriting"
+            ]
+          }
+        },
+        "fabricated_numbers_allowed": { "const": false }
+      }
+    },
+    "consolidated_analytical_tabs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["analisis_pendukung_blocks", "skenario_dan_target_blocks"],
+      "properties": {
+        "analisis_pendukung_blocks": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "string" }
+        },
+        "skenario_dan_target_blocks": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "whatif_simulator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sheet_name",
+        "design_option",
+        "is_simulation_isolated",
+        "period_selector_cell",
+        "supported_period_scopes",
+        "blocks",
+        "budget_comparison_row_required",
+        "sensitivity_matrix_dimensions"
+      ],
+      "properties": {
+        "sheet_name": { "const": "Simulasi_WhatIf" },
+        "design_option": { "const": "Opsi 3" },
+        "is_simulation_isolated": { "const": true },
+        "period_selector_cell": { "const": "B6" },
+        "supported_period_scopes": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "type": "string" }
+        },
+        "blocks": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "string" }
+        },
+        "budget_comparison_row_required": { "const": true },
+        "sensitivity_matrix_dimensions": { "const": "5x5" }
+      }
+    },
+    "data_mirror_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sheet_name", "hidden", "total_rows", "fat_mirror_ranges", "curated_findings_range", "period_comparison_range"],
+      "properties": {
+        "sheet_name": { "const": "Data_Deret_12B" },
+        "hidden": { "const": true },
+        "total_rows": { "type": "integer", "minimum": 146 },
+        "fat_mirror_ranges": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": { "type": "string" }
+        },
+        "curated_findings_range": { "const": "A78:H97" },
+        "period_comparison_range": { "const": "A100:N145" }
+      }
+    },
+    "formula_hygiene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["volatile_indirect_allowed", "volatile_offset_allowed", "dangerous_llm_code_allowed"],
+      "properties": {
+        "volatile_indirect_allowed": { "const": false },
+        "volatile_offset_allowed": { "const": false },
+        "dangerous_llm_code_allowed": { "const": false }
+      }
+    },
+    "forbidden_elements": {
+      "type": "array",
+      "minItems": 5,
+      "items": { "type": "string" }
+    }
+  }
+}

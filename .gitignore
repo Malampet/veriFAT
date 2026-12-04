@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+*.duckdb
+*.duckdb.wal
+whatsapp_gateway/storages/
+state/**
+!state/**/
+!state/**/.gitkeep
+reports/**
+!reports/**/
+!reports/**/.gitkeep

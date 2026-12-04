@@ -1,0 +1,111 @@
+{
+  "schema_version": "group-coa-map/1",
+  "company_id": "induk_group_01",
+  "entity_id": "bu_01_fnb",
+  "group_chart_version": "1.0.0",
+  "unmapped_account_policy": "quarantine_and_block",
+  "mappings": [
+    {
+      "local_account_code": "4010-SALES",
+      "local_account_name": "Pendapatan Penjualan Outlet",
+      "group_account_code": "GRP-4100",
+      "group_account_name": "Pendapatan Usaha Pihak Ketiga",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum",
+      "is_intercompany_eligible": false,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "4090-IC-REV",
+      "local_account_name": "Pendapatan Katering Antar-Unit",
+      "group_account_code": "GRP-4900",
+      "group_account_name": "Pendapatan Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum",
+      "is_intercompany_eligible": true,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "5010-COGS",
+      "local_account_name": "Harga Pokok Bahan Baku",
+      "group_account_code": "GRP-5100",
+      "group_account_name": "Beban Pokok Pendapatan",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum",
+      "is_intercompany_eligible": false,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "5090-IC-COGS",
+      "local_account_name": "Pembelian Bahan dari Unit Distribusi",
+      "group_account_code": "GRP-5900",
+      "group_account_name": "Beban Pokok Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum",
+      "is_intercompany_eligible": true,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "1010-CASH",
+      "local_account_name": "Kas dan Bank Operasional",
+      "group_account_code": "GRP-1100",
+      "group_account_name": "Kas dan Setara Kas",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance",
+      "is_intercompany_eligible": false,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "1190-IC-AR",
+      "local_account_name": "Piutang Antar-Unit",
+      "group_account_code": "GRP-1290",
+      "group_account_name": "Piutang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance",
+      "is_intercompany_eligible": true,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "2190-IC-AP",
+      "local_account_name": "Utang Antar-Unit",
+      "group_account_code": "GRP-2190",
+      "group_account_name": "Utang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance",
+      "is_intercompany_eligible": true,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    },
+    {
+      "local_account_code": "7010-TAX",
+      "local_account_name": "Cadangan Pajak Penghasilan",
+      "group_account_code": "GRP-7100",
+      "group_account_name": "Beban dan Cadangan Pajak",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum",
+      "is_intercompany_eligible": false,
+      "effective_from": "2026-01-01",
+      "effective_to": null
+    }
+  ],
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  }
+}

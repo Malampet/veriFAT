@@ -1,0 +1,35 @@
+{
+  "schema_version": "whatsapp-outbound/1",
+  "status": "approved",
+  "provider": {
+    "gateway_type": "gowa_rest_multidevice",
+    "auth_mode": "http_basic_auth",
+    "device_header": "X-Device-Id",
+    "send_endpoint": "/send/message",
+    "pairing_endpoint": "/app/login-with-code"
+  },
+  "cadences": [
+    "daily",
+    "weekly",
+    "monthly",
+    "quarterly",
+    "annual"
+  ],
+  "layout_rules": {
+    "vertical_one_point_per_line": true,
+    "pipe_character_allowed": false,
+    "emoji_allowed": false,
+    "em_en_dash_allowed": false
+  },
+  "security_rules": {
+    "pii_guard_fail_closed": true,
+    "one_way_outbound_only": true,
+    "autoreply_disabled": true
+  },
+  "idempotency_policy": {
+    "receipt_store": "state/wa_delivery_receipts.json",
+    "atomic_write": true,
+    "scope_per_recipient": true,
+    "key_pattern": "<company_id>|<ref_key>|<msg_type>|rcpt:<sha256_8>"
+  }
+}

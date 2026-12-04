@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:learning-instincts:1",
+  "title": "veriFAT Continuous Learning Instincts per Company",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "company_id",
+    "updated_at_utc",
+    "isolation_policy",
+    "instincts"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "learning-instincts/1"
+    },
+    "company_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]{3,64}$"
+    },
+    "updated_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "isolation_policy": {
+      "type": "string",
+      "const": "strict_single_company_local_only"
+    },
+    "instincts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/instinctItem"
+      }
+    }
+  },
+  "$defs": {
+    "instinctItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instinct_id",
+        "company_id",
+        "scope_area",
+        "trigger_pattern",
+        "proposed_action",
+        "confidence_score",
+        "evidence_count",
+        "source_period_id",
+        "promotion_gate_status",
+        "pii_checked"
+      ],
+      "properties": {
+        "instinct_id": {
+          "type": "string",
+          "pattern": "^INST-[A-Z0-9_]{3,40}$"
+        },
+        "company_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]{3,64}$"
+        },
+        "entity_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9_]{3,64}$"
+        },
+        "scope_area": {
+          "type": "string",
+          "enum": [
+            "reporting_presentation",
+            "analyst_investigation",
+            "coa_mapping_hint",
+            "consolidation_disclosure",
+            "language_terminology"
+          ]
+        },
+        "trigger_pattern": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 240
+        },
+        "proposed_action": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "confidence_score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "evidence_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_period_id": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "promotion_gate_status": {
+          "type": "string",
+          "enum": [
+            "candidate",
+            "pending_approval",
+            "approved_rule",
+            "rejected"
+          ]
+        },
+        "approved_by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approved_at_utc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "pii_checked": {
+          "type": "boolean",
+          "const": true
+        },
+        "evidence_refs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "promotion_gate_status": {
+                "const": "approved_rule"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "approved_by",
+              "approved_at_utc",
+              "evidence_refs"
+            ],
+            "properties": {
+              "approved_by": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "approved_at_utc": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "confidence_score": {
+                "minimum": 0.8
+              },
+              "evidence_count": {
+                "minimum": 2
+              },
+              "evidence_refs": {
+                "minItems": 2
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

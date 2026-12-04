@@ -1,0 +1,22 @@
+services:
+  gowa:
+    image: aldinokemal2104/go-whatsapp-web-multidevice@sha256:b895cf042eddee80d819a3245fcdde09ae71e57fc5ab074c6cd81504c4d64e44
+    container_name: verifat-finance-gowa
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3010:3000"
+    volumes:
+      - ./storages:/app/storages
+    env_file:
+      - ./.env
+    environment:
+      - TZ=Asia/Jakarta
+      - APP_BASIC_AUTH=${GOWA_BASIC_AUTH_USER}:${GOWA_BASIC_AUTH_PASS}
+    command:
+      - rest
+      - --basic-auth=${GOWA_BASIC_AUTH_USER}:${GOWA_BASIC_AUTH_PASS}
+      - --port=3000
+      - --os=veriFAT-Finance-Outbound
+      - --autoreply=
+      - --auto-mark-read=false
+      - --auto-download-media=false

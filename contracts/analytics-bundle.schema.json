@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:analytics-bundle:1",
+  "title": "Deterministic Analytics Bundle Contract",
+  "description": "Kontrak keluaran deterministik dari fpa_analytics_engine.py untuk komparasi historis, proyeksi statistik, matriks skenario Base/Upside/Downside, dan evaluasi kriteria target masa depan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "company_id",
+    "entity_id",
+    "period_range",
+    "generated_at_utc",
+    "duckdb_snapshot_sha256",
+    "pdf_export_requested",
+    "fat_report_scope",
+    "is_simulation_isolated",
+    "historical_comparisons",
+    "forecast_models",
+    "scenario_matrix",
+    "target_criteria_evaluation",
+    "limitations",
+    "bundle_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "analytics-bundle/1"
+    },
+    "run_id": {
+      "$ref": "#/$defs/id"
+    },
+    "company_id": {
+      "$ref": "#/$defs/id"
+    },
+    "entity_id": {
+      "$ref": "#/$defs/entityId"
+    },
+    "period_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_period_id", "end_period_id", "months_available"],
+      "properties": {
+        "start_period_id": {
+          "$ref": "#/$defs/periodId"
+        },
+        "end_period_id": {
+          "$ref": "#/$defs/periodId"
+        },
+        "months_available": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        }
+      }
+    },
+    "generated_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "duckdb_snapshot_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "pdf_export_requested": {
+      "type": "boolean",
+      "description": "Preferensi ekspor PDF yang wajib ditanyakan kepada pengguna pada awal sesi; jika false, ekspor PDF tidak dijalankan."
+    },
+    "fat_report_scope": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "Laba Rugi",
+          "Arus Kas",
+          "Proyeksi Kas",
+          "Neraca",
+          "Pajak"
+        ]
+      }
+    },
+    "is_simulation_isolated": {
+      "const": true,
+      "description": "Menjamin hasil proyeksi dan skenario tidak pernah menimpa data Actual atau Budget resmi."
+    },
+    "historical_comparisons": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metrics"],
+      "properties": {
+        "metrics": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "metric_id",
+              "group_account_code",
+              "latest_period_id",
+              "actual_amount",
+              "mom_status",
+              "yoy_status",
+              "rolling_12m_status"
+            ],
+            "properties": {
+              "metric_id": { "$ref": "#/$defs/id" },
+              "group_account_code": { "$ref": "#/$defs/accountCode" },
+              "latest_period_id": { "$ref": "#/$defs/periodId" },
+              "actual_amount": { "$ref": "#/$defs/decimalString" },
+              "mom_status": { "$ref": "#/$defs/resolutionStatus" },
+              "mom_delta": { "type": ["string", "null"] },
+              "mom_pct": { "type": ["number", "null"] },
+              "yoy_status": { "$ref": "#/$defs/resolutionStatus" },
+              "yoy_delta": { "type": ["string", "null"] },
+              "yoy_pct": { "type": ["number", "null"] },
+              "rolling_12m_status": { "$ref": "#/$defs/resolutionStatus" },
+              "rolling_12m_sum": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "forecast_models": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "target_metric_id",
+          "method",
+          "fallback_applied",
+          "fallback_reason",
+          "diagnostics",
+          "forecast_periods"
+        ],
+        "properties": {
+          "model_id": { "$ref": "#/$defs/id" },
+          "target_metric_id": { "$ref": "#/$defs/id" },
+          "method": {
+            "type": "string",
+            "enum": [
+              "holt_winters_additive",
+              "holt_winters_multiplicative",
+              "ols_driver_regression",
+              "linear_trend",
+              "moving_average_3m",
+              "exponential_smoothing_simple"
+            ]
+          },
+          "fallback_applied": { "type": "boolean" },
+          "fallback_reason": { "type": ["string", "null"], "maxLength": 240 },
+          "diagnostics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["history_months_used", "r_squared", "p_values", "std_error", "mape_backtest_pct"],
+            "properties": {
+              "history_months_used": { "type": "integer", "minimum": 1 },
+              "r_squared": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+              "p_values": {
+                "type": "object",
+                "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+              },
+              "std_error": { "type": ["number", "null"], "minimum": 0 },
+              "mape_backtest_pct": { "type": ["number", "null"], "minimum": 0 }
+            }
+          },
+          "forecast_periods": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["period_id", "point_estimate", "lower_bound_95", "upper_bound_95"],
+              "properties": {
+                "period_id": { "$ref": "#/$defs/periodId" },
+                "point_estimate": { "$ref": "#/$defs/decimalString" },
+                "lower_bound_95": { "$ref": "#/$defs/decimalString" },
+                "upper_bound_95": { "$ref": "#/$defs/decimalString" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scenario_matrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "upside", "downside"],
+      "properties": {
+        "base": { "$ref": "#/$defs/scenarioCase" },
+        "upside": { "$ref": "#/$defs/scenarioCase" },
+        "downside": { "$ref": "#/$defs/scenarioCase" }
+      }
+    },
+    "target_criteria_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["breakeven", "expansion_capacity", "cash_floor_14d"],
+      "properties": {
+        "breakeven": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "breakeven_revenue", "margin_of_safety_pct"],
+          "properties": {
+            "status": { "$ref": "#/$defs/resolutionStatus" },
+            "breakeven_revenue": { "type": ["string", "null"] },
+            "breakeven_volume": { "type": ["number", "null"] },
+            "margin_of_safety_pct": { "type": ["number", "null"] }
+          }
+        },
+        "expansion_capacity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "max_safe_capex", "post_expansion_runway_days", "passed"],
+          "properties": {
+            "status": { "$ref": "#/$defs/resolutionStatus" },
+            "max_safe_capex": { "type": ["string", "null"] },
+            "post_expansion_runway_days": { "type": ["number", "null"] },
+            "passed": { "type": ["boolean", "null"] }
+          }
+        },
+        "cash_floor_14d": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "peak_daily_burn", "required_floor_cash", "projected_min_cash", "passed"],
+          "properties": {
+            "status": { "$ref": "#/$defs/resolutionStatus" },
+            "peak_daily_burn": { "type": ["string", "null"] },
+            "required_floor_cash": { "type": ["string", "null"] },
+            "projected_min_cash": { "type": ["string", "null"] },
+            "passed": { "type": ["boolean", "null"] }
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 4,
+        "maxLength": 280
+      }
+    },
+    "bundle_sha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^bu_[0-9]{2,3}(_[a-z0-9]+)?$"
+    },
+    "periodId": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2]|Q[1-4]|FY)$"
+    },
+    "accountCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{1,31}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "decimalString": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,2})?$"
+    },
+    "resolutionStatus": {
+      "type": "string",
+      "enum": ["present", "unavailable", "not_applicable", "deferred"]
+    },
+    "scenarioCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assumption_diffs",
+        "projected_revenue",
+        "projected_net_profit",
+        "projected_net_margin_pct",
+        "projected_ending_cash",
+        "projected_runway_days"
+      ],
+      "properties": {
+        "assumption_diffs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["driver_id", "delta_pct", "basis_note"],
+            "properties": {
+              "driver_id": { "$ref": "#/$defs/id" },
+              "delta_pct": { "type": "number" },
+              "basis_note": { "type": "string", "maxLength": 160 }
+            }
+          }
+        },
+        "projected_revenue": { "$ref": "#/$defs/decimalString" },
+        "projected_net_profit": { "$ref": "#/$defs/decimalString" },
+        "projected_net_margin_pct": { "type": "number" },
+        "projected_ending_cash": { "$ref": "#/$defs/decimalString" },
+        "projected_runway_days": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

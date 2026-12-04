@@ -1,0 +1,181 @@
+{
+  "schema_version": "reporting-standard/1",
+  "status": "approved",
+  "reference_sot_id": "1Z8fg5rvE7jy_dxWn1N8KWp_IPoF-dNdqge-Nmv9TQNI",
+  "file_naming": {
+    "pattern_monthly": "<Nama Merek>_reporting_<MM/YY>",
+    "pattern_quarterly": "<Nama Merek>_reporting_Q<1-4>/<YY>",
+    "pattern_annual": "<Nama Merek>_reporting_FY/<YY>",
+    "reference_live_id": "1GU1S_orb4q6ovHPZRgjhG9gU7KU42MkjP1cVSirhi3I",
+    "folder_hierarchy": {
+      "monthly_subpath": "Bulanan/<YYYY>",
+      "quarterly_subpath": "Triwulanan/<YYYY>",
+      "annual_subpath": "Tahunan",
+      "lazy_create_on_demand": true
+    }
+  },
+  "cycle_dependency_policy": {
+    "check_existing_before_build": true,
+    "quarterly_requires_component_months": true,
+    "annual_requires_component_months": true,
+    "annual_requires_component_quarters": true,
+    "skip_existing_forward_cycles": true,
+    "allow_explicit_user_override_skip_components": true,
+    "operational_start_period": "2026-10",
+    "historical_quarterly_only": true,
+    "allow_explicit_historical_monthly_override": true,
+    "execution_order": "chronological_monthly_then_quarterly_then_annual",
+    "resolver_function": "engine.plan_cycle_production_sequence"
+  },
+  "numeric_coloring_policy": {
+    "green_red_only_for_versus_columns": true,
+    "allowed_versus_column_patterns": [
+      "BvA",
+      "FvA",
+      "YoY",
+      "FoF",
+      "Delta"
+    ],
+    "non_versus_numeric_green_red_allowed": false
+  },
+  "period_comparison_policy": {
+    "static_py_proxy_allowed": false,
+    "missing_comparator_fallback": "n.a.",
+    "monthly": {
+      "flow_prior": "MoM",
+      "neraca_points": ["M-2", "M-1", "M"],
+      "trend_window": "6_actual_months"
+    },
+    "quarterly": {
+      "flow_prior": "QoQ",
+      "neraca_points": ["Q-2", "Q-1", "Qx"],
+      "trend_window": "4_actual_quarters"
+    },
+    "annual": {
+      "flow_prior": "YoY_FY",
+      "neraca_points": ["FY-2", "FY-1", "FY"],
+      "trend_window": "4_actual_quarters"
+    }
+  },
+  "canvas": {
+    "orientation": "landscape",
+    "micro_grid_columns": 34,
+    "total_width_px": 1056,
+    "hide_gridlines": true,
+    "sparkline_allowed": false,
+    "footer_abbreviation_legend_required": true
+  },
+  "print_margins_cm": {
+    "left": 1.0,
+    "right": 1.0,
+    "top": 0.2,
+    "bottom": 0.0
+  },
+  "typography_pt": {
+    "kpi_hero": 20,
+    "kpi_subrow": 10,
+    "table_header": 9,
+    "table_body": 10,
+    "ratio_card_value": 11,
+    "key_findings": 10,
+    "footer_legend": 9,
+    "row_height_px_min": 22,
+    "row_height_px_max": 26
+  },
+  "live_importrange": {
+    "staging_sheet": "Data_5_FAT",
+    "source_url_cell": "B1",
+    "array_blocks_count": 7,
+    "iferror_numeric_fallback_allowed": false,
+    "hardcoded_kpi_or_table_values_allowed": false,
+    "dynamic_kpi_formula_prefix": "=IF(ISNUMBER(",
+    "chart_label_number_format": "#,##0.0;(#,##0.0);\"-\"",
+    "live_curated_findings_and_recommendations": true,
+    "curated_narrative_columns": [
+      "Temuan utama",
+      "Rekomendasi tindakan"
+    ]
+  },
+  "publish_protocol": {
+    "stages": [
+      "Stage A: Cells and IMPORTRANGE formulas with live authorization and zero #REF! readback",
+      "Stage B: Native charts, hidden staging tab and final workbook readback. Export PDF only on request."
+    ],
+    "combine_addchart_with_new_importrange_allowed": false,
+    "visual_pdf_qa_required": false
+  },
+  "tabs": [
+    {
+      "name": "Laba Rugi",
+      "kpi_cards": 3,
+      "charts": [
+        "Waterfall Struktur Laba Rugi (Rp Juta)",
+        "COMBO Tren Pendapatan, Laba Bersih & Margin EBITDA (6B Aktual / 4 Kuartal)"
+      ],
+      "primary_tables": [
+        "Ringkasan Laba Rugi 8 Kolom Sesuai Siklus (Bulanan: MTD & YTD; Triwulanan: Qx & YTD; Tahunan: FY vs Budget & FY Lalu)"
+      ],
+      "forbidden_blocks": ["SPARKLINE"]
+    },
+    {
+      "name": "Arus Kas",
+      "kpi_cards": 3,
+      "charts": [
+        "Waterfall Aliran Kas Rekonsiliasi (Rp Juta)",
+        "COMBO Kualitas Laba vs Kas (6B Aktual / 4 Kuartal)"
+      ],
+      "primary_tables": [
+        "Ringkasan Arus Kas (Kiri Atas)",
+        "Rekonsiliasi Saldo Bank (Kiri Bawah)"
+      ],
+      "forbidden_blocks": ["SPARKLINE"]
+    },
+    {
+      "name": "Proyeksi Kas",
+      "kpi_cards": 3,
+      "charts": [
+        "LINE Proyeksi Saldo Kas 4 Skenario 6 Bulan"
+      ],
+      "primary_tables": [
+        "Tabel Proyeksi Arus Kas 6 Bulan (10 pt, tinggi baris 26 px)"
+      ],
+      "forbidden_blocks": ["SPARKLINE"]
+    },
+    {
+      "name": "Neraca",
+      "kpi_cards": 3,
+      "charts": [],
+      "primary_tables": [
+        "Neraca Komparatif 3 Periode Standar PSAK 201 (T-2, T-1, T, perubahan %)",
+        "Rasio Kesehatan Keuangan Horizontal 4 Kolom (CR, QR, NWC, DER, 11 pt)"
+      ],
+      "forbidden_blocks": [
+        "KONTROL SILANG 3 LAPORAN",
+        "RINCIAN UTANG PAJAK",
+        "SPARKLINE"
+      ]
+    },
+    {
+      "name": "Pajak",
+      "kpi_cards": 3,
+      "charts": [
+        "BAR Horizontal Komposisi Pajak (Rp Juta)"
+      ],
+      "primary_tables": [
+        "Matriks Pajak 6 Kolom Acuan Mahkota (Taxes Borne & Taxes Collected)",
+        "Kontrol Rekonsiliasi & Rincian Utang Pajak Buku (Kiri Bawah)",
+        "Kalender SPT (Kanan Bawah)"
+      ],
+      "forbidden_blocks": ["SPARKLINE"]
+    }
+  ],
+  "tie_out_count": 6,
+  "forbidden_elements": [
+    "SPARKLINE",
+    "IFERROR numeric fallback on IMPORTRANGE",
+    "Hardcoded KPI or table values on presentation tabs",
+    "generic_reporting.py",
+    "ReportLab",
+    "addChart combined in same batchUpdate with new IMPORTRANGE"
+  ]
+}

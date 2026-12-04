@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:reporting-standard:1",
+  "title": "Kontrak Standar Pelaporan Resmi 05 - Reporting veriFAT_1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "reference_sot_id",
+    "file_naming",
+    "cycle_dependency_policy",
+    "numeric_coloring_policy",
+    "period_comparison_policy",
+    "canvas",
+    "print_margins_cm",
+    "typography_pt",
+    "live_importrange",
+    "publish_protocol",
+    "tabs",
+    "tie_out_count",
+    "forbidden_elements"
+  ],
+  "properties": {
+    "schema_version": { "const": "reporting-standard/1" },
+    "status": { "const": "approved" },
+    "reference_sot_id": { "type": "string", "minLength": 10 },
+    "file_naming": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pattern_monthly", "pattern_quarterly", "pattern_annual", "reference_live_id", "folder_hierarchy"],
+      "properties": {
+        "pattern_monthly": { "const": "<Nama Merek>_reporting_<MM/YY>" },
+        "pattern_quarterly": { "const": "<Nama Merek>_reporting_Q<1-4>/<YY>" },
+        "pattern_annual": { "const": "<Nama Merek>_reporting_FY/<YY>" },
+        "reference_live_id": { "type": "string", "minLength": 10 },
+        "folder_hierarchy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["monthly_subpath", "quarterly_subpath", "annual_subpath", "lazy_create_on_demand"],
+          "properties": {
+            "monthly_subpath": { "const": "Bulanan/<YYYY>" },
+            "quarterly_subpath": { "const": "Triwulanan/<YYYY>" },
+            "annual_subpath": { "const": "Tahunan" },
+            "lazy_create_on_demand": { "const": true }
+          }
+        }
+      }
+    },
+    "cycle_dependency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "check_existing_before_build",
+        "quarterly_requires_component_months",
+        "annual_requires_component_months",
+        "annual_requires_component_quarters",
+        "skip_existing_forward_cycles",
+        "allow_explicit_user_override_skip_components",
+        "operational_start_period",
+        "historical_quarterly_only",
+        "allow_explicit_historical_monthly_override",
+        "execution_order",
+        "resolver_function"
+      ],
+      "properties": {
+        "check_existing_before_build": { "const": true },
+        "quarterly_requires_component_months": { "const": true },
+        "annual_requires_component_months": { "const": true },
+        "annual_requires_component_quarters": { "const": true },
+        "skip_existing_forward_cycles": { "const": true },
+        "allow_explicit_user_override_skip_components": { "const": true },
+        "operational_start_period": { "type": "string", "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+        "historical_quarterly_only": { "const": true },
+        "allow_explicit_historical_monthly_override": { "const": true },
+        "execution_order": { "const": "chronological_monthly_then_quarterly_then_annual" },
+        "resolver_function": { "const": "engine.plan_cycle_production_sequence" }
+      }
+    },
+    "numeric_coloring_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "green_red_only_for_versus_columns",
+        "allowed_versus_column_patterns",
+        "non_versus_numeric_green_red_allowed"
+      ],
+      "properties": {
+        "green_red_only_for_versus_columns": { "const": true },
+        "allowed_versus_column_patterns": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "type": "string" }
+        },
+        "non_versus_numeric_green_red_allowed": { "const": false }
+      }
+    },
+    "period_comparison_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "static_py_proxy_allowed",
+        "missing_comparator_fallback",
+        "monthly",
+        "quarterly",
+        "annual"
+      ],
+      "properties": {
+        "static_py_proxy_allowed": { "const": false },
+        "missing_comparator_fallback": { "const": "n.a." },
+        "monthly": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "MoM" },
+            "neraca_points": { "type": "array", "const": ["M-2", "M-1", "M"] },
+            "trend_window": { "const": "6_actual_months" }
+          }
+        },
+        "quarterly": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "QoQ" },
+            "neraca_points": { "type": "array", "const": ["Q-2", "Q-1", "Qx"] },
+            "trend_window": { "const": "4_actual_quarters" }
+          }
+        },
+        "annual": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["flow_prior", "neraca_points", "trend_window"],
+          "properties": {
+            "flow_prior": { "const": "YoY_FY" },
+            "neraca_points": { "type": "array", "const": ["FY-2", "FY-1", "FY"] },
+            "trend_window": { "const": "4_actual_quarters" }
+          }
+        }
+      }
+    },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orientation", "micro_grid_columns", "total_width_px", "hide_gridlines", "sparkline_allowed", "footer_abbreviation_legend_required"],
+      "properties": {
+        "orientation": { "const": "landscape" },
+        "micro_grid_columns": { "type": "integer", "const": 34 },
+        "total_width_px": { "type": "integer", "minimum": 1000, "maximum": 1070 },
+        "hide_gridlines": { "const": true },
+        "sparkline_allowed": { "const": false },
+        "footer_abbreviation_legend_required": { "const": true }
+      }
+    },
+    "print_margins_cm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right", "top", "bottom"],
+      "properties": {
+        "left": { "type": "number", "const": 1.0 },
+        "right": { "type": "number", "const": 1.0 },
+        "top": { "type": "number", "const": 0.2 },
+        "bottom": { "type": "number", "const": 0.0 }
+      }
+    },
+    "typography_pt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kpi_hero", "kpi_subrow", "table_header", "table_body", "ratio_card_value", "key_findings", "footer_legend", "row_height_px_min", "row_height_px_max"],
+      "properties": {
+        "kpi_hero": { "type": "integer", "minimum": 18 },
+        "kpi_subrow": { "type": "integer", "minimum": 9 },
+        "table_header": { "type": "integer", "minimum": 8 },
+        "table_body": { "type": "integer", "minimum": 10 },
+        "ratio_card_value": { "type": "integer", "minimum": 11 },
+        "key_findings": { "type": "integer", "minimum": 10 },
+        "footer_legend": { "type": "integer", "minimum": 8 },
+        "row_height_px_min": { "type": "integer", "minimum": 22 },
+        "row_height_px_max": { "type": "integer", "maximum": 30 }
+      }
+    },
+    "live_importrange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staging_sheet",
+        "source_url_cell",
+        "array_blocks_count",
+        "iferror_numeric_fallback_allowed",
+        "hardcoded_kpi_or_table_values_allowed",
+        "dynamic_kpi_formula_prefix",
+        "chart_label_number_format",
+        "live_curated_findings_and_recommendations",
+        "curated_narrative_columns"
+      ],
+      "properties": {
+        "staging_sheet": { "const": "Data_5_FAT" },
+        "source_url_cell": { "const": "B1" },
+        "array_blocks_count": { "type": "integer", "const": 7 },
+        "iferror_numeric_fallback_allowed": { "const": false },
+        "hardcoded_kpi_or_table_values_allowed": { "const": false },
+        "dynamic_kpi_formula_prefix": { "const": "=IF(ISNUMBER(" },
+        "chart_label_number_format": { "type": "string", "minLength": 3 },
+        "live_curated_findings_and_recommendations": { "const": true },
+        "curated_narrative_columns": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "enum": ["Temuan utama", "Rekomendasi tindakan"] }
+        }
+      }
+    },
+    "publish_protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stages", "combine_addchart_with_new_importrange_allowed", "visual_pdf_qa_required"],
+      "properties": {
+        "stages": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "string" }
+        },
+        "combine_addchart_with_new_importrange_allowed": { "const": false },
+        "visual_pdf_qa_required": { "const": false }
+      }
+    },
+    "tabs": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kpi_cards", "charts", "primary_tables", "forbidden_blocks"],
+        "properties": {
+          "name": { "enum": ["Laba Rugi", "Arus Kas", "Proyeksi Kas", "Neraca", "Pajak"] },
+          "kpi_cards": { "type": "integer", "minimum": 3, "maximum": 4 },
+          "charts": { "type": "array", "items": { "type": "string" } },
+          "primary_tables": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "forbidden_blocks": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "tie_out_count": { "type": "integer", "const": 6 },
+    "forbidden_elements": {
+      "type": "array",
+      "minItems": 5,
+      "items": { "type": "string" }
+    }
+  }
+}

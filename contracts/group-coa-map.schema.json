@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:group-coa-map:1",
+  "title": "Group COA Mapping Contract",
+  "description": "Pemetaan deterministik bagan akun lokal per entity_id menuju bagan akun konsolidasi grup induk tanpa mengubah pembukuan asli unit bisnis.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "company_id",
+    "entity_id",
+    "group_chart_version",
+    "mappings",
+    "unmapped_account_policy",
+    "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "group-coa-map/1"
+    },
+    "company_id": {
+      "$ref": "#/$defs/id"
+    },
+    "entity_id": {
+      "$ref": "#/$defs/entityId"
+    },
+    "group_chart_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "unmapped_account_policy": {
+      "type": "string",
+      "const": "quarantine_and_block"
+    },
+    "mappings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "local_account_code",
+          "local_account_name",
+          "group_account_code",
+          "group_account_name",
+          "statement_category",
+          "normal_sign",
+          "aggregation_rule",
+          "is_intercompany_eligible",
+          "effective_from"
+        ],
+        "properties": {
+          "local_account_code": {
+            "$ref": "#/$defs/accountCode"
+          },
+          "local_account_name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 140
+          },
+          "group_account_code": {
+            "$ref": "#/$defs/accountCode"
+          },
+          "group_account_name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 140
+          },
+          "statement_category": {
+            "type": "string",
+            "enum": [
+              "laba_rugi",
+              "arus_kas",
+              "proyeksi_kas",
+              "neraca",
+              "pajak"
+            ]
+          },
+          "normal_sign": {
+            "type": "string",
+            "enum": ["debit", "credit", "positive", "negative"]
+          },
+          "aggregation_rule": {
+            "type": "string",
+            "enum": ["sum", "ending_balance", "derived"]
+          },
+          "is_intercompany_eligible": {
+            "type": "boolean"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "effective_to": {
+            "type": ["string", "null"],
+            "format": "date"
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/lifecycle"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^bu_[0-9]{2,3}(_[a-z0-9]+)?$"
+    },
+    "accountCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{1,31}$"
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "version", "approved_by", "effective_from"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["approved", "draft", "deprecated"]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "approved_by": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  }
+}

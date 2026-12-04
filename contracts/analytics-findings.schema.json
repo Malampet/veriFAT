@@ -1,0 +1,449 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:analytics-findings:1",
+  "title": "Verified Analytics and Consolidation Findings Contract",
+  "description": "Kontrak temuan narasi agen FP&A yang mengikat setiap angka kutipan melalui JSON Pointer RFC 6901 dan hash SHA-256 ke analytics-bundle/1 atau group-consolidation-bundle/1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "company_id",
+    "bundle_type",
+    "bundle_run_id",
+    "bundle_sha256",
+    "pdf_export_requested",
+    "actor",
+    "findings"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "analytics-findings/1"
+    },
+    "run_id": {
+      "$ref": "#/$defs/id"
+    },
+    "company_id": {
+      "$ref": "#/$defs/id"
+    },
+    "entity_id": {
+      "$ref": "#/$defs/entityId"
+    },
+    "included_entity_ids": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/entityId"
+      }
+    },
+    "bundle_type": {
+      "type": "string",
+      "enum": [
+        "analytics-bundle/1",
+        "group-consolidation-bundle/1"
+      ]
+    },
+    "bundle_run_id": {
+      "$ref": "#/$defs/id"
+    },
+    "bundle_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "pdf_export_requested": {
+      "type": "boolean",
+      "description": "Preferensi ekspor PDF hasil konfirmasi pengguna di awal sesi; jika false, ekspor PDF tidak dijalankan."
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "skill_name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "const": "agent"
+        },
+        "skill_name": {
+          "type": "string",
+          "enum": [
+            "fpa-reporting-core",
+            "fpa-analytical-forecasting-core",
+            "group-consolidation-core"
+          ]
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/finding"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "bundle_type": {
+            "const": "analytics-bundle/1"
+          }
+        },
+        "required": ["bundle_type"]
+      },
+      "then": {
+        "required": ["entity_id"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "bundle_type": {
+            "const": "group-consolidation-bundle/1"
+          }
+        },
+        "required": ["bundle_type"]
+      },
+      "then": {
+        "required": ["included_entity_ids"]
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^bu_[0-9]{2,3}(_[a-z0-9]+)?$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "keyName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,80}$"
+    },
+    "verifiedValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "bundle_path", "value"],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/keyName"
+        },
+        "bundle_path": {
+          "description": "JSON Pointer ke nilai sumber. Angka pada kalimat harus menyebut nama metrik, satuan, dan cakupan yang sesuai.",
+          "type": "string",
+          "pattern": "^/"
+        },
+        "value": {
+          "type": ["number", "string", "boolean", "null"]
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "reference",
+        "scope",
+        "period",
+        "what_it_shows",
+        "source_status"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "analytics_bundle",
+            "group_consolidation_bundle",
+            "duckdb_query",
+            "business_record",
+            "external_source"
+          ]
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "what_it_shows": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 360
+        },
+        "source_status": {
+          "type": "string",
+          "enum": ["verified", "draft", "unverified"]
+        },
+        "observed_on": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "enum": ["analytics_bundle", "group_consolidation_bundle"]
+              }
+            },
+            "required": ["source"]
+          },
+          "then": {
+            "properties": {
+              "reference": {
+                "pattern": "^/"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "external_source"
+              }
+            },
+            "required": ["source"]
+          },
+          "then": {
+            "required": ["observed_on"],
+            "properties": {
+              "source_status": {
+                "const": "unverified"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "hypothesis",
+        "mechanism",
+        "supporting_evidence",
+        "contradicting_evidence",
+        "missing_evidence",
+        "assessment"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/keyName"
+        },
+        "hypothesis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "mechanism": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 360
+        },
+        "supporting_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "contradicting_evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        },
+        "missing_evidence": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "assessment": {
+          "type": "string",
+          "enum": ["untested", "supported", "weakened", "contradicted"]
+        }
+      }
+    },
+    "externalContextItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "source",
+        "reference",
+        "observed_on",
+        "summary",
+        "source_status",
+        "used_in_formula"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/keyName"
+        },
+        "source": {
+          "const": "external_source"
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "observed_on": {
+          "type": "string",
+          "format": "date"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 360
+        },
+        "source_status": {
+          "const": "unverified"
+        },
+        "used_in_formula": {
+          "const": false
+        }
+      }
+    },
+    "nextStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate_key",
+        "action",
+        "evidence_to_collect",
+        "supports_if",
+        "weakens_if",
+        "decision_needed"
+      ],
+      "properties": {
+        "candidate_key": {
+          "$ref": "#/$defs/keyName"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "evidence_to_collect": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "supports_if": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "weakens_if": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "decision_needed": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["P1", "P2", "P3", "P4", "P5"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["MERAH", "KUNING", "HIJAU"]
+        },
+        "owner_role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "deadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "observation",
+        "verified_values",
+        "candidates",
+        "external_context",
+        "next_step",
+        "limitations"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/keyName"
+        },
+        "observation": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 600
+        },
+        "verified_values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/verifiedValue"
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/candidate"
+          }
+        },
+        "external_context": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/externalContextItem"
+          }
+        },
+        "next_step": {
+          "$ref": "#/$defs/nextStep"
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 280
+          }
+        }
+      }
+    }
+  }
+}

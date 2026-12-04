@@ -1,0 +1,62 @@
+{
+  "schema_version": "intercompany-rules/1",
+  "company_id": "induk_group_01",
+  "currency_code": "IDR",
+  "group_scope_entity_ids": [
+    "bu_01_fnb",
+    "bu_02_retail",
+    "bu_03_services",
+    "bu_04_logistics",
+    "bu_05_property",
+    "bu_06_mfg",
+    "bu_07_agri",
+    "bu_08_digital",
+    "bu_09_clinic",
+    "bu_10_trading"
+  ],
+  "matching_tolerance_amount": "1000.00",
+  "mismatch_policy": "block_publication_and_report_diff",
+  "provisional_propagation_policy": "escalate_open_disclosure",
+  "tie_out_formula": "sum_entities_minus_eliminations_equals_consolidated",
+  "rules": [
+    {
+      "rule_id": "ic_rule_01_logistics_to_fnb",
+      "elim_type": "revenue_cogs",
+      "seller_entity_id": "bu_04_logistics",
+      "buyer_entity_id": "bu_01_fnb",
+      "seller_group_account": "GRP-4900",
+      "buyer_group_account": "GRP-5900",
+      "elimination_treatment": "eliminate_full_matched_pair",
+      "description": "Eliminasi pasokan bahan baku dan ongkos kirim dari Unit Logistik ke Unit F&B.",
+      "is_active": true
+    },
+    {
+      "rule_id": "ic_rule_02_property_to_retail",
+      "elim_type": "service_fee",
+      "seller_entity_id": "bu_05_property",
+      "buyer_entity_id": "bu_02_retail",
+      "seller_group_account": "GRP-4900",
+      "buyer_group_account": "GRP-6900",
+      "elimination_treatment": "eliminate_full_matched_pair",
+      "description": "Eliminasi sewa ruang ritel milik Unit Properti yang digunakan oleh Unit Ritel.",
+      "is_active": true
+    },
+    {
+      "rule_id": "ic_rule_03_ar_ap_logistics_fnb",
+      "elim_type": "ar_ap",
+      "seller_entity_id": "bu_04_logistics",
+      "buyer_entity_id": "bu_01_fnb",
+      "seller_group_account": "GRP-1290",
+      "buyer_group_account": "GRP-2190",
+      "elimination_treatment": "eliminate_receivable_and_payable",
+      "description": "Eliminasi saldo piutang dan utang antar-unit antara Logistik dan F&B.",
+      "is_active": true
+    }
+  ],
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  }
+}

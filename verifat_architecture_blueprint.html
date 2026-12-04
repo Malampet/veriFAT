@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blueprint Arsitektur dan Kontrak Kerja veriFAT (SOT_veriFAT_2)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #071612;
+      --dot: rgba(122, 206, 174, 0.12);
+      --panel: #0C211B;
+      --panel-alt: #091914;
+      --panel-elev: #102B23;
+      --border: #1F5443;
+      --border-soft: #163C30;
+      --text: #EDF5F1;
+      --text-body: #C2D8CE;
+      --muted: #87AEA0;
+      --emerald: #4FB892;
+      --emerald-soft: #13352A;
+      --emerald-ink: #9ED9C3;
+      --copper: #E68B67;
+      --copper-bg: #2E1B16;
+      --copper-ink: #F7C6B3;
+      --danger-bg: #2D1619;
+      --danger-border: #A84A52;
+      --danger-ink: #F4B4BA;
+      --nav-bg: rgba(7, 22, 18, 0.94);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      font-family: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.62;
+    }
+    body { margin: 0; background-color: var(--bg); color: var(--text); overflow-x: hidden; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+    .page-shell {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 24px 24px;
+      color: var(--text);
+    }
+    #themeToggle:checked ~ .page-shell {
+      --bg: #F4F7F5;
+      --dot: rgba(15, 76, 58, 0.08);
+      --panel: #FFFFFF;
+      --panel-alt: #EDF3F0;
+      --panel-elev: #E6F0EC;
+      --border: #C4D8D0;
+      --border-soft: #D7E5DF;
+      --text: #0C211B;
+      --text-body: #234036;
+      --muted: #4A6A5F;
+      --emerald: #127355;
+      --emerald-soft: #E3F3EC;
+      --emerald-ink: #0D5640;
+      --copper: #B8522E;
+      --copper-bg: #FDF0EB;
+      --copper-ink: #8E3A1C;
+      --danger-bg: #FCEEEF;
+      --danger-border: #C95B63;
+      --danger-ink: #8E242D;
+      --nav-bg: rgba(244, 247, 245, 0.95);
+    }
+    code, pre, .mono { font-family: "Geist Mono", ui-monospace, Consolas, monospace; font-size: 0.85em; }
+    p code, li code, td code {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      color: var(--emerald-ink);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .top-nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--nav-bg);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .nav-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); text-decoration: none; }
+    .brand-badge {
+      background: var(--emerald-soft);
+      border: 1px solid var(--border);
+      color: var(--emerald-ink);
+      font-size: 0.75rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .nav-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 0.88rem; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-weight: 500; }
+    .nav-links a:hover { color: var(--emerald); }
+    .theme-btn {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-elev);
+      color: var(--emerald-ink);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+    main { max-width: 1180px; margin: 0 auto; padding: 36px 24px 80px; }
+    .hero {
+      background: linear-gradient(135deg, var(--panel) 0%, var(--panel-elev) 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 36px 36px 32px;
+      margin-bottom: 32px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--copper);
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: clamp(2.1rem, 4vw, 3.1rem);
+      line-height: 1.12;
+      font-weight: 400;
+      margin: 0 0 14px;
+      color: var(--text);
+    }
+    .hero-sub { color: var(--text-body); max-width: 820px; margin: 0 0 24px; font-size: 1rem; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .kpi-card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 1.35rem; font-weight: 600; color: var(--emerald-ink); margin: 4px 0 2px; }
+    .kpi-note { font-size: 0.82rem; color: var(--text-body); }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 28px 30px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 1.85rem;
+      font-weight: 400;
+      margin: 0 0 8px;
+      color: var(--text);
+    }
+    .sec-lead { color: var(--muted); margin: 0 0 20px; font-size: 0.94rem; }
+    h3 { font-size: 1.05rem; margin: 18px 0 8px; color: var(--emerald-ink); }
+    p { margin: 0 0 12px; color: var(--text-body); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .card-warn {
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .card-warn h3 { color: var(--danger-ink); margin-top: 0; }
+    .card-copper {
+      background: var(--copper-bg);
+      border: 1px solid var(--copper);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .card-copper h3 { color: var(--copper-ink); margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 8px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+    th { background: var(--panel-alt); color: var(--emerald-ink); font-weight: 600; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    td { color: var(--text-body); }
+    .table-wrap { overflow-x: auto; }
+    ul { margin: 6px 0 12px; padding-left: 20px; color: var(--text-body); }
+    li { margin-bottom: 6px; }
+    .svg-box {
+      background: var(--panel-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 18px;
+      overflow-x: auto;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.84rem;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-soft);
+    }
+  </style>
+</head>
+<body>
+<input type="checkbox" id="themeToggle" class="sr-only">
+<div class="page-shell">
+  <header class="top-nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <span>veriFAT</span>
+        <span class="brand-badge">SOT_veriFAT_2 | APPROVED</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#agen">Agen &amp; Mode</a>
+        <a href="#arsitektur">Arsitektur</a>
+        <a href="#kebijakan">Kebijakan Inti</a>
+        <a href="#whatsapp">WhatsApp GoWA</a>
+        <a href="#katalog">Skill &amp; Kontrak</a>
+        <a href="#paket">Paket Mandiri</a>
+        <label for="themeToggle" class="theme-btn">Ganti Tema</label>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero">
+      <span class="eyebrow">Blueprint Arsitektur Internal Lengkap</span>
+      <h1>Arsitektur Terpadu, Kontrak Kerja, dan Paket Produksi veriFAT</h1>
+      <p class="hero-sub">
+        Rujukan resmi berstatus <code>approved</code> untuk ekosistem otonom Keuangan, Akuntansi, dan Pajak (FAT) multi-unit pada paket mandiri <code>SOT_veriFAT_2/</code>. Menggabungkan mesin deterministik Python, basis data <code>DuckDB</code> lokal, Google Sheets 100% rumus live, konsolidasi grup, dan distribusi WhatsApp satu arah berbasis <code>GoWA</code>.
+      </p>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Cakupan Laporan FAT</div>
+          <div class="kpi-val">5 Laporan + Konsolidasi</div>
+          <div class="kpi-note">Laba Rugi, Arus Kas, Proyeksi Kas 6B, Neraca, Pajak (TTC)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Komponen Inti Paket</div>
+          <div class="kpi-val">16 Modul &amp; 11 Kontrak</div>
+          <div class="kpi-note">7 Skill resmi, Auditor JSON Pointer, dan GoWA Outbound</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Koneksi Live Reporting</div>
+          <div class="kpi-val">7 / 8 Blok IMPORTRANGE</div>
+          <div class="kpi-note">Murni tanpa IFERROR cadangan, terbit 2 tahap A4 Landscape</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Distribusi WhatsApp</div>
+          <div class="kpi-val">GoWA 3+2 Siklus</div>
+          <div class="kpi-note">Harian, Mingguan, Bulanan + Triwulanan/Tahunan, PII fail-closed</div>
+        </div>
+      </div>
+    </div>
+
+    <section id="agen">
+      <h2>1. Identitas Agen, Delapan Mode Kerja, dan Garis Merah Mutlak</h2>
+      <p class="sec-lead">Seluruh orkestrasi dijalankan secara asiklik (DAG satu arah) dengan pemisahan tegas antara koordinator, eksekutor, dan pekerja terisolasi per unit usaha.</p>
+      <div class="grid-3">
+        <div class="card">
+          <h3><code>agent-finance</code> (Koordinator)</h3>
+          <p>Klasifikasi 8 mode kerja, konfirmasi <code>preferensi_ekspor_pdf</code>, penjagaan batas folder <code>04 - Analyst</code> vs <code>05 - Reporting</code>, gerbang PII, dan Gerbang Promosi Perubahan.</p>
+        </div>
+        <div class="card">
+          <h3><code>fpa-reporting-agent</code> (Eksekutor)</h3>
+          <p>Menjalankan komputasi 5 FAT, menyusun 11 tab Analyst unit (12 tab grup), menerbitkan 7 tab Reporting unit (8 tab grup) 2 tahap, serta mengkurasi temuan ber-checkbox.</p>
+        </div>
+        <div class="card">
+          <h3><em>Ephemeral Worker</em> (Per Unit)</h3>
+          <p>Pekerja terisolasi sekali pakai per <code>entity_id</code> pada analisis multi-unit untuk mencegah kebocoran parameter sektor, pemetaan COA, dan data buku besar antarunit.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-top:16px;">
+        <table>
+          <thead>
+            <tr><th>No</th><th>Mode Kerja Resmi</th><th>Skill Utama</th><th>Direktori / Keluaran Wajib</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td><code>MONTHLY_FPA_REPORTING</code></td><td><code>fpa-reporting-core</code></td><td><code>05 - Reporting/&lt;Nama Bisnis&gt;/</code> (<code>&lt;Merek&gt;_reporting_&lt;MM/YY|Qx/YY|FY/YY&gt;</code>)</td></tr>
+            <tr><td>2</td><td><code>MONTHLY_FPA_ANALYST</code></td><td><code>fpa-analytical-forecasting-core</code></td><td><code>04 - Analyst/&lt;Nama Bisnis&gt;/</code> (11 tab standar + <code>Simulasi_WhatIf</code>)</td></tr>
+            <tr><td>3</td><td><code>GROUP_CONSOLIDATION</code></td><td><code>group-consolidation-core</code></td><td><code>04 - Analyst/Konsolidasi Grup/</code> &amp; <code>05 - Reporting/Konsolidasi Grup/</code></td></tr>
+            <tr><td>4</td><td><code>CASH_AND_TREASURY_ALERT</code></td><td><code>finance-supervisor-core</code></td><td>Audit likuiditas harian/mingguan, lantai kas 14H, dan ringkasan WA</td></tr>
+            <tr><td>5</td><td><code>SPEND_AND_AP_REVIEW</code></td><td><code>finance-supervisor-core</code></td><td>Evaluasi lonjakan harga beli (&gt;5%), tagihan aktif vs nota lama &gt;21 hari</td></tr>
+            <tr><td>6</td><td><code>TAX_COMPLIANCE_PREP</code></td><td><code>fpa-reporting-core</code></td><td>Estimasi TTC (PPh Badan &amp; PPN Neto) internal tanpa pelaporan SPT otomatis</td></tr>
+            <tr><td>7</td><td><code>BOARD_DECISION_MEMO</code></td><td><code>fpa-analytical-forecasting-core</code></td><td>Memo keputusan direksi 5 bagian teraudit JSON Pointer &amp; EYD formal</td></tr>
+            <tr><td>8</td><td><code>GOVERNANCE_AND_LEARNING_REVIEW</code></td><td><code>verifat-continuous-learning</code></td><td>Peninjauan <em>instinct</em> terisolasi per <code>company_id</code> &amp; Gerbang Promosi</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-warn" style="margin-top:16px;">
+        <h3>Garis Merah Mutlak</h3>
+        <ul>
+          <li>Dilarang memakai rumus volatil <code>INDIRECT()</code> atau <code>OFFSET()</code>, maupun <code>SPARKLINE</code> pada tab presentasi.</li>
+          <li>Dilarang membungkus <code>IMPORTRANGE</code> dengan <code>IFERROR(..., angka_statis)</code> atau mengisi angka KPI/tabel secara <em>hardcoded</em>.</li>
+          <li>Dilarang menerbitkan <code>05 - Reporting/Konsolidasi Grup</code> apabila <code>consolidation_status == "blocked_mismatch"</code>.</li>
+          <li>Dilarang mencantumkan angka karangan di luar data resmi, memakai tanda pisah <em>em/en dash</em>, atau mengirim PII mentah ke WhatsApp.</li>
+          <li>Dilarang mengirim SPT otomatis ke otoritas pajak atau mengekspor PDF lokal bila <code>preferensi_ekspor_pdf = tidak</code>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="arsitektur">
+      <h2>2. Diagram Arsitektur Alur Data End-to-End</h2>
+      <p class="sec-lead">Pemisahan tegas lapisan data deterministik (Python &amp; DuckDB), lapisan kerja analitik (<code>04 - Analyst</code>), lapisan presentasi direksi (<code>05 - Reporting</code>), dan kanal WhatsApp satu arah.</p>
+      <div class="svg-box">
+        <svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="Diagram Alur Arsitektur veriFAT">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#4FB892"/>
+            </marker>
+          </defs>
+          <rect x="12" y="34" width="175" height="90" rx="10" fill="#102B23" stroke="#4FB892" stroke-width="1.5"/>
+          <text x="99" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">1. Buku Sumber</text>
+          <text x="99" y="84" text-anchor="middle" fill="#9ED9C3" font-size="11">Collecting &amp; Mapping</text>
+          <text x="99" y="102" text-anchor="middle" fill="#87AEA0" font-size="10">Read-Only + Pandera</text>
+
+          <line x1="187" y1="79" x2="225" y2="79" stroke="#4FB892" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="228" y="34" width="195" height="90" rx="10" fill="#102B23" stroke="#4FB892" stroke-width="1.5"/>
+          <text x="325" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">2. DuckDB &amp; Mesin</text>
+          <text x="325" y="84" text-anchor="middle" fill="#9ED9C3" font-size="11">Decimal + 3 Siklus + IC</text>
+          <text x="325" y="102" text-anchor="middle" fill="#87AEA0" font-size="10">SHA-256 + Auditor 3 Skill</text>
+
+          <line x1="423" y1="79" x2="461" y2="79" stroke="#4FB892" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="464" y="34" width="185" height="90" rx="10" fill="#102B23" stroke="#4FB892" stroke-width="1.5"/>
+          <text x="556" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">3. 04 - Analyst</text>
+          <text x="556" y="84" text-anchor="middle" fill="#9ED9C3" font-size="11">11 Tab Unit / 12 Tab Grup</text>
+          <text x="556" y="102" text-anchor="middle" fill="#87AEA0" font-size="10">Kurasi Checkbox + What-If</text>
+
+          <line x1="649" y1="79" x2="687" y2="79" stroke="#4FB892" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="690" y="34" width="185" height="90" rx="10" fill="#102B23" stroke="#E68B67" stroke-width="1.5"/>
+          <text x="782" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">4. 05 - Reporting</text>
+          <text x="782" y="84" text-anchor="middle" fill="#F7C6B3" font-size="11">7 / 8 Blok IMPORTRANGE</text>
+          <text x="782" y="102" text-anchor="middle" fill="#87AEA0" font-size="10">Tahap A -> Izin -> Tahap B</text>
+
+          <line x1="875" y1="79" x2="910" y2="79" stroke="#E68B67" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <rect x="913" y="34" width="155" height="90" rx="10" fill="#2E1B16" stroke="#E68B67" stroke-width="1.5"/>
+          <text x="990" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">5. WhatsApp GoWA</text>
+          <text x="990" y="84" text-anchor="middle" fill="#F7C6B3" font-size="11">Harian/Mingguan/Bulanan</text>
+          <text x="990" y="102" text-anchor="middle" fill="#F7C6B3" font-size="10">PII Guard + Idempoten</text>
+
+          <rect x="228" y="158" width="647" height="62" rx="10" fill="#091914" stroke="#1F5443" stroke-width="1.2"/>
+          <text x="551" y="184" text-anchor="middle" fill="#9ED9C3" font-size="12" font-weight="600">Kontrol Mutu Terpadu (Audited &amp; Fail-Closed)</text>
+          <text x="551" y="204" text-anchor="middle" fill="#87AEA0" font-size="11">6 Tie-Out Unit (Rp 0)  |  5 Tie-Out Grup + IC MATCHED  |  Readback 0 Galat Formula  |  PII Guard Fail-Closed</text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="kebijakan">
+      <h2>3. Ketentuan Kebijakan Inti yang Terkunci</h2>
+      <p class="sec-lead">Seluruh aturan di bawah terkunci pada skema kontrak JSON, pembangun Google Sheets, dan pengujian otomatis.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Ketergantungan Siklus (<code>cycle_dependency_policy</code>)</h3>
+          <p>Dikelola oleh <code>engine.plan_cycle_production_sequence</code> dengan batas <code>operational_start_period = "2026-10"</code>:</p>
+          <ul>
+            <li>Periode historis (<code>&lt; 2026-10</code>) cukup diproduksi pada tingkat Triwulanan/Tahunan tanpa berkas Bulanan terpisah (kecuali <code>include_historical_months=True</code>).</li>
+            <li>Periode berjalan maju (<code>&gt;= 2026-10</code>) diproduksi kronologis Bulanan -> Triwulanan -> Tahunan sambil melewati berkas yang sudah ada.</li>
+            <li>Mendukung <em>override</em> eksplisit <code>skip_components=True</code> atas perintah pengguna.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Pewarnaan Khusus Kolom <em>Versus</em> (<code>numeric_coloring_policy</code>)</h3>
+          <p>Pewarnaan kondisional hijau/merah pada angka hanya diterapkan pada kolom pembanding (<code>BvA</code>, <code>FvA</code>, <code>YoY</code>, <code>FoF</code>, <code>Delta</code>).</p>
+          <p>Kolom angka nominal utama, margin, maupun rasio non-<em>versus</em> tidak diberi warna hijau/merah agar fokus pembaca tertuju pada deviasi kinerja.</p>
+        </div>
+        <div class="card">
+          <h3>Komparasi 3 Siklus Aktual (<code>period_comparison_policy</code>)</h3>
+          <p>Dihitung oleh <code>engine/period_comparison.py</code> langsung dari DuckDB lintas tahun tanpa proxy statis <code>0,92x</code>:</p>
+          <ul>
+            <li><strong>Bulanan:</strong> <code>MoM</code>, Neraca <code>M-2/M-1/M</code>, grafik tren <code>6 Bulan Aktual</code>.</li>
+            <li><strong>Triwulanan:</strong> <code>QoQ</code>, Neraca <code>Q-2/Q-1/Qx</code>, grafik tren <code>4 Kuartal</code>.</li>
+            <li><strong>Tahunan:</strong> <code>FY vs FY Lalu</code>, Neraca <code>FY-2/FY-1/FY</code>, grafik tren <code>4 Kuartal</code>.</li>
+            <li>Pembanding tidak lengkap atau cakupan konsolidasi belum penuh 100% entitas ditampilkan <code>"n.a."</code> memakai <code>IF</code> bersarang.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Konsolidasi Grup Multi-Unit &amp; Eliminasi IC Lintas Bulan</h3>
+          <p><code>group_5_fat_aggregator.py</code> menjalankan eliminasi antarentitas per bulan dari awal tahun hingga periode penutup (<code>ic_01..ic_06</code>), sehingga akumulasi Triwulanan maupun Tahunan (<code>FY/YY</code>) bebas pendapatan ganda.</p>
+          <ul>
+            <li>5 tab FAT Grup menampilkan 1 kolom utama <code>Konsolidasi</code>; rincian <code>SUM - Eliminasi</code> terpusat di <code>Data_Fakta_Grup</code> &amp; <code>Eliminasi_IC_dan_COA</code>.</li>
+            <li><code>Pajak</code> Grup menegaskan agregasi TTC 10 PT non-konsolidasi fiskal SPT Badan RI.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="whatsapp">
+      <h2>4. Konektor WhatsApp Satu Arah (<code>GoWA</code>) &amp; <code>local-pii-guard</code></h2>
+      <p class="sec-lead">Menggunakan protokol GoWA yang telah teruji di lingkungan produksi, dibuat berparameter penuh per perusahaan dan unit bisnis.</p>
+      <div class="grid-2">
+        <div class="card-copper">
+          <h3>Protokol &amp; Pengamanan (<code>whatsapp_outbound.py</code> &amp; <code>pii_guard.py</code>)</h3>
+          <ul>
+            <li><strong>Gateway:</strong> <code>aldinokemal2104/go-whatsapp-web-multidevice</code> terpin digest SHA-256 pada <code>127.0.0.1:3010</code>, HTTP Basic Auth, header <code>X-Device-Id</code>, <code>--autoreply=</code>.</li>
+            <li><strong>Format Vertikal Murni:</strong> Satu poin per baris, tanpa karakter pipa (<code>|</code>), tanpa emoji, dan tanpa tanda pisah <em>em/en dash</em>.</li>
+            <li><strong>Fail-Closed PII Guard:</strong> Menolak pengiriman jika ditemukan nomor telepon, nomor rekening, NPWP, NIK, atau email mentah (tautan Google Drive/Docs dikecualikan).</li>
+            <li><strong>Idempotensi Atomik:</strong> Bukti kirim disimpan pada <code>state/wa_delivery_receipts.json</code> per kunci <code>company_id|ref_key|msg_type|rcpt:&lt;hash8&gt;</code>.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Lima Siklus Pesan Didukung</h3>
+          <ul>
+            <li><strong>Harian (<code>daily</code>):</strong> Arus kas harian, saldo bank &amp; kas likuid, belanja harian, serta 3 kenaikan harga beli &gt;5%.</li>
+            <li><strong>Mingguan (<code>weekly</code>):</strong> Arus kas pekanan, proyeksi 13 minggu, disiplin opname, tagihan aktif vs nota lama &gt;21 hari, dan tren belanja WoW.</li>
+            <li><strong>Bulanan (<code>monthly</code>):</strong> Pendapatan, HPP, laba bersih vs Budget &amp; Forecast, saldo kas akhir, cadangan pajak indikatif, 3 temuan kunci, dan tautan Drive.</li>
+            <li><strong>Triwulanan &amp; Tahunan (<code>quarterly</code> / <code>annual</code>):</strong> Ringkasan eksekutif unit maupun Konsolidasi Grup lengkap status eliminasi IC.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="katalog">
+      <h2>5. Katalog 7 <em>Skill</em> dan 11 Skema Kontrak JSON</h2>
+      <p class="sec-lead">Seluruh <em>skill</em> mematuhi prinsip <em>progressive disclosure</em> (<code>SKILL.md</code> ringkas dengan panduan detail pada <code>references/</code>) dan seluruh kontrak tervalidasi Draft 2020-12.</p>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Tujuh <em>Skill</em> Resmi (<code>agent/skills/</code>)</h3>
+          <ul>
+            <li><code>finance-supervisor-core</code> (Koordinator 8 mode, folder, siklus, PII, dan promosi).</li>
+            <li><code>fpa-analytical-forecasting-core</code> (11 tab Analyst, kurasi 3 skill, What-If Opsi 3).</li>
+            <li><code>fpa-reporting-core</code> (5 tab FAT A4 Landscape, 7 blok IMPORTRANGE, 2 tahap, WA GoWA).</li>
+            <li><code>group-consolidation-core</code> (12 tab Analyst Grup, 8 tab Reporting Grup, 8 blok impor, pasangan IC mengikuti unit aktif).</li>
+            <li><code>verifat-iterative-retrieval</code> (Investigasi anomali maksimal 3 putaran).</li>
+            <li><code>verifat-strategic-compact</code> (Pemadatan konteks aman multi-unit).</li>
+            <li><code>verifat-continuous-learning</code> (Pembelajaran terisolasi per <code>company_id</code>).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Sebelas Kontrak JSON (<code>contracts/</code>)</h3>
+          <ul>
+            <li><code>analyst-standard.schema.json</code> &amp; <code>reporting-standard.schema.json</code></li>
+            <li><code>curated-findings.schema.json</code> &amp; <code>analytics-findings.schema.json</code></li>
+            <li><code>analytics-bundle.schema.json</code> &amp; <code>group-consolidation-bundle.schema.json</code></li>
+            <li><code>unit-driver-profile.schema.json</code> &amp; <code>group-coa-map.schema.json</code></li>
+            <li><code>intercompany-rules.schema.json</code> &amp; <code>learning-instincts.schema.json</code></li>
+            <li><code>whatsapp-outbound.schema.json</code></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="paket">
+      <h2>6. Struktur Paket Mandiri Siap Pakai (<code>SOT_veriFAT_2/</code>)</h2>
+      <p class="sec-lead">Dirakit bebas dari data dummy, bebas rahasia lokal, dan dilengkapi piagam <code>AGENTS.md</code> serta uji mandiri <code>pytest tests -v</code> agar langsung siap dipakai oleh agen lain.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Komponen</th><th>Isi Utama</th><th>Peran Operasional</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>AGENTS.md</code> &amp; <code>README.md</code></td><td>Piagam agen, nama resmi agen, aturan kerja, panduan aktivasi cepat</td><td>Titik masuk wajib bagi operator dan agen AI baru</td></tr>
+            <tr><td><code>engine/</code> (16 modul)</td><td>5 FAT, Konsolidasi Grup, 3 Siklus, Publisher, GoWA WA, PII Guard</td><td>Komputasi deterministik berbasis <code>Decimal</code></td></tr>
+            <tr><td><code>auditor/</code> &amp; <code>db/</code></td><td><code>analytics_auditor.py</code> &amp; <code>schema_verifat_history.sql</code></td><td>Audit angka JSON Pointer, gerbang bahasa, dan DDL DuckDB</td></tr>
+            <tr><td><code>contracts/</code> &amp; <code>config/templates/</code></td><td>11 skema JSON &amp; 7 templat konfigurasi <code>approved</code></td><td>Validasi ketat dan penyalinan cepat untuk perusahaan baru</td></tr>
+            <tr><td><code>agent/skills/</code></td><td>7 <em>skill</em> resmi, <code>INDEX.md</code>, dan 5 panduan referensi</td><td>Instruksi operasional terstandar bagi seluruh agen</td></tr>
+            <tr><td><code>whatsapp_gateway/</code></td><td><code>docker-compose.yml</code> &amp; <code>.env.example</code></td><td>Templat aktivasi gateway WhatsApp GoWA lokal</td></tr>
+            <tr><td><code>tools/</code> &amp; <code>tests/</code></td><td>Validator kontrak, verifikator readback, dan uji mandiri paket</td><td>Memastikan paket 100% sehat sebelum menerima data nyata</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      veriFAT Architecture Blueprint (SOT_veriFAT_2) | Status: Approved | Bahasa Indonesia Formal EYD
+    </footer>
+  </main>
+</div>
+</body>
+</html>

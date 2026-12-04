@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:unit-driver-profile:1",
+  "title": "Unit Driver Profile Contract",
+  "description": "Konfigurasi terisolasi per entity_id yang mendefinisikan pendorong bisnis, struktur biaya tetap dan variabel, tolok ukur margin sehat sektor, kebijakan musiman, dan parameter uji kriteria masa depan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "company_id",
+    "entity_id",
+    "entity_name",
+    "sector",
+    "currency_code",
+    "revenue_drivers",
+    "cost_structure",
+    "healthy_margin_benchmarks",
+    "seasonality_profile",
+    "target_criteria_defaults",
+    "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "unit-driver-profile/1"
+    },
+    "company_id": {
+      "$ref": "#/$defs/id"
+    },
+    "entity_id": {
+      "$ref": "#/$defs/entityId"
+    },
+    "entity_name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 120
+    },
+    "sector": {
+      "type": "string",
+      "enum": [
+        "fnb_hospitality",
+        "retail_trading",
+        "services_b2b",
+        "logistics_distribution",
+        "property_leasing",
+        "manufacturing_light",
+        "agriculture_processing",
+        "digital_commerce",
+        "healthcare_clinic",
+        "other_sector"
+      ]
+    },
+    "currency_code": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "revenue_drivers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "driver_id",
+          "label",
+          "unit_of_measure",
+          "driver_role",
+          "mapped_group_accounts",
+          "is_primary_ols_regressor"
+        ],
+        "properties": {
+          "driver_id": {
+            "$ref": "#/$defs/id"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "unit_of_measure": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "driver_role": {
+            "type": "string",
+            "enum": ["volume", "price", "utilization", "retention", "capacity"]
+          },
+          "mapped_group_accounts": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/accountCode"
+            }
+          },
+          "is_primary_ols_regressor": {
+            "type": "boolean"
+          },
+          "expected_elasticity_sign": {
+            "type": "string",
+            "enum": ["positive", "negative", "neutral"]
+          }
+        }
+      }
+    },
+    "cost_structure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixed_cost_group_accounts",
+        "variable_cost_group_accounts",
+        "variable_cost_ratio_min",
+        "variable_cost_ratio_max"
+      ],
+      "properties": {
+        "fixed_cost_group_accounts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/accountCode"
+          }
+        },
+        "variable_cost_group_accounts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/accountCode"
+          }
+        },
+        "semi_variable_group_accounts": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/accountCode"
+          }
+        },
+        "variable_cost_ratio_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "variable_cost_ratio_max": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "healthy_margin_benchmarks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gross_margin_min_pct",
+        "gross_margin_target_pct",
+        "net_margin_min_pct",
+        "net_margin_target_pct",
+        "min_cash_runway_days"
+      ],
+      "properties": {
+        "gross_margin_min_pct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "gross_margin_target_pct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "net_margin_min_pct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "net_margin_target_pct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
+        "min_cash_runway_days": {
+          "type": "integer",
+          "minimum": 14,
+          "maximum": 365
+        },
+        "benchmark_note": {
+          "type": "string",
+          "maxLength": 240
+        }
+      }
+    },
+    "seasonality_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_history_months_for_seasonal",
+        "seasonal_periods",
+        "preferred_seasonal_model",
+        "short_history_fallback_method",
+        "peak_months"
+      ],
+      "properties": {
+        "min_history_months_for_seasonal": {
+          "type": "integer",
+          "minimum": 12,
+          "maximum": 36
+        },
+        "seasonal_periods": {
+          "type": "integer",
+          "const": 12
+        },
+        "preferred_seasonal_model": {
+          "type": "string",
+          "enum": ["holt_winters_additive", "holt_winters_multiplicative"]
+        },
+        "short_history_fallback_method": {
+          "type": "string",
+          "enum": ["linear_trend", "moving_average_3m", "exponential_smoothing_simple"]
+        },
+        "peak_months": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          }
+        }
+      }
+    },
+    "target_criteria_defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "breakeven_enabled",
+        "expansion_working_capital_buffer_days",
+        "cash_floor_multiplier_peak_daily_burn"
+      ],
+      "properties": {
+        "breakeven_enabled": {
+          "type": "boolean"
+        },
+        "expansion_working_capital_buffer_days": {
+          "type": "integer",
+          "minimum": 14,
+          "maximum": 180
+        },
+        "cash_floor_multiplier_peak_daily_burn": {
+          "type": "integer",
+          "minimum": 14,
+          "maximum": 90
+        },
+        "max_debt_service_to_ebitda_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        }
+      }
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/lifecycle"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^bu_[0-9]{2,3}(_[a-z0-9]+)?$"
+    },
+    "accountCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{1,31}$"
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "version", "approved_by", "effective_from"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["approved", "draft", "deprecated"]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "approved_by": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  }
+}

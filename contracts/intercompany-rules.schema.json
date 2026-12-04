@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:verifat:contracts:intercompany-rules:1",
+  "title": "Intercompany Elimination Rules Contract",
+  "description": "Kontrak aturan eliminasi transaksi antar-unit bisnis (hingga 10+ unit) beserta toleransi selisih, kebijakan status PROVISIONAL, dan persamaan kontrol rekonsiliasi grup.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "company_id",
+    "currency_code",
+    "group_scope_entity_ids",
+    "matching_tolerance_amount",
+    "mismatch_policy",
+    "provisional_propagation_policy",
+    "tie_out_formula",
+    "rules",
+    "lifecycle"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "intercompany-rules/1"
+    },
+    "company_id": {
+      "$ref": "#/$defs/id"
+    },
+    "currency_code": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "group_scope_entity_ids": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/entityId"
+      }
+    },
+    "matching_tolerance_amount": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Batas selisih pembulatan maksimum (format desimal string) sebelum status berubah menjadi mismatch_blocked."
+    },
+    "mismatch_policy": {
+      "type": "string",
+      "const": "block_publication_and_report_diff"
+    },
+    "provisional_propagation_policy": {
+      "type": "string",
+      "const": "escalate_open_disclosure"
+    },
+    "tie_out_formula": {
+      "type": "string",
+      "const": "sum_entities_minus_eliminations_equals_consolidated"
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule_id",
+          "elim_type",
+          "seller_entity_id",
+          "buyer_entity_id",
+          "seller_group_account",
+          "buyer_group_account",
+          "elimination_treatment",
+          "is_active"
+        ],
+        "properties": {
+          "rule_id": {
+            "$ref": "#/$defs/id"
+          },
+          "elim_type": {
+            "type": "string",
+            "enum": ["revenue_cogs", "service_fee", "ar_ap", "loan_interest"]
+          },
+          "seller_entity_id": {
+            "$ref": "#/$defs/entityId"
+          },
+          "buyer_entity_id": {
+            "$ref": "#/$defs/entityId"
+          },
+          "seller_group_account": {
+            "$ref": "#/$defs/accountCode"
+          },
+          "buyer_group_account": {
+            "$ref": "#/$defs/accountCode"
+          },
+          "elimination_treatment": {
+            "type": "string",
+            "enum": [
+              "eliminate_full_matched_pair",
+              "eliminate_receivable_and_payable",
+              "eliminate_interest_income_and_expense"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "$ref": "#/$defs/lifecycle"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{1,63}$"
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^bu_[0-9]{2,3}(_[a-z0-9]+)?$"
+    },
+    "accountCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9][A-Z0-9._-]{1,31}$"
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "version", "approved_by", "effective_from"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["approved", "draft", "deprecated"]
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "approved_by": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "effective_from": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    }
+  }
+}

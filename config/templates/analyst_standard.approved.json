@@ -1,0 +1,198 @@
+{
+  "schema_version": "analyst-standard/1",
+  "status": "approved",
+  "file_naming": {
+    "pattern_monthly": "<Nama Merek>_analyst_<MM/YY>",
+    "pattern_quarterly": "<Nama Merek>_analyst_Q<1-4>/<YY>",
+    "pattern_annual": "<Nama Merek>_analyst_FY/<YY>",
+    "reference_live_id": "1VCxDt2eW5pBxPTp94GVPhMKn_Xw-4wW5MJzArnKQu4s",
+    "folder_hierarchy": {
+      "monthly_subpath": "Bulanan/<YYYY>",
+      "quarterly_subpath": "Triwulanan/<YYYY>",
+      "annual_subpath": "Tahunan",
+      "lazy_create_on_demand": true
+    }
+  },
+  "cycle_dependency_policy": {
+    "check_existing_before_build": true,
+    "quarterly_requires_component_months": true,
+    "annual_requires_component_months": true,
+    "annual_requires_component_quarters": true,
+    "skip_existing_forward_cycles": true,
+    "allow_explicit_user_override_skip_components": true,
+    "operational_start_period": "2026-10",
+    "historical_quarterly_only": true,
+    "allow_explicit_historical_monthly_override": true,
+    "execution_order": "chronological_monthly_then_quarterly_then_annual",
+    "resolver_function": "engine.plan_cycle_production_sequence"
+  },
+  "numeric_coloring_policy": {
+    "green_red_only_for_versus_columns": true,
+    "allowed_versus_column_patterns": [
+      "BvA",
+      "FvA",
+      "YoY",
+      "FoF",
+      "Delta"
+    ],
+    "non_versus_numeric_green_red_allowed": false
+  },
+  "period_comparison_policy": {
+    "static_py_proxy_allowed": false,
+    "missing_comparator_fallback": "n.a.",
+    "monthly": {
+      "flow_prior": "MoM",
+      "neraca_points": ["M-2", "M-1", "M"],
+      "trend_window": "6_actual_months"
+    },
+    "quarterly": {
+      "flow_prior": "QoQ",
+      "neraca_points": ["Q-2", "Q-1", "Qx"],
+      "trend_window": "4_actual_quarters"
+    },
+    "annual": {
+      "flow_prior": "YoY_FY",
+      "neraca_points": ["FY-2", "FY-1", "FY"],
+      "trend_window": "4_actual_quarters"
+    }
+  },
+  "workbook_structure": {
+    "total_sheets": 11,
+    "ordered_sheets": [
+      "Panduan_Taktis",
+      "Data_Fakta_Terpadu",
+      "Laba_Rugi",
+      "Neraca",
+      "Arus_Kas",
+      "Proyeksi_Kas",
+      "Pajak",
+      "Analisis_Pendukung",
+      "Skenario_dan_Target",
+      "Simulasi_WhatIf",
+      "Data_Deret_12B"
+    ],
+    "hidden_sheets": [
+      "Data_Deret_12B"
+    ],
+    "frozen_columns_main_fat": 4
+  },
+  "visual_palette_hex": {
+    "header_teal": "#0F3D3E",
+    "subtotal_bg": "#E6F4F1",
+    "favorable_bg": "#DCFCE7",
+    "favorable_txt": "#166534",
+    "unfavorable_bg": "#FEE2E2",
+    "unfavorable_txt": "#991B1B",
+    "warning_amber_bg": "#FEF3C7",
+    "warning_amber_txt": "#92400E",
+    "zebra_bg": "#F8FAFC",
+    "input_yellow_bg": "#FFFBEB"
+  },
+  "main_fat_tabs_layout": {
+    "tabs": [
+      "Laba_Rugi",
+      "Neraca",
+      "Arus_Kas",
+      "Proyeksi_Kas",
+      "Pajak"
+    ],
+    "monthly_columns_count": 18,
+    "monthly_column_range": "A:R",
+    "monthly_blocks": [
+      "Blok 1: MTD (E:K) mencakup Actual, Budget, BvA Rp, BvA %, FC Prev, FvA Rp, FvA %",
+      "Blok 2: YTD (L:Q) mencakup Actual, Budget, BvA Rp, BvA %, PY, YoY % beserta Status (R)"
+    ],
+    "quarterly_annual_extra_right_blocks": [
+      "Blok 3: FY LE & FoF (S:X)",
+      "Blok 4: Rolling 12M (Y:AA)"
+    ],
+    "quarterly_annual_below_table_blocks": [
+      "Blok 5: Deret Bulanan Ac+Fc 12 Bulan (Jan..Des) dengan baris kontrol Is_Actual_Period",
+      "Blok 6A & 6B: Arsip Budget 12 Bulan dan Arsip FC Prev 12 Bulan"
+    ],
+    "extra_qtd_columns_allowed": false,
+    "fva_matches_bva_conditional_formatting": true,
+    "fva_pct_required": true,
+    "polarity_sign_required": true,
+    "nm_ratio_guard_required": true
+  },
+  "curated_findings_block": {
+    "placement": "below_main_table_above_quarterly_blocks",
+    "candidates_per_report": 4,
+    "default_checked_count": 2,
+    "recommended_max_checked_for_a4": 3,
+    "checkbox_validation_type": "BOOLEAN",
+    "priority_levels": [
+      "Tinggi",
+      "Sedang",
+      "Pantau"
+    ],
+    "columns_split_respects_frozen_boundary": true,
+    "live_bridge_range": "Data_Deret_12B!A78:H97",
+    "curated_findings_contract": "curated-findings/1",
+    "required_authoring_skills": [
+      "fpa-analytical-forecasting-core",
+      "humanizer-indonesia",
+      "antislop-copywriting"
+    ],
+    "fabricated_numbers_allowed": false
+  },
+  "consolidated_analytical_tabs": {
+    "analisis_pendukung_blocks": [
+      "Modal_Kerja",
+      "Belanja_Modal",
+      "Hist_Trend",
+      "Stat_Proj_FVA"
+    ],
+    "skenario_dan_target_blocks": [
+      "Target_Mat",
+      "Scenario_RO"
+    ]
+  },
+  "whatif_simulator": {
+    "sheet_name": "Simulasi_WhatIf",
+    "design_option": "Opsi 3",
+    "is_simulation_isolated": true,
+    "period_selector_cell": "B6",
+    "supported_period_scopes": [
+      "Bulanan (YYYY-01..YYYY-MM)",
+      "YTD",
+      "Triwulanan (Q1, Q2, Q3, Q4)",
+      "Tahunan (FY)"
+    ],
+    "blocks": [
+      "Blok A: Panel Input Asumsi",
+      "Blok B: Ringkasan Dampak Simulasi vs Baseline & Anggaran",
+      "Blok C: Matriks Sensitivitas Laba Bersih 5x5"
+    ],
+    "budget_comparison_row_required": true,
+    "sensitivity_matrix_dimensions": "5x5"
+  },
+  "data_mirror_bridge": {
+    "sheet_name": "Data_Deret_12B",
+    "hidden": true,
+    "total_rows": 146,
+    "fat_mirror_ranges": [
+      "E3:AC15",
+      "E18:AC30",
+      "E33:W41",
+      "E44:AC56",
+      "E59:AC65"
+    ],
+    "curated_findings_range": "A78:H97",
+    "period_comparison_range": "A100:N145"
+  },
+  "formula_hygiene": {
+    "volatile_indirect_allowed": false,
+    "volatile_offset_allowed": false,
+    "dangerous_llm_code_allowed": false
+  },
+  "forbidden_elements": [
+    "INDIRECT or OFFSET volatile formulas",
+    "Merge cells crossing frozenColumnCount=4 boundary",
+    "Blok 3/4/5/6 rendered in Monthly reporting cycle",
+    "Extra QTD columns on 5 main FAT tabs",
+    "Simulation overwriting official Actual/Budget/Forecast cells",
+    "Publishing Analyst workbook into 05 - Reporting folder"
+  ]
+}

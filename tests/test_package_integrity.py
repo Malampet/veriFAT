@@ -1,0 +1,104 @@
+"""Uji integritas mandiri paket SOT_veriFAT_2: impor, skema kontrak, 7 skill, nol dummy/rahasia, dan audit blueprint publik."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+KIT_ROOT = Path(__file__).resolve().parent.parent
+if str(KIT_ROOT) not in sys.path:
+    sys.path.insert(0, str(KIT_ROOT))
+
+
+def test_all_kit_modules_import_cleanly() -> None:
+    modules = (
+        "engine",
+        "engine.duckdb_loader",
+        "engine.fpa_analytics_engine",
+        "engine.group_consolidation_engine",
+        "engine.gsheets_live_publisher",
+        "engine.sot_v2_clone_builder",
+        "engine.sot_fat_5_reports_builder",
+        "engine.opsi1_reporting_builder",
+        "engine.opsi1_analyst_builder",
+        "engine.group_5_fat_aggregator",
+        "engine.opsi1_group_analyst_builder",
+        "engine.opsi1_group_reporting_builder",
+        "engine.period_comparison",
+        "engine.pdf_a4_exporter",
+        "engine.pii_guard",
+        "engine.whatsapp_outbound",
+        "auditor.analytics_auditor",
+    )
+    for mod in modules:
+        importlib.import_module(mod)
+
+
+def test_all_contracts_valid_draft_2020_12() -> None:
+    schemas = sorted((KIT_ROOT / "contracts").glob("*.schema.json"))
+    assert len(schemas) >= 12
+    for sp in schemas:
+        doc = json.loads(sp.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(doc)
+
+
+def test_all_seven_skills_and_zero_dummy_or_secret_files() -> None:
+    skills = sorted((KIT_ROOT / "agent" / "skills").glob("*/SKILL.md"))
+    assert len(skills) == 7
+    assert (KIT_ROOT / "AGENTS.md").exists()
+    assert (KIT_ROOT / "README.md").exists()
+    assert (KIT_ROOT / "db" / "schema_verifat_history.sql").exists()
+
+    # Pastikan nol data dummy, nol rahasia .env, nol .duckdb, nol .venv, nol storages WA
+    for p in KIT_ROOT.rglob("*"):
+        if p.is_file():
+            assert p.name != ".env", f"Berkas rahasia .env tidak boleh ada di paket: {p}"
+            assert p.suffix != ".duckdb", f"Basis data dummy tidak boleh ada di paket: {p}"
+            assert p.name != "drive_folders_test.json", f"Registri uji tidak boleh ada di paket: {p}"
+            assert "storages" not in p.parts, f"Sesi WA lokal tidak boleh ada di paket: {p}"
+            assert ".venv" not in p.parts, f"Virtualenv lokal tidak boleh ada di paket: {p}"
+
+
+def test_blueprints_exist_no_em_en_dash_and_public_blueprint_protects_internal_ip() -> None:
+    internal_bp = KIT_ROOT / "verifat_architecture_blueprint.html"
+    public_bp = KIT_ROOT / "verifat_blueprint_publik.html"
+    assert internal_bp.exists()
+    assert public_bp.exists()
+
+    internal_txt = internal_bp.read_text(encoding="utf-8")
+    public_txt = public_bp.read_text(encoding="utf-8")
+
+    # Larangan keras em/en dash pada kedua blueprint dan AGENTS.md
+    for label, txt in (
+        ("internal_bp", internal_txt),
+        ("public_bp", public_txt),
+        ("AGENTS.md", (KIT_ROOT / "AGENTS.md").read_text(encoding="utf-8")),
+    ):
+        assert "\u2014" not in txt, f"{label} mengandung em dash (U+2014)."
+        assert "\u2013" not in txt, f"{label} mengandung en dash (U+2013)."
+
+    # Audit proteksi kekayaan intelektual pada blueprint publik (nol bocoran teknis internal)
+    forbidden_internal_terms = (
+        ".py",
+        ".schema.json",
+        "IMPORTRANGE",
+        "DuckDB",
+        "Pandera",
+        "Holt-Winters",
+        "SKILL.md",
+        "GoWA",
+        "Data_Deret_12B",
+        "Data_5_FAT",
+        "opsi1_",
+        "analytics_auditor",
+        "bundle_sha256",
+        "JSON Pointer",
+    )
+    for term in forbidden_internal_terms:
+        assert term.lower() not in public_txt.lower(), (
+            f"Blueprint publik membocorkan istilah teknis internal: '{term}'"
+        )
