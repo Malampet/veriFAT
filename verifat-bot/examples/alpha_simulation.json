@@ -1,0 +1,374 @@
+{
+  "today": "2026-12-06",
+  "fixture_secret": "contoh-lokal-alpha",
+  "board_delivery_enabled": false,
+  "directory": [
+    {
+      "device_id": "alpha-device",
+      "chat_id": "alpha-operator@s.whatsapp.net",
+      "from": "alpha-operator@s.whatsapp.net",
+      "profile": {
+        "company_id": "holding_uji",
+        "device_key": "alpha-desk",
+        "chat_key": "alpha-chat",
+        "actor_key": "alpha-operator",
+        "entities": {
+          "bu_01_alpha": "Alpha"
+        }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "company_id": "holding_uji",
+      "entity_id": "bu_01_alpha",
+      "entity_name": "Alpha",
+      "cadence": "simulation",
+      "period": "2026-03",
+      "cycle": "quarterly",
+      "fixture": "web/backend/tests/conftest.py",
+      "fixture_sha256": "e1da1cd9cc111f6d7247787a06a7bc1aad5aba0b50256679783a6d246561798c",
+      "report": {
+        "ready": true,
+        "status": "ready",
+        "checks": [
+          {
+            "label": "Laba bersih dan laba berjalan neraca",
+            "left_idr": "45.00",
+            "right_idr": "45.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-1",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Kas akhir treasury dan saldo kas neraca",
+            "left_idr": "100.00",
+            "right_idr": "100.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-2",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Kas awal prakiraan dan kas akhir treasury",
+            "left_idr": "100.00",
+            "right_idr": "100.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-3",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Aset dan jumlah liabilitas serta ekuitas",
+            "left_idr": "200.00",
+            "right_idr": "200.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-4",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Beban pajak dan beban PPh",
+            "left_idr": "5.00",
+            "right_idr": "5.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-5",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Utang pajak dan cadangan PPh",
+            "left_idr": "8.00",
+            "right_idr": "8.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-6",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-01"
+          },
+          {
+            "label": "Laba bersih dan laba berjalan neraca",
+            "left_idr": "45.00",
+            "right_idr": "45.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-1",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Kas akhir treasury dan saldo kas neraca",
+            "left_idr": "110.00",
+            "right_idr": "110.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-2",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Kas awal prakiraan dan kas akhir treasury",
+            "left_idr": "110.00",
+            "right_idr": "110.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-3",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Aset dan jumlah liabilitas serta ekuitas",
+            "left_idr": "200.00",
+            "right_idr": "200.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-4",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Beban pajak dan beban PPh",
+            "left_idr": "5.00",
+            "right_idr": "5.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-5",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Utang pajak dan cadangan PPh",
+            "left_idr": "8.00",
+            "right_idr": "8.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-6",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Kas awal dan kas akhir bulan sebelumnya",
+            "left_idr": "100.00",
+            "right_idr": "100.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-02"
+          },
+          {
+            "label": "Laba bersih dan laba berjalan neraca",
+            "left_idr": "45.00",
+            "right_idr": "45.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-1",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Kas akhir treasury dan saldo kas neraca",
+            "left_idr": "120.00",
+            "right_idr": "120.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-2",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Kas awal prakiraan dan kas akhir treasury",
+            "left_idr": "120.00",
+            "right_idr": "120.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-3",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Aset dan jumlah liabilitas serta ekuitas",
+            "left_idr": "200.00",
+            "right_idr": "200.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-4",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Beban pajak dan beban PPh",
+            "left_idr": "5.00",
+            "right_idr": "5.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-5",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Utang pajak dan cadangan PPh",
+            "left_idr": "8.00",
+            "right_idr": "8.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "code": "TO-6",
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          },
+          {
+            "label": "Kas awal dan kas akhir bulan sebelumnya",
+            "left_idr": "110.00",
+            "right_idr": "110.00",
+            "diff_idr": "0.00",
+            "passed": true,
+            "entity_id": "bu_01_alpha",
+            "period_id": "2026-03"
+          }
+        ],
+        "simulation_inputs": {
+          "default_scope": "Q1",
+          "cutoff": "2026-03",
+          "monthly": {
+            "2026-01": {
+              "GRP-4100": "110.00",
+              "GRP-5000": "40.00",
+              "GRP-6100": "20.00",
+              "GRP-7100": "5.00",
+              "CF-END": "100.00",
+              "budget_ni": null
+            },
+            "2026-02": {
+              "GRP-4100": "110.00",
+              "GRP-5000": "40.00",
+              "GRP-6100": "20.00",
+              "GRP-7100": "5.00",
+              "CF-END": "110.00",
+              "budget_ni": null
+            },
+            "2026-03": {
+              "GRP-4100": "110.00",
+              "GRP-5000": "40.00",
+              "GRP-6100": "20.00",
+              "GRP-7100": "5.00",
+              "CF-END": "120.00",
+              "budget_ni": null
+            },
+            "2026-04": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-05": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-06": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-07": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-08": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-09": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-10": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-11": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            },
+            "2026-12": {
+              "GRP-4100": null,
+              "GRP-5000": null,
+              "GRP-6100": null,
+              "GRP-7100": null,
+              "CF-END": null,
+              "budget_ni": null
+            }
+          },
+          "scopes": [
+            "2026-01",
+            "2026-02",
+            "2026-03",
+            "2026-04",
+            "2026-05",
+            "2026-06",
+            "2026-07",
+            "2026-08",
+            "2026-09",
+            "2026-10",
+            "2026-11",
+            "2026-12",
+            "YTD",
+            "Q1",
+            "Q2",
+            "Q3",
+            "Q4",
+            "FY"
+          ]
+        }
+      },
+      "source_sha256": "4b880885ea78b20dbbc6f261ce07112cd6cd09ca28e38f6e0df72a3caa5c5fa0"
+    }
+  ],
+  "events": [
+    {
+      "raw": "{\"event\": \"message\", \"device_id\": \"alpha-device\", \"payload\": {\"id\": \"alpha-0\", \"chat_id\": \"alpha-operator@s.whatsapp.net\", \"from\": \"alpha-operator@s.whatsapp.net\", \"is_from_me\": false, \"timestamp\": \"2026-12-06T09:00:00+07:00\", \"body\": \"Kalau harga naik 5%?\"}}",
+      "signature": "sha256=5b49f1625d933b1e82b117a65837365abfa82c7e50c5f5ac86cd4f174be6de43"
+    },
+    {
+      "raw": "{\"event\": \"message\", \"device_id\": \"alpha-device\", \"payload\": {\"id\": \"alpha-1\", \"chat_id\": \"alpha-operator@s.whatsapp.net\", \"from\": \"alpha-operator@s.whatsapp.net\", \"is_from_me\": false, \"timestamp\": \"2026-12-06T09:00:00+07:00\", \"body\": \"tidak\"}}",
+      "signature": "sha256=e736fad77c832a35f5f4669e9b42f69e198789b57350cb3e2770b3c1ce5c80f3"
+    },
+    {
+      "raw": "{\"event\": \"message\", \"device_id\": \"alpha-device\", \"payload\": {\"id\": \"alpha-2\", \"chat_id\": \"alpha-operator@s.whatsapp.net\", \"from\": \"alpha-operator@s.whatsapp.net\", \"is_from_me\": false, \"timestamp\": \"2026-12-06T09:00:00+07:00\", \"body\": \"Kalau volumenya juga turun 5%?\"}}",
+      "signature": "sha256=b73bbce4fc8c9166a0a5ab77601bd69eb96041f7cfbd2f73355260936a5d0e62"
+    }
+  ]
+}

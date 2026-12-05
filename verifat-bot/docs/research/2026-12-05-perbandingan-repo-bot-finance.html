@@ -1,0 +1,1001 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="referrer" content="no-referrer">
+<title>Pilihan fitur bot keuangan · Riset produk veriFAT</title>
+<style>
+:root{color-scheme:light;--bg:#faf9f4;--paper:#fffefa;--ink:#19342e;--body:#344b43;--muted:#52695e;--line:#d5ddd1;--forest:#164d40;--mint:#e3f1e2;--ice:#eef3e9;--sans:Inter,"Segoe UI",sans-serif;--serif:"STIX Two Text",Georgia,serif;--mono:"IBM Plex Mono",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:16px/1.5 var(--sans);background:var(--bg)}
+button,select,summary{font:inherit;cursor:pointer}button{color:inherit}button,select{max-width:100%}
+button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible,[tabindex="-1"]:focus-visible{outline:3px solid #bd6937;outline-offset:3px}
+[hidden]{display:none!important}a{color:var(--forest);text-underline-offset:3px}a:hover{text-decoration:underline}
+h1,h2,h3,p{margin:0}h1,h2,.panel-title{font-family:var(--serif);font-weight:normal;line-height:1.1}
+.wrap{width:min(1240px,90%);margin:0 auto}.top{background:var(--paper);border-bottom:1px solid var(--line)}
+.mast{display:flex;align-items:center;gap:20px;min-height:66px}.wordmark{display:inline-flex;align-items:center;gap:9px;font-size:24px;font-weight:720;letter-spacing:-1.3px}
+.context{border-left:1px solid var(--line);padding-left:20px;font-size:14px;color:var(--muted)}
+.notes{margin-left:auto;display:inline-flex;gap:9px;align-items:center;font-weight:600;font-size:13px;text-decoration:none}
+.icon{width:19px;height:19px;vertical-align:middle;flex:none}.notes .icon:last-child{width:13px}
+.mini{font:600 11px/1.4 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:1.45px}
+.hero{padding:29px 0 19px}.hero .mini{color:var(--forest);display:flex;align-items:center;gap:11px}.hero .mini::before{content:"";width:31px;height:2px;background:#82a988}
+.hero time{font-weight:400;letter-spacing:1px;color:var(--muted)}
+h1{font-size:clamp(36px,3.65vw,54px);letter-spacing:-1.9px;margin:8px 0 10px}
+h1 i{color:#286954}.hero p{color:var(--body);font-size:16px;max-width:88ch}
+.tabs{display:flex;gap:30px;border-bottom:1px solid #c9d3c9;margin-bottom:24px}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;display:inline-flex;gap:8px;align-items:center;padding:11px 3px 12px;font-size:14px;font-weight:620;color:var(--muted)}
+.tabs button[aria-selected=true]{color:var(--forest);border-color:var(--forest)}.tabs .icon{width:17px;height:17px}.tabs button:hover{color:#102b24}
+.explorer{display:grid;grid-template-columns: minmax(240px,28%) minmax(0,1fr);gap:28px}
+.listlabel{margin:2px 0 15px;display:flex;align-items:center;gap:12px}.listlabel::after{content:"";height:1px;background:var(--line);flex:1}
+#features{display:grid;gap:7px}
+.feature{display:flex;align-items:center;gap:14px;border:1px solid var(--line);background:var(--paper);border-radius:10px;text-align:left;padding:10px 15px}
+.feature:hover{border-color:#638b78}.feature[aria-pressed=true]{background:var(--forest);color:white;border-color:var(--forest)}
+.tile{height:36px;width:36px;border-radius:9px;background:#edf2e9;color:#376450;display:grid;place-items:center;flex:none}
+.feature[aria-pressed=true] .tile{background:#396953;color:#d5f0d2}
+.feature strong{font-size:15px;font-weight:630;display:block;line-height:1.35}
+.feature small{font-size:12px;color:var(--muted);display:block;margin-top:2px}
+.feature[aria-pressed=true] small{color:#c5deca}
+.feature>.icon{width:14px;margin-left:auto;color:#768678}.feature[aria-pressed=true]>.icon{color:#d5ecd4}
+.mobile-choice{display:none}
+.panel{border:1px solid #cbd8c9;border-radius:15px;overflow:hidden;background:var(--paper)}
+.panelhead{padding:18px 24px 17px}
+.panel-headline{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.preview-label{font:600 10px/1.3 var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:#366352;display:inline-flex;align-items:center;gap:9px}
+.preview-label .icon{width:16px}
+.mode-switch{border:1px solid #d1dacf;background:#f0f3ed;border-radius:8px;display:flex;padding:3px}
+.mode-switch button{border:0;font-size:12px;font-weight:620;padding:4px 12px;min-height:25px;background:transparent;color:var(--muted);border-radius:5px}
+.mode-switch button[aria-pressed=true]{background:var(--forest);color:#fff}
+.panel-title{font-size:32px;letter-spacing:-.8px;margin:6px 0}.purpose{font-size:14px;color:var(--body)}
+.chat{background:radial-gradient(circle,#d9e3d4 .8px,transparent .95px) 0 0/15px 15px,#edf3e9;padding:17px 24px 19px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.chatbar{display:flex;align-items:center;gap:10px;justify-content:space-between;margin:0 0 14px}
+.label-pill{display:inline-flex;align-items:center;gap:7px;font:11px var(--mono);color:#3c5b48}
+.label-pill::before{content:"";display:block;width:7px;height:7px;background:#61935e;border-radius:50%}
+.unit-control{display:flex;align-items:center;gap:7px;font-size:12px}
+.unit-control .icon{width:15px}.unit-control select,.mobile-choice select{background:#fffefa;border:1px solid #c1d1bd;border-radius:6px;color:var(--ink)}
+.unit-control select{font-size:12px;font-weight:640;padding:5px 9px}
+.dialog{display:grid;gap:14px}
+.operator{display:flex;flex-direction:column;align-items:flex-end}
+.who{font:600 10px var(--mono);letter-spacing:1.05px;text-transform:uppercase;color:var(--muted);padding:0 2px 6px}
+.bubble{padding:12px 16px;border:1px solid #d0dace;font-size:15px;white-space:pre-line}
+.operator .bubble{max-width:90%;background:#d5ebcf;border-color:#c1dbbd;border-radius:12px 12px 3px 12px}
+.assistant{display:flex;align-items:flex-start;gap:10px;min-width:0}.avatar{padding-top:18px}.avatar svg{width:28px;height:28px}
+.assistant>div:last-child{max-width:min(90%,540px)}
+.assistant .bubble{border-radius:12px 12px 12px 3px;background:var(--paper);box-shadow:0 2px 2px #203a3010}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 0 38px}
+.actions button{border:1px solid #90b19b;color:#174f3c;background:#f7fbf3;font-weight:620;border-radius:18px;font-size:12px;padding:7px 12px}
+.actions button:hover{background:var(--forest);color:white;border-color:var(--forest)}
+.status{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:18px;color:#4b6253;font-size:11.5px}
+.status>span{display:inline-flex;align-items:center;gap:7px}.status .icon{width:15px;height:15px}
+.reset{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:0;background:transparent;font-size:12px;padding:5px;font-weight:600}
+.reset:disabled{cursor:default;opacity:.6}.reset:enabled:hover{text-decoration:underline}
+.notesbox{padding:18px 24px 16px}.notesbox .mini{display:flex;gap:8px;align-items:center;color:var(--forest);font-size:10px}.notesbox .icon{width:14px}
+.notesbox p{margin-top:5px;color:var(--body);font-size:14px}.notesbox details{margin-top:12px;border-top:1px solid var(--line);padding-top:11px}
+summary{color:var(--forest);font-size:13px;font-weight:620}summary:hover{text-decoration:underline}
+.references{font-size:12px;margin-top:8px;display:flex;gap:5px 15px;flex-wrap:wrap}
+.part{margin:8px 0 20px}.part h2{font-size:32px;letter-spacing:-1px;margin:6px 0 10px}.part p{font-size:15px;max-width:85ch}
+.matrix{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper);margin:20px 0 30px}
+.matrix table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:14px}
+.matrix th,.matrix td{text-align:left;vertical-align:top;padding:14px 17px}.matrix tr>*+*{border-left:1px solid var(--line)}
+.matrix tr+tr{border-top:1px solid var(--line)}.matrix thead{background:var(--forest);color:#fff}.matrix thead th:first-child{width:18%}
+.matrix td{color:var(--body)}.matrix tbody th{background:#f0f3ec}.matrix td a{display:inline-block;font-size:12px}.matrix td .references{margin-top:5px}
+.cards,.trials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:17px 0}
+.card,.trial,.box{border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:20px}
+.card .mini,.trial .mini{font-size:10px;letter-spacing:1px}
+.card h3,.trial h3,.box h3{font:24px var(--serif);margin:6px 0 8px}.card p,.trial p,.box p{font-size:14px;color:var(--body)}
+.box{background:var(--ice);margin-top:18px}
+.trials{grid-template-columns:repeat(3,minmax(0,1fr))}.trial p+p,.box p+p{margin-top:9px}
+.path-link{margin-top:13px;border:none;border-bottom:1px solid #90aba0;color:var(--forest);font-weight:630;font-size:13px;background:none;padding:0}
+.path-link:hover{border-color:var(--forest)}
+footer{border-top:1px solid var(--line);margin:28px 0 0;padding:18px 0 25px;display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px}
+footer span{display:inline-flex;gap:9px;align-items:center}footer a{font-weight:550}footer .icon{height:14px;width:14px}
+@media(max-width:1040px){.wrap{width:93%}.explorer{gap:20px}.feature{gap:10px;padding:10px}.panelhead,.chat,.notesbox{padding-left:18px;padding-right:18px}}
+@media(max-width:760px){.explorer{display:block}.mobile-choice{display:flex;align-items:center;gap:12px}.mobile-choice select{padding:9px;flex:1}.listlabel,#features{display:none}.featuremenu{margin-bottom:16px}.tabs{margin-bottom:18px}.trials{grid-template-columns:1fr}.matrix th,.matrix td{padding:10px}.wrap{width:91%}.hero{padding:20px 0 13px}}
+@media(max-width:580px){.mast{min-height:54px;gap:13px}.context{font-size:12px;padding-left:13px}.notes{font-size:12px;gap:5px}.notes .icon:first-child{display:none}.wordmark{font-size:21px}.wordmark svg{width:28px;height:28px}
+h1{max-width:17ch;font-size:37px;letter-spacing:-1.4px}.hero p{font-size:14px}.hero .mini{font-size:9px}.tabs{gap:0;justify-content:space-between}.tabs button{font-size:12px;padding:10px 1px;gap:5px}.tabs .icon{width:14px}.mini{font-size:10px}
+.panelhead,.chat,.notesbox{padding:15px}.panel-headline{gap:8px}.panel-title{font-size:26px;margin:10px 0 6px}.purpose{font-size:13px}.mode-switch button{padding:4px 8px;font-size:11px}.preview-label{font-size:9px;letter-spacing:.8px}.preview-label .icon{display:none}.avatar{display:none}.assistant>div:last-child{max-width:97%}.bubble{padding:10px 13px;font-size:14px}
+.actions{margin-left:0}.actions button{min-height:36px}.cards{grid-template-columns:1fr}
+.matrix table,.matrix tbody,.matrix tr,.matrix th,.matrix td{display:block}.matrix thead{display:none}.matrix tbody td::before{display:block;font-weight:700;color:var(--forest);margin-bottom:5px;content:attr(data-repo)}
+.matrix tr>*+*{border-left:0}.matrix tbody th{background:var(--forest);color:white}.matrix tbody td+td{border-top:1px solid var(--line)}.matrix th,.matrix td{padding:12px 16px}
+footer{align-items:flex-start;flex-direction:column}.status{align-items:flex-start}.chatbar .label-pill{font-size:10px}}
+@media(max-width:370px){.tabs button>.icon{display:none}.preview-label{font-size:8px}.unit-control .icon{display:none}}
+.mini,.who,.preview-label,.label-pill{font-family:var(--sans)}
+.label-pill{font-size:12px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap mast">
+<span class="wordmark"><svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#164d40"/><path d="m5.5 9 5 14h4L10 9z" fill="#8fceb3"/><path d="m13 21 7-14h6l-9 17h-4z" fill="#e3f5e9"/></svg>veriFAT</span><span class="context">Riset produk</span>
+<a class="notes" href="./2026-12-05-perbandingan-repo-bot-finance.md" target="_blank" rel="noopener noreferrer"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 3h9l5 5v13H5zM14 3v6h5m-11 4h8m-8 3h5"/></svg>Catatan sumber <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 17 18 6M8 6h10v10"/></svg></a>
+</div></header>
+<main class="wrap">
+<div class="hero"><div class="mini">Kajian GitHub <span aria-hidden="true">/</span> <time datetime="2026-12-05">5 Desember 2026</time></div>
+<h1>Fitur berikutnya untuk <i>bot keuangan</i></h1>
+<p>Gabungkan cara memilih balasan dari <strong>Raganork MD</strong> dan cara mencari hasil dari <strong>BotsApp</strong>.<br>Mulai dari pertanyaan “Kas Ritel ada tanggal berapa?” di simulator Python veriFAT.</p></div>
+<nav aria-label="Bagian kajian"><div class="tabs" role="tablist" aria-label="Bagian kajian">
+<button role="tab" id="tab-fitur" data-tab="fitur" aria-controls="fitur" aria-selected="true" tabindex="0"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/></svg>Eksplorasi fitur</button>
+<button role="tab" id="tab-repos" data-tab="repos" aria-controls="repos" aria-selected="false" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M12 4v16"/></svg>Bandingkan repo</button>
+<button role="tab" id="tab-uji" data-tab="uji" aria-controls="uji" aria-selected="false" tabindex="-1"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 3h8m-6 0v6l-6 10q-1 2 2 2h12q3 0 2-2l-6-10V3M7 15h10"/></svg>Rencana uji</button>
+</div></nav>
+<noscript><p>Aktifkan JavaScript untuk mencoba pratinjau, atau baca <a href="./2026-12-05-perbandingan-repo-bot-finance.md">kajian tertulis</a>.</p><style>#repos[hidden],#uji[hidden]{display:block!important}#fitur,.tabs,.path-link{display:none}</style></noscript>
+<section id="fitur" role="tabpanel" aria-labelledby="tab-fitur">
+<div class="explorer">
+<aside class="featuremenu">
+<div class="mini listlabel">7 usulan fitur</div>
+<div id="features" role="group" aria-label="Pilih fitur">
+<button class="feature" data-feature="dates" aria-pressed="true" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="15" rx="2.5"/><path d="M7 3v5m10-5v5M4 11h16m-12 4h3"/></svg></span><span><strong>Cari tanggal laporan</strong><small>Raganork MD + BotsApp</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="explain" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 5v15h18M6 9l4 4 4-3 6 6m-5 0h5v-5"/></svg></span><span><strong>Jelaskan perubahan saldo</strong><small>OpenVariance + veriFAT</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="buttons" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 4v-4H3z"/><path d="M7 9h10m-10 3h6"/></svg></span><span><strong>Pilihan balasan cepat</strong><small>Raganork MD + GoWA</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="help" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="m6 9 3 3-3 3m7 0h4"/></svg></span><span><strong>Contoh perintah</strong><small>BotsApp + Raganork MD</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="glossary" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 6c-2.5-2-6-2-10-1v14c4-1 7.5-1 10 1 2.5-2 6-2 10-1V5c-4-1-7.5-1-10 1Zm0 0v14"/></svg></span><span><strong>Arti istilah keuangan</strong><small>BotsApp + veriFAT</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="bookmark" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></span><span><strong>Lanjut setelah jeda</strong><small>Raganork MD + Actual Budget</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<button class="feature" data-feature="simulation" aria-pressed="false" aria-controls="preview">
+<span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h6m4 0h8M3 13h10m4 0h4M3 19h4m4 0h10"/><circle cx="11" cy="6" r="2"/><circle cx="15" cy="13" r="2"/><circle cx="9" cy="19" r="2"/></svg></span><span><strong>Simulasi harga dan volume</strong><small>veriFAT + OpenVariance</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+</div>
+<label class="mobile-choice"><span class="mini">Pilih fitur</span><select id="mobile-feature"><option value="dates">Cari tanggal laporan</option><option value="explain">Jelaskan perubahan saldo</option><option value="buttons">Pilihan balasan cepat</option><option value="help">Contoh perintah</option><option value="glossary">Arti istilah keuangan</option><option value="bookmark">Lanjut setelah jeda</option><option value="simulation">Simulasi harga dan volume</option></select></label>
+</aside>
+<article id="preview" class="panel" aria-labelledby="feature-title">
+<div class="panelhead">
+<div class="panel-headline"><span class="preview-label"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-6 4v-4H3z"/><path d="M7 9h10m-10 3h6"/></svg>Pratinjau percakapan</span>
+<div class="mode-switch" role="group" aria-label="Versi percakapan"><button id="future" aria-pressed="true">Usulan</button><button id="current" aria-pressed="false">Bot saat ini</button></div></div>
+<h2 class="panel-title" id="feature-title" tabindex="-1">Cari tanggal laporan</h2>
+<p class="purpose" id="purpose"></p>
+</div>
+<div class="chat">
+<div class="chatbar"><span id="status" class="label-pill">Konsep · data dummy</span>
+<label id="unit-control" class="unit-control"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 21V6l11-3v18M15 9h5v12M2 21h20m-14-11h2m-2 4h2"/></svg> Unit <select id="unit"><option>Ritel</option><option>Kuliner</option><option>Jasa</option></select></label>
+<span id="alpha" class="unit-control" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 21V6l11-3v18M15 9h5v12M2 21h20m-14-11h2m-2 4h2"/></svg> Buku uji Alpha</span>
+</div>
+<div aria-live="polite" aria-atomic="true" class="dialog">
+<div class="operator"><span class="who">Kamu</span><div class="bubble" id="query"></div></div>
+<div class="assistant"><div class="avatar"><svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#164d40"/><path d="m5.5 9 5 14h4L10 9z" fill="#8fceb3"/><path d="m13 21 7-14h6l-9 17h-4z" fill="#e3f5e9"/></svg></div><div><div class="who">Bot veriFAT</div><div class="bubble" id="reply" tabindex="-1"></div></div></div>
+</div>
+<div class="actions" id="actions" role="group" aria-label="Pilihan balasan"></div>
+<div class="status"><span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v13c0 4 16 4 16 0V5M4 11c0 4 16 4 16 0"/></svg><span id="source"></span></span><button class="reset" id="reset" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 8a8 8 0 1 1 0 8M3 3v6h6"/></svg>Ulangi</button></div>
+</div>
+<div class="notesbox">
+<div class="mini"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 8v8m0-2c8 0 12 0 12-5"/></svg>Penerapan di veriFAT</div>
+<p id="adapt"></p>
+<details id="criteria"><summary>Kriteria uji dan sumber</summary><p id="pass"></p><div id="links" class="references"></div></details>
+</div>
+</article>
+</div>
+</section>
+<section id="repos" role="tabpanel" aria-labelledby="tab-repos" hidden>
+<div class="part"><div class="mini">Dua repo pilihanmu</div>
+<h2>Bagian mana yang bisa dipakai?</h2>
+<p>Raganork paling cocok sebagai acuan untuk pilihan balasan. BotsApp memberi contoh cara membantu pengguna menemukan perintah dan memahami istilah. Keduanya bisa diadaptasi di lapisan percakapan Python veriFAT.</p>
+<div class="references"><a href="https://github.com/souravkl11/raganork-md/tree/ec429f6fb2fb1691b4125a851b2a907c81d175d9" target="_blank" rel="noopener noreferrer">Raganork MD · ec429f6 ↗</a><a href="https://github.com/Prince-Mendiratta/BotsApp/tree/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a" target="_blank" rel="noopener noreferrer">BotsApp · 219a6ed ↗</a></div></div>
+<div class="matrix"><table aria-label="Perbandingan dua repo dan penerapan untuk veriFAT"><thead><tr><th scope="col">Aspek</th><th scope="col">Raganork MD</th><th scope="col">BotsApp</th><th scope="col">Penerapan di veriFAT</th></tr></thead><tbody>
+<tr><th scope="row">Bantuan dan contoh</th><td data-repo="Raganork MD">Daftar perintah dikelompokkan menurut kategori. Perintah info menjelaskan cara memakai satu fitur.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/commands.js#L42-L120" target="_blank" rel="noopener noreferrer">Daftar dan cara pakai ↗</a></div></td><td data-repo="BotsApp">Bantuan bisa dibuka per perintah. Modul yang mendukungnya menyediakan tombol contoh.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/help.ts#L12-L66" target="_blank" rel="noopener noreferrer">Modul bantuan ↗</a></div></td><td data-repo="Penerapan di veriFAT">“Contoh kas” memberi contoh harian atau mingguan dengan unit dan tanggal yang benar-benar ada.<br><button class="path-link" data-jump="help">Lihat percakapan →</button></td></tr>
+<tr><th scope="row">Memilih hasil</th><td data-repo="Raganork MD">Membaca ID tombol atau daftar. Ada jalur teks ketika pengiriman interaktif gagal. Pilihan nomor bisa merujuk menu yang dikutip.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/core/pipeline/normalize.js#L30-L55" target="_blank" rel="noopener noreferrer">Baca ID ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/core/ui.js#L129-L154" target="_blank" rel="noopener noreferrer">Jalur teks ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/manage.js#L966-L990" target="_blank" rel="noopener noreferrer">Pilihan nomor ↗</a></div></td><td data-repo="BotsApp">Modul berita memisahkan pencarian dan pembukaan hasil. Pembaca tombol mengambil teks yang ditampilkan.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/news.ts#L66-L111" target="_blank" rel="noopener noreferrer">Cari lalu buka ↗</a><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/core/helper.ts#L23-L30" target="_blank" rel="noopener noreferrer">Teks tombol ↗</a></div></td><td data-repo="Penerapan di veriFAT">Cari tanggal dalam katalog kas. Nomor atau ketukan hanya berlaku untuk daftar yang sedang dibahas.<br><button class="path-link" data-jump="dates">Lihat percakapan →</button></td></tr>
+<tr><th scope="row">Bahasa percakapan</th><td data-repo="Raganork MD">Ada katalog redaksi bahasa Indonesia serta nama singkat untuk perintah. Katalog mengatur kata-kata keluaran.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/utils/lang/indonesian.json#L1095-L1109" target="_blank" rel="noopener noreferrer">Katalog bahasa ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/manage.js#L920-L959" target="_blank" rel="noopener noreferrer">Nama singkat ↗</a></div></td><td data-repo="BotsApp">Perintah meaning mencari definisi kata dari pesan atau kutipan di kamus daring.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/meaning.ts#L12-L55" target="_blank" rel="noopener noreferrer">Pencarian istilah ↗</a></div></td><td data-repo="Penerapan di veriFAT">Sediakan glosarium lokal. Tautkan istilah ke angka unit yang dipilih. Bot Python sudah memahami “boleh” dan salah ketik.<br><button class="path-link" data-jump="glossary">Lihat percakapan →</button></td></tr>
+<tr><th scope="row">Pekerjaan setelah jeda</th><td data-repo="Raganork MD">Modul AFK menyambut pengguna yang kembali. Modul jadwal menyimpan pesan untuk waktu tertentu dan menyediakan pembatalan.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/afk.js#L217-L243" target="_blank" rel="noopener noreferrer">Sambutan AFK ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/schedule.js#L225-L285" target="_blank" rel="noopener noreferrer">Jadwal ↗</a></div></td><td data-repo="BotsApp">Modul pencarian memberi pola untuk membuka hasil yang dipilih. Di modul tersebut, pilihan datang dari pencarian baru.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/news.ts#L66-L111" target="_blank" rel="noopener noreferrer">Pengambilan hasil ↗</a></div></td><td data-repo="Penerapan di veriFAT">Penanda adalah rancangan veriFAT. Simpan tanggal dan unit dalam sesi, lalu baca ulang angka setelah pengguna kembali.<br><button class="path-link" data-jump="bookmark">Lihat percakapan →</button></td></tr>
+<tr><th scope="row">Kesesuaian teknis</th><td data-repo="Raganork MD">JavaScript, Node.js 24+, Baileys. Revisi ec429f6, 5 Des 2026 WIB, memuat perubahan fitur. Kanal WhatsApp Web tidak resmi.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/readme.md#L41-L48" target="_blank" rel="noopener noreferrer">Kebutuhan ↗</a><a href="https://github.com/souravkl11/raganork-md/commit/ec429f6fb2fb1691b4125a851b2a907c81d175d9" target="_blank" rel="noopener noreferrer">Revisi ↗</a></div></td><td data-repo="BotsApp">TypeScript dan Baileys. Revisi 219a6ed pada 1 Jun 2026 menambah satu baris kosong. Perubahan modul sebelumnya pada 31 Agu 2023. Skrip uji belum diisi.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/commit/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a" target="_blank" rel="noopener noreferrer">Revisi 2026 ↗</a><a href="https://github.com/Prince-Mendiratta/BotsApp/commit/c148312ed2e1162cb7963317ad8f92161a3cea60" target="_blank" rel="noopener noreferrer">Perubahan modul ↗</a><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/package.json#L6-L16" target="_blank" rel="noopener noreferrer">Skrip uji ↗</a></div></td><td data-repo="Penerapan di veriFAT">Jika memakai seluruh repo, perlu servis Node.js, integrasi ke mesin Python dan pemetaan identitas. Untuk uji lokal, cukup adaptasi perilakunya.</td></tr>
+<tr><th scope="row">Lisensi dan penggunaan kode</th><td data-repo="Raganork MD">Manifest mencantumkan GPL-3.0-or-later. NOTICE memuat ketentuan atribusi dan identitas versi turunan yang dibagikan.<div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/package.json#L19-L25" target="_blank" rel="noopener noreferrer">Manifest ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/NOTICE#L5-L28" target="_blank" rel="noopener noreferrer">NOTICE ↗</a></div></td><td data-repo="BotsApp">LICENSE mencantumkan GPLv3. Manifest mencantumkan ISC. Perbedaan ini perlu diperjelas jika hendak menyalin kode.<div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/LICENSE#L1-L8" target="_blank" rel="noopener noreferrer">LICENSE ↗</a><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/package.json#L6-L16" target="_blank" rel="noopener noreferrer">Manifest ↗</a></div></td><td data-repo="Penerapan di veriFAT">Tulis implementasi Python dari kebutuhan percakapan. Pilihan ini juga memudahkan pengujian dengan katalog, pemeriksaan, dan gateway yang sudah ada.</td></tr>
+</tbody></table></div>
+<div class="box" style="margin-bottom:26px"><h3>Kalau memilih satu repo untuk disesuaikan</h3><p>Untuk percobaan versi turunan, Raganork paling layak sebagai antarmuka satu menu kas. Modul JavaScript menerjemahkan pilihan ke permintaan Python, lalu veriFAT memeriksa identitas dan membaca laporan. Ini membutuhkan penghubung antarproses dan uji tambahan. Untuk uji saat ini, saya sarankan menulis pola pilihan dan bantuan langsung di Python.</p><div class="references"><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/core/pipeline/normalize.js#L30-L55" target="_blank" rel="noopener noreferrer">Pembaca pilihan ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/core/ui.js#L129-L154" target="_blank" rel="noopener noreferrer">Jalur teks ↗</a><a href="../../wa_preview/intake.py" target="_blank" rel="noopener noreferrer">Identitas lokal ↗</a></div></div>
+<div class="part"><div class="mini">Rujukan lain di GitHub</div><h2>Pilih sesuai kebutuhan</h2>
+<p>OpenVariance dan Actual Budget menyumbang ide untuk pekerjaan keuangan. GoWA dan PyWa relevan untuk kanal WhatsApp. Chatwoot cocok saat ada petugas yang siap menerima permintaan.</p></div>
+<div class="cards"><article class="card"><div class="mini">Analisis selisih</div><h3>OpenVariance</h3><p>Pemeriksaan kontribusi per pos membantu menjelaskan perubahan kas. Ambil pola rekonsiliasi untuk memeriksa hasil terhadap saldo awal dan akhir. Pustaka Python ini berstatus alfa, berlisensi MIT.</p><div class="references"><a href="https://github.com/wavebyrd/openvariance/blob/5949a29eae39db1823c49818b8195f4d48111b0e/src/openvariance/attribution.py#L44-L101" target="_blank" rel="noopener noreferrer">Pemeriksaan selisih ↗</a><a href="https://github.com/wavebyrd/openvariance/blob/5949a29eae39db1823c49818b8195f4d48111b0e/pyproject.toml#L5-L27" target="_blank" rel="noopener noreferrer">Status dan lisensi ↗</a></div><button class="path-link" data-jump="explain">Lihat percakapan →</button></article>
+<article class="card"><div class="mini">Pintasan laporan</div><h3>Actual Budget</h3><p>Pengguna bisa menyimpan laporan bernama dengan tanggal tetap atau relatif. Mulai dari tanda bertanggal tetap selama satu sesi. Kelak, pintasan “kas pagi” bisa mengikuti tanggal saat dibuka. Lisensi MIT.</p><div class="references"><a href="https://github.com/actualbudget/actual/blob/f3cea55dae9346c5e9a1adb295cc2eb52faccfd8/packages/loot-core/src/types/models/reports.ts#L13-L39" target="_blank" rel="noopener noreferrer">Model laporan ↗</a><a href="https://actualbudget.org/docs/reports/custom-reports/" target="_blank" rel="noopener noreferrer">Panduan ↗</a><a href="https://github.com/actualbudget/actual/blob/f3cea55dae9346c5e9a1adb295cc2eb52faccfd8/LICENSE.txt" target="_blank" rel="noopener noreferrer">Lisensi ↗</a></div><button class="path-link" data-jump="bookmark">Lihat percakapan →</button></article>
+<article class="card"><div class="mini">Kanal yang sudah tersedia</div><h3>GoWA</h3><p>Citra di konfigurasi veriFAT cocok dengan v9.11.0, berlisensi MIT. Versi ini membaca ID pilihan dan menyediakan pengiriman interaktif eksperimental. Uji bentuk pesan luring dahulu. Tampilan perlu dibuktikan di ponsel.</p><div class="references"><a href="../../../whatsapp_gateway/docker-compose.yml" target="_blank" rel="noopener noreferrer">Konfigurasi ↗</a><a href="https://hub.docker.com/v2/namespaces/aldinokemal2104/repositories/go-whatsapp-web-multidevice/tags/v9.11.0" target="_blank" rel="noopener noreferrer">Citra ↗</a><a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/docs/interactive-messages.md#L69-L93" target="_blank" rel="noopener noreferrer">Batas tombol ↗</a><a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/LICENCE.txt" target="_blank" rel="noopener noreferrer">Lisensi ↗</a></div><button class="path-link" data-jump="buttons">Lihat percakapan →</button></article>
+<article class="card"><div class="mini">Pilihan kanal Cloud API</div><h3>PyWa</h3><p>Pustaka komunitas Python untuk WhatsApp Cloud API resmi Meta. Uji v4.5.0 memberi contoh balasan tombol dalam JSON. Cocok jika tim memilih Cloud API dan menyesuaikan jalur masuk serta keluar. Lisensi MIT.</p><div class="references"><a href="https://github.com/david-lev/pywa/tree/f40e0c51fa3ffd4171087ddd376078dce4a1f7d9" target="_blank" rel="noopener noreferrer">Proyek ↗</a><a href="https://github.com/david-lev/pywa/blob/f40e0c51fa3ffd4171087ddd376078dce4a1f7d9/tests/test_updates.py#L69-L92" target="_blank" rel="noopener noreferrer">Uji balasan ↗</a><a href="https://github.com/david-lev/pywa/blob/f40e0c51fa3ffd4171087ddd376078dce4a1f7d9/LICENSE" target="_blank" rel="noopener noreferrer">Lisensi ↗</a></div></article>
+<article class="card"><div class="mini">Jika ada tim penerima</div><h3>Chatwoot</h3><p>Antrean percakapan menjadi acuan bagi draf “petugas”. Tampilkan “diterima” setelah ada tanda terima dari petugas atau sistem. GoWA memiliki penyambung yang meneruskan percakapan jika diaktifkan. Bagian enterprise memiliki lisensi tersendiri.</p><div class="references"><a href="https://github.com/chatwoot/chatwoot/blob/bd8fd880b44165deb1e44b1e832764747929e88b/app/models/conversation.rb#L190-L203" target="_blank" rel="noopener noreferrer">Pengalihan ↗</a><a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/docs/chatwoot.md#L1-L35" target="_blank" rel="noopener noreferrer">Penyambung ↗</a><a href="https://github.com/chatwoot/chatwoot/blob/bd8fd880b44165deb1e44b1e832764747929e88b/LICENSE#L3-L7" target="_blank" rel="noopener noreferrer">Lisensi ↗</a></div></article></div>
+<div class="box"><h3>Bagaimana dengan foto struk dan jadwal?</h3><p>Modul OCR BotsApp mengirim gambar ke layanan eksternal dan menghasilkan teks. Untuk struk keuangan, kita perlu meninjau data pribadi dan memeriksa nominalnya. Penjadwal Raganork menyimpan isi pesan. Pengingat veriFAT sebaiknya membuka kembali permintaan dan memeriksa akses serta sumber pada waktu itu. Saya menempatkan keduanya setelah uji percakapan dasar.</p><div class="references"><a href="https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/ocr.ts#L12-L38" target="_blank" rel="noopener noreferrer">OCR BotsApp ↗</a><a href="https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/schedule.js#L225-L285" target="_blank" rel="noopener noreferrer">Jadwal Raganork ↗</a><a href="../../../AGENTS.md" target="_blank" rel="noopener noreferrer">Piagam veriFAT ↗</a></div></div>
+</section>
+<section id="uji" role="tabpanel" aria-labelledby="tab-uji" hidden>
+<div class="part"><div class="mini">Urutan yang diusulkan</div><h2>Dari terminal ke perangkat uji</h2>
+<p>Gunakan hasil uji awal sebagai pembanding. Catat apakah operator berhasil memperoleh jawaban, berapa kali bot perlu bertanya ulang, dan apakah unit serta periodenya tepat.</p></div>
+<div class="trials">
+<article class="trial"><div class="mini">Selama uji lokal</div><h3>Temukan dan baca kas</h3><p>Coba “Kas Ritel ada tanggal berapa?”, pilih tanggal, lalu tanyakan perubahan saldonya. Ini menguji manfaat dua repo dalam satu tugas.</p><p>Periksa hari kosong, pergantian unit dan data yang dicabut. Untuk penjelasan, uji saldo turun, naik dan tetap. Cocokkan selisih sampai sen.</p><button class="path-link" data-jump="dates">Coba pilihan tanggal →</button></article>
+<article class="trial"><div class="mini">Setelah uji awal</div><h3>Bandingkan asumsi</h3><p>Mulai eksperimen analisis dari satu unit. Ubah volume sambil mempertahankan harga. Cocokkan laba dasar, hasil dan selisih terhadap mesin veriFAT.</p><p>Pilih fitur pendamping dari umpan balik. Bantuan berguna jika operator kesulitan memulai. Penanda berguna jika pemeriksaan sering terputus.</p><button class="path-link" data-jump="simulation">Coba simulasi →</button></article>
+<article class="trial"><div class="mini">Saat akun uji tersedia</div><h3>Periksa tombol di ponsel</h3><p>Uji teks “boleh” dan ketukan “Lihat rincian” pada percakapan privat yang sama. Amati apakah tombol tampil, ID diterima, dan jawaban sampai sekali.</p><p>Sebelumnya, uji pesan tiruan dengan ID masuk dan ID pertanyaan keluar yang berbeda. Coba ketukan lama setelah berganti unit dan kiriman ulang.</p><button class="path-link" data-jump="buttons">Coba balasan cepat →</button></article>
+</div>
+<div class="part"><h2>Yang sudah diperiksa</h2></div>
+<div class="cards">
+<article class="card"><div class="mini">Kas · tiga unit</div><h3>21 saldo harian cocok</h3><p>Tujuh tanggal pada masing-masing dari tiga unit, dari 30 November sampai 6 Desember 2026. Seluruh ringkasan dan rincian cocok dengan buku transaksi dummy. Saldo pekan 23 sampai 29 November juga cocok dengan cuplikan DuckDB untuk tiap unit.</p><div class="references"><a href="../../examples/daily_transactions.csv" target="_blank" rel="noopener noreferrer">Transaksi ↗</a><a href="../../examples/duckdb_snapshot.json" target="_blank" rel="noopener noreferrer">Cuplikan ↗</a><a href="../../tests/test_business_chat.py" target="_blank" rel="noopener noreferrer">Pemutaran ulang ↗</a></div></article>
+<article class="card"><div class="mini">Laba · buku uji Alpha</div><h3>20 dari 20 pemeriksaan lulus</h3><p>Dasar triwulan I 2026 berstatus siap. Mesin veriFAT menghasilkan laba dasar Rp135,00. Saat harga naik 5%, hasilnya Rp149,85 jika volume tetap atau Rp139,66 jika volume turun 5%. Harga pokok per unit dan beban operasional tetap.</p><div class="references"><a href="../../../web/backend/tests/conftest.py" target="_blank" rel="noopener noreferrer">Buku uji ↗</a><a href="../../../web/backend/finance.py" target="_blank" rel="noopener noreferrer">Perhitungan ↗</a></div></article>
+<article class="card"><div class="mini">Laba · tiga unit</div><h3>Dasar November belum lengkap</h3><p>Salinan awal dari drive E belum punya tabel versi rencana. Setelah skema diinisialisasi di salinan sementara, simulasi dapat dihitung. Lima dari enam pemeriksaan laporan tiap unit belum lengkap, mencakup laba, prakiraan kas, neraca dan pajak. Hash berkas asal cocok sebelum dan sesudah uji.</p><div class="references"><a href="../../../db/schema_verifat_history.sql" target="_blank" rel="noopener noreferrer">Skema ↗</a><a href="./2026-12-05-perbandingan-repo-bot-finance.md" target="_blank" rel="noopener noreferrer">Rincian pemeriksaan ↗</a></div></article>
+<article class="card"><div class="mini">Kanal · GoWA v9.11.0</div><h3>Ketukan punya jalur sendiri</h3><p>Penerima lokal saat ini membaca teks dan menyaring pesan interaktif. GoWA bisa membawa ID pilihan tanpa teks. Kode keluarannya menyebut tampilan belum terverifikasi. Pratinjau HTML memperagakan hasil pilihan, sedangkan pengiriman memerlukan uji perangkat.</p><div class="references"><a href="../../wa_preview/intake.py" target="_blank" rel="noopener noreferrer">Penerima lokal ↗</a><a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/docs/webhook-payload.md#L1577-L1591" target="_blank" rel="noopener noreferrer">ID pilihan ↗</a><a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/src/usecase/interactive.go#L106-L112" target="_blank" rel="noopener noreferrer">Respons GoWA ↗</a></div></article>
+</div>
+<div class="box"><h3>Lingkup kajian</h3><p>Jawaban “Bot saat ini” direkam dari simulator revisi 6edaa7a. Bagian “Usulan” berisi rancangan yang berjalan di halaman ini. Kajian repo eksternal menggunakan kode, dokumentasi dan riwayat revisi. Pengujian perhitungan memakai sumber lokal. Penerbitan bulanan, triwulanan dan tahunan mengikuti bukti terbit serta izin distribusi veriFAT.</p><div class="references"><a href="./2026-12-05-perbandingan-repo-bot-finance.md" target="_blank" rel="noopener noreferrer">Metode dan sumber ↗</a><a href="../../wa_preview/sources.py" target="_blank" rel="noopener noreferrer">Pemeriksaan laporan ↗</a><a href="../../../AGENTS.md" target="_blank" rel="noopener noreferrer">Piagam ↗</a></div></div>
+</section>
+<footer><span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v13c0 4 16 4 16 0V5M4 11c0 4 16 4 16 0"/></svg>Kajian luring dengan data sintetis. Percakapan berlangsung di halaman ini.</span><a href="../../../docs/superpowers/plans/2026-12-05-bot-whatsapp-dua-arah.html">Rancangan bot sebelumnya ↗</a></footer>
+</main>
+<script>
+'use strict';
+const candidates = [
+  {
+    "id": "dates",
+    "title": "Cari tanggal laporan",
+    "why": "Operator bisa memilih hari yang ada datanya tanpa menebak tanggal.",
+    "adapt": "Gabungkan pencarian BotsApp dengan daftar pilihan Raganork. Tampilkan tanggal dari katalog unit yang bisa diakses. Di terminal, pengguna cukup mengetik tanggal. Di WhatsApp, coba daftar tanggal setelah uji perangkat.",
+    "pass": "Jika 3 Desember kosong, sebutkan dua rentang terpisah. Jika hanya tersedia pekan utuh, tawarkan pekan tersebut dan tunggu persetujuan.",
+    "refs": [
+      [
+        "https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/news.ts#L66-L111",
+        "Pencarian BotsApp"
+      ],
+      [
+        "https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/manage.js#L966-L990",
+        "Daftar Raganork"
+      ],
+      [
+        "../../wa_preview/sources.py",
+        "Katalog veriFAT"
+      ]
+    ]
+  },
+  {
+    "id": "explain",
+    "title": "Jelaskan perubahan saldo",
+    "why": "Jawab “kenapa turun?” dengan selisih yang bisa diperiksa dari buku kas.",
+    "adapt": "OpenVariance memeriksa apakah kontribusi tiap pos menjelaskan seluruh selisih. Di veriFAT, cocokkan kas masuk dikurangi kas keluar dengan saldo akhir dikurangi saldo awal, sampai sen.",
+    "pass": "Arah dan nominal perubahan harus cocok untuk saldo naik, turun, atau tetap. Jika buku hanya memuat arah transaksi, jelaskan batas data saat ditanya tujuan pembayaran.",
+    "refs": [
+      [
+        "https://github.com/wavebyrd/openvariance/blob/5949a29eae39db1823c49818b8195f4d48111b0e/src/openvariance/attribution.py#L44-L101",
+        "Pemeriksaan OpenVariance"
+      ],
+      [
+        "../../wa_preview/business_examples.py",
+        "Perhitungan kas"
+      ],
+      [
+        "../../examples/daily_transactions.csv",
+        "Buku transaksi"
+      ]
+    ]
+  },
+  {
+    "id": "buttons",
+    "title": "Pilihan balasan cepat",
+    "why": "“Boleh” dan ketukan “Lihat rincian” merujuk ke tawaran yang sama.",
+    "adapt": "Ikuti pola Raganork untuk membaca pilihan. Buat contoh peristiwa GoWA berisi ID tombol, hubungkan ke pertanyaan aktif, lalu gunakan pembaca kas yang sama dengan jalur teks.",
+    "pass": "Ketukan dan teks menghasilkan rincian identik. Pilihan dari pertanyaan lama perlu klarifikasi. Satu peristiwa ulang menghasilkan satu jawaban. Tampilan tombol perlu uji ponsel.",
+    "refs": [
+      [
+        "https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/core/pipeline/normalize.js#L30-L55",
+        "Pembaca Raganork"
+      ],
+      [
+        "https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/aaab790e16862a163965b9b33330e03aceac5ad5/docs/webhook-payload.md#L1577-L1591",
+        "ID pilihan GoWA"
+      ],
+      [
+        "../../wa_preview/intake.py",
+        "Penerima lokal"
+      ]
+    ]
+  },
+  {
+    "id": "help",
+    "title": "Contoh perintah",
+    "why": "Saat pengguna bingung harus mengetik apa, tawarkan contoh yang bisa langsung dicoba.",
+    "adapt": "Adaptasi bantuan per perintah dari BotsApp dan kategori Raganork. Ambil unit serta periode dari katalog yang sudah diperiksa, lalu bentuk contoh kalimat sehari-hari.",
+    "pass": "Setiap contoh berhasil diputar ulang di terminal. Harian meminta satu tanggal. Mingguan menyebut dua batas. Jika data kosong, jelaskan cakupannya.",
+    "refs": [
+      [
+        "https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/help.ts#L12-L66",
+        "Bantuan BotsApp"
+      ],
+      [
+        "https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/commands.js#L42-L120",
+        "Kategori Raganork"
+      ],
+      [
+        "../../README.md",
+        "Contoh terminal"
+      ]
+    ]
+  },
+  {
+    "id": "glossary",
+    "title": "Arti istilah keuangan",
+    "why": "Jelaskan istilah dengan bahasa biasa dan tawarkan contoh dari laporan yang sedang dibaca.",
+    "adapt": "Ambil cara bertanya dari modul kamus BotsApp. Susun glosarium lokal yang ditinjau tim finance, dimulai dari saldo akhir dan arus kas bersih. Baca angka setelah pengguna meminta contoh.",
+    "pass": "Tanpa unit terpilih, jawab definisinya saja. Untuk contoh, pastikan sumber, tanggal, dan izin sesuai. Istilah yang belum dikenal perlu diperjelas.",
+    "refs": [
+      [
+        "https://github.com/Prince-Mendiratta/BotsApp/blob/219a6ed4e59c9bcf2adf35282e9f4cf45574f38a/modules/meaning.ts#L12-L55",
+        "Kamus BotsApp"
+      ],
+      [
+        "../../wa_preview/business_chat.py",
+        "Istilah di bot"
+      ],
+      [
+        "../../examples/daily_transactions.csv",
+        "Buku transaksi"
+      ]
+    ]
+  },
+  {
+    "id": "bookmark",
+    "title": "Lanjut setelah jeda",
+    "why": "Tandai laporan sebelum beranjak, lalu buka tanggal yang sama saat kembali ke terminal.",
+    "adapt": "Raganork menyambut pengguna usai jeda. Actual Budget menyimpan pilihan laporan. Gabungkan idenya menjadi penanda pribadi berisi unit, topik, dan tanggal tetap selama satu sesi.",
+    "pass": "Saat dibuka, sebutkan unit dan tanggal, minta persetujuan, lalu baca sumber terbaru. Akses yang dicabut atau sesi yang ditutup mengakhiri penanda. “Lanjut” tetap mengikuti tawaran aktif.",
+    "refs": [
+      [
+        "https://github.com/souravkl11/raganork-md/blob/ec429f6fb2fb1691b4125a851b2a907c81d175d9/plugins/afk.js#L217-L243",
+        "Status AFK Raganork"
+      ],
+      [
+        "https://github.com/actualbudget/actual/blob/f3cea55dae9346c5e9a1adb295cc2eb52faccfd8/packages/loot-core/src/types/models/reports.ts#L13-L39",
+        "Pilihan Actual Budget"
+      ],
+      [
+        "../../wa_preview/replay.py",
+        "Sesi lokal"
+      ]
+    ]
+  },
+  {
+    "id": "simulation",
+    "title": "Simulasi harga dan volume",
+    "why": "Ubah satu asumsi penjualan dan lihat dampaknya terhadap laba bersih pada dasar yang sama.",
+    "adapt": "Pakai mesin simulate milik veriFAT. Ulangi asumsi harga, volume, harga pokok per unit, dan beban operasional. Pola pembanding OpenVariance membantu menyajikan dua hasil dengan dasar identik.",
+    "pass": "Cocokkan dasar, hasil, dan selisih dengan baris GRP-NI. Sebutkan batas aktual dan bulan proyeksi bila ada. Untuk contoh ini, buku Alpha triwulan I 2026 lulus 20 pemeriksaan.",
+    "refs": [
+      [
+        "../../../web/backend/finance.py",
+        "Mesin veriFAT"
+      ],
+      [
+        "../../../web/backend/tests/conftest.py",
+        "Buku Alpha"
+      ],
+      [
+        "https://github.com/wavebyrd/openvariance/blob/5949a29eae39db1823c49818b8195f4d48111b0e/src/openvariance/forecast.py#L428-L465",
+        "Skenario OpenVariance"
+      ]
+    ]
+  }
+];
+const books = [
+  {
+    "id": "bu_01_fnb",
+    "name": "Unit 01 Kuliner dan Restoran",
+    "alias": "Kuliner",
+    "days": [
+      {
+        "before": "Rp1.367.188.226",
+        "after": "Rp1.371.188.226",
+        "inflow": "Rp28.000.000",
+        "outflow": "Rp24.000.000",
+        "net": "Rp4.000.000",
+        "move": "Rp4.000.000",
+        "date": "30 November 2026",
+        "short": "30 Nov",
+        "period": "30-11-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.371.188.226",
+        "after": "Rp1.373.188.226",
+        "inflow": "Rp31.000.000",
+        "outflow": "Rp29.000.000",
+        "net": "Rp2.000.000",
+        "move": "Rp2.000.000",
+        "date": "1 Desember 2026",
+        "short": "1 Des",
+        "period": "01-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.373.188.226",
+        "after": "Rp1.366.188.226",
+        "inflow": "Rp27.000.000",
+        "outflow": "Rp34.000.000",
+        "net": "-Rp7.000.000",
+        "move": "Rp7.000.000",
+        "date": "2 Desember 2026",
+        "short": "2 Des",
+        "period": "02-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.366.188.226",
+        "after": "Rp1.371.188.226",
+        "inflow": "Rp33.000.000",
+        "outflow": "Rp28.000.000",
+        "net": "Rp5.000.000",
+        "move": "Rp5.000.000",
+        "date": "3 Desember 2026",
+        "short": "3 Des",
+        "period": "03-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.371.188.226",
+        "after": "Rp1.377.188.226",
+        "inflow": "Rp36.000.000",
+        "outflow": "Rp30.000.000",
+        "net": "Rp6.000.000",
+        "move": "Rp6.000.000",
+        "date": "4 Desember 2026",
+        "short": "4 Des",
+        "period": "04-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.377.188.226",
+        "after": "Rp1.384.188.226",
+        "inflow": "Rp39.000.000",
+        "outflow": "Rp32.000.000",
+        "net": "Rp7.000.000",
+        "move": "Rp7.000.000",
+        "date": "5 Desember 2026",
+        "short": "5 Des",
+        "period": "05-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.384.188.226",
+        "after": "Rp1.367.188.226",
+        "inflow": "Rp42.000.000",
+        "outflow": "Rp59.000.000",
+        "net": "-Rp17.000.000",
+        "move": "Rp17.000.000",
+        "date": "6 Desember 2026",
+        "short": "6 Des",
+        "period": "06-12-26",
+        "source": "transaksi harian dummy"
+      }
+    ],
+    "week": {
+      "before": "Rp1.354.705.203",
+      "after": "Rp1.367.188.226",
+      "inflow": "Rp220.533.405",
+      "outflow": "Rp208.050.382",
+      "net": "Rp12.483.023",
+      "move": "Rp12.483.023",
+      "date": "29 November 2026",
+      "short": "29 Nov",
+      "period": "29-11-26",
+      "source": "cuplikan kas mingguan DuckDB dummy"
+    }
+  },
+  {
+    "id": "bu_02_retail",
+    "name": "Unit 02 Perdagangan Ritel Modern",
+    "alias": "Ritel",
+    "days": [
+      {
+        "before": "Rp1.984.573.834",
+        "after": "Rp1.978.573.834",
+        "inflow": "Rp48.000.000",
+        "outflow": "Rp54.000.000",
+        "net": "-Rp6.000.000",
+        "move": "Rp6.000.000",
+        "date": "30 November 2026",
+        "short": "30 Nov",
+        "period": "30-11-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.978.573.834",
+        "after": "Rp1.990.573.834",
+        "inflow": "Rp52.000.000",
+        "outflow": "Rp40.000.000",
+        "net": "Rp12.000.000",
+        "move": "Rp12.000.000",
+        "date": "1 Desember 2026",
+        "short": "1 Des",
+        "period": "01-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.990.573.834",
+        "after": "Rp1.983.573.834",
+        "inflow": "Rp44.000.000",
+        "outflow": "Rp51.000.000",
+        "net": "-Rp7.000.000",
+        "move": "Rp7.000.000",
+        "date": "2 Desember 2026",
+        "short": "2 Des",
+        "period": "02-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.983.573.834",
+        "after": "Rp1.987.573.834",
+        "inflow": "Rp47.000.000",
+        "outflow": "Rp43.000.000",
+        "net": "Rp4.000.000",
+        "move": "Rp4.000.000",
+        "date": "3 Desember 2026",
+        "short": "3 Des",
+        "period": "03-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.987.573.834",
+        "after": "Rp1.984.573.834",
+        "inflow": "Rp56.000.000",
+        "outflow": "Rp59.000.000",
+        "net": "-Rp3.000.000",
+        "move": "Rp3.000.000",
+        "date": "4 Desember 2026",
+        "short": "4 Des",
+        "period": "04-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.984.573.834",
+        "after": "Rp2.000.573.834",
+        "inflow": "Rp65.000.000",
+        "outflow": "Rp49.000.000",
+        "net": "Rp16.000.000",
+        "move": "Rp16.000.000",
+        "date": "5 Desember 2026",
+        "short": "5 Des",
+        "period": "05-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp2.000.573.834",
+        "after": "Rp1.984.573.834",
+        "inflow": "Rp69.000.000",
+        "outflow": "Rp85.000.000",
+        "net": "-Rp16.000.000",
+        "move": "Rp16.000.000",
+        "date": "6 Desember 2026",
+        "short": "6 Des",
+        "period": "06-12-26",
+        "source": "transaksi harian dummy"
+      }
+    ],
+    "week": {
+      "before": "Rp1.964.728.096",
+      "after": "Rp1.984.573.834",
+      "inflow": "Rp350.608.044",
+      "outflow": "Rp330.762.306",
+      "net": "Rp19.845.738",
+      "move": "Rp19.845.738",
+      "date": "29 November 2026",
+      "short": "29 Nov",
+      "period": "29-11-26",
+      "source": "cuplikan kas mingguan DuckDB dummy"
+    }
+  },
+  {
+    "id": "bu_03_services",
+    "name": "Unit 03 Jasa Konsultasi Korporasi",
+    "alias": "Jasa",
+    "days": [
+      {
+        "before": "Rp1.281.452.798",
+        "after": "Rp1.295.452.798",
+        "inflow": "Rp32.000.000",
+        "outflow": "Rp18.000.000",
+        "net": "Rp14.000.000",
+        "move": "Rp14.000.000",
+        "date": "30 November 2026",
+        "short": "30 Nov",
+        "period": "30-11-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.295.452.798",
+        "after": "Rp1.279.452.798",
+        "inflow": "Rp11.000.000",
+        "outflow": "Rp27.000.000",
+        "net": "-Rp16.000.000",
+        "move": "Rp16.000.000",
+        "date": "1 Desember 2026",
+        "short": "1 Des",
+        "period": "01-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.279.452.798",
+        "after": "Rp1.293.452.798",
+        "inflow": "Rp37.000.000",
+        "outflow": "Rp23.000.000",
+        "net": "Rp14.000.000",
+        "move": "Rp14.000.000",
+        "date": "2 Desember 2026",
+        "short": "2 Des",
+        "period": "02-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.293.452.798",
+        "after": "Rp1.286.452.798",
+        "inflow": "Rp19.000.000",
+        "outflow": "Rp26.000.000",
+        "net": "-Rp7.000.000",
+        "move": "Rp7.000.000",
+        "date": "3 Desember 2026",
+        "short": "3 Des",
+        "period": "03-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.286.452.798",
+        "after": "Rp1.305.452.798",
+        "inflow": "Rp43.000.000",
+        "outflow": "Rp24.000.000",
+        "net": "Rp19.000.000",
+        "move": "Rp19.000.000",
+        "date": "4 Desember 2026",
+        "short": "4 Des",
+        "period": "04-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.305.452.798",
+        "after": "Rp1.296.452.798",
+        "inflow": "Rp8.000.000",
+        "outflow": "Rp17.000.000",
+        "net": "-Rp9.000.000",
+        "move": "Rp9.000.000",
+        "date": "5 Desember 2026",
+        "short": "5 Des",
+        "period": "05-12-26",
+        "source": "transaksi harian dummy"
+      },
+      {
+        "before": "Rp1.296.452.798",
+        "after": "Rp1.281.452.798",
+        "inflow": "Rp6.000.000",
+        "outflow": "Rp21.000.000",
+        "net": "-Rp15.000.000",
+        "move": "Rp15.000.000",
+        "date": "6 Desember 2026",
+        "short": "6 Des",
+        "period": "06-12-26",
+        "source": "transaksi harian dummy"
+      }
+    ],
+    "week": {
+      "before": "Rp1.271.102.602",
+      "after": "Rp1.281.452.798",
+      "inflow": "Rp182.853.457",
+      "outflow": "Rp172.503.261",
+      "net": "Rp10.350.196",
+      "move": "Rp10.350.196",
+      "date": "29 November 2026",
+      "short": "29 Nov",
+      "period": "29-11-26",
+      "source": "cuplikan kas mingguan DuckDB dummy"
+    }
+  }
+];
+const model = {
+  "unit": "bu_01_alpha",
+  "company": "holding_uji",
+  "checks": 20,
+  "scenarios": [
+    {
+      "price": 0,
+      "vol": 0,
+      "base": "135.00",
+      "adjusted": "135.00",
+      "delta": "0.00"
+    },
+    {
+      "price": 5,
+      "vol": 0,
+      "base": "135.00",
+      "adjusted": "149.85",
+      "delta": "14.85"
+    },
+    {
+      "price": 5,
+      "vol": -5,
+      "base": "135.00",
+      "adjusted": "139.66",
+      "delta": "4.66"
+    }
+  ]
+};
+const replays = {
+  "Ritel": {
+    "dates": [
+      "Kas Ritel ada tanggal berapa?",
+      "Tanggal belum terbaca. Mau cek tanggal berapa? Misalnya 06-12-26 atau 06-12-2026."
+    ],
+    "explain": [
+      "Kenapa saldo turun?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "buttons": [
+      "Kas Ritel 06-12-26",
+      "Unit 02 Perdagangan Ritel Modern\n6 Desember 2026\nSaldo akhir Rp1.984.573.834\nSumber: transaksi harian dummy\nMau lihat kas masuk dan kas keluar?"
+    ],
+    "help": [
+      "Contoh kas",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "glossary": [
+      "Arus kas bersih itu apa?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "bookmark": [
+      "Tandai laporan ini",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "simulation": [
+      "Kalau harga naik 5%?",
+      "Simulasi perubahan asumsi masuk daftar eksperimen. Untuk uji awal, pilih kas atau tagihan."
+    ],
+    "detail": "Unit 02 Perdagangan Ritel Modern\n6 Desember 2026\nSaldo awal Rp2.000.573.834\nKas masuk Rp69.000.000\nKas keluar Rp85.000.000\nArus kas bersih -Rp16.000.000\nSaldo akhir Rp1.984.573.834\nSumber: transaksi harian dummy"
+  },
+  "Kuliner": {
+    "dates": [
+      "Kas Kuliner ada tanggal berapa?",
+      "Tanggal belum terbaca. Mau cek tanggal berapa? Misalnya 06-12-26 atau 06-12-2026."
+    ],
+    "explain": [
+      "Kenapa saldo turun?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "buttons": [
+      "Kas Kuliner 06-12-26",
+      "Unit 01 Kuliner dan Restoran\n6 Desember 2026\nSaldo akhir Rp1.367.188.226\nSumber: transaksi harian dummy\nMau lihat kas masuk dan kas keluar?"
+    ],
+    "help": [
+      "Contoh kas",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "glossary": [
+      "Arus kas bersih itu apa?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "bookmark": [
+      "Tandai laporan ini",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "simulation": [
+      "Kalau harga naik 5%?",
+      "Simulasi perubahan asumsi masuk daftar eksperimen. Untuk uji awal, pilih kas atau tagihan."
+    ],
+    "detail": "Unit 01 Kuliner dan Restoran\n6 Desember 2026\nSaldo awal Rp1.384.188.226\nKas masuk Rp42.000.000\nKas keluar Rp59.000.000\nArus kas bersih -Rp17.000.000\nSaldo akhir Rp1.367.188.226\nSumber: transaksi harian dummy"
+  },
+  "Jasa": {
+    "dates": [
+      "Kas Jasa ada tanggal berapa?",
+      "Tanggal belum terbaca. Mau cek tanggal berapa? Misalnya 06-12-26 atau 06-12-2026."
+    ],
+    "explain": [
+      "Kenapa saldo turun?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "buttons": [
+      "Kas Jasa 06-12-26",
+      "Unit 03 Jasa Konsultasi Korporasi\n6 Desember 2026\nSaldo akhir Rp1.281.452.798\nSumber: transaksi harian dummy\nMau lihat kas masuk dan kas keluar?"
+    ],
+    "help": [
+      "Contoh kas",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "glossary": [
+      "Arus kas bersih itu apa?",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "bookmark": [
+      "Tandai laporan ini",
+      "Saya belum mengenali pilihan itu. Ketik menu untuk melihat pilihan."
+    ],
+    "simulation": [
+      "Kalau harga naik 5%?",
+      "Simulasi perubahan asumsi masuk daftar eksperimen. Untuk uji awal, pilih kas atau tagihan."
+    ],
+    "detail": "Unit 03 Jasa Konsultasi Korporasi\n6 Desember 2026\nSaldo awal Rp1.296.452.798\nKas masuk Rp6.000.000\nKas keluar Rp21.000.000\nArus kas bersih -Rp15.000.000\nSaldo akhir Rp1.281.452.798\nSumber: transaksi harian dummy"
+  }
+};
+(function explorer(){
+    const $ = id => document.getElementById(id);
+    const tabs = Array.from(document.querySelectorAll('[role=tab]'));
+    const features = Array.from(document.querySelectorAll('[data-feature]'));
+    let selected = 'dates';
+    let current = false;
+    let unit;
+
+    function showTab(id) {
+      for (const tab of tabs) {
+        const active = tab.dataset.tab === id;
+        tab.setAttribute('aria-selected', active);
+        tab.tabIndex = active ? 0 : -1;
+        $(tab.dataset.tab).hidden = !active;
+      }
+    }
+
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener('click', () => showTab(tab.dataset.tab));
+      tab.addEventListener('keydown', event => {
+        const positions = {
+          ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          Home: 0, End: tabs.length - 1
+        };
+        if (Object.hasOwn(positions, event.key)) {
+          event.preventDefault();
+          const target = tabs[positions[event.key]];
+          target.focus();
+          showTab(target.dataset.tab);
+        }
+      });
+    }
+
+    function choose(id) {
+      selected = id;
+      const {title, why, adapt, pass, refs} = candidates.find(f => f.id === id);
+      for (const button of features) button.setAttribute('aria-pressed', button.dataset.feature === id);
+      $('mobile-feature').value = id;
+      $('feature-title').textContent = title;
+      $('purpose').textContent = why;
+      $('adapt').textContent = adapt;
+      $('pass').textContent = pass;
+      $('links').replaceChildren(...refs.map(([url,label]) => {
+        const link = document.createElement('a');
+        link.href = url;
+        link.textContent = label + ' ↗';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        return link;
+      }));
+      begin();
+    }
+
+    function exchange(query, reply, actions = [], evidence = 'Buku transaksi harian dummy') {
+      $('query').textContent = query;
+      $('reply').textContent = reply;
+      $('source').textContent = evidence;
+      $('actions').replaceChildren(...actions.map(([text,next]) => {
+        const choice = document.createElement('button');
+        choice.textContent = text;
+        choice.addEventListener('click', event => {
+          next(text);
+          $('reset').hidden = false;
+          $('reply').focus({preventScroll:event.detail !== 0});
+        });
+        return choice;
+      }));
+    }
+
+    function details(query, item, period = item.date) {
+      exchange(query, `${unit.name}\n${period}\nSaldo awal ${item.before}\nKas masuk ${item.inflow}\nKas keluar ${item.outflow}\nArus kas bersih ${item.net}\nSaldo akhir ${item.after}`, [], item.source);
+    }
+
+    function summary(query, item, period = item.date) {
+      const options = [['Lihat rincian', text => details(text, item, period)]];
+      let question = 'Mau lihat kas masuk dan kas keluar?';
+      if (selected === 'dates') {
+        options.push(['Jelaskan perubahan', text => explain(text, item)]);
+        question = 'Mau lihat rincian kas atau perubahan saldonya?';
+      }
+      options.push(['Tidak dulu', decline]);
+      exchange(query, `${unit.name}\n${period}\nSaldo akhir ${item.after}\n${question}`, options, item.source);
+    }
+
+    function decline(text) {
+      exchange(text, 'Baik, kita lewati dulu.', [], 'Tawaran ditutup dalam pratinjau');
+    }
+
+    function dates(query) {
+      const choices = unit.days.map(item => [item.short, () => summary(item.period, item)]);
+      exchange(query, `Data kas harian ${unit.alias} tersedia dari 30 November sampai 6 Desember 2026. Mau cek tanggal berapa?`,
+        choices, 'Katalog harian · 7 tanggal tersedia');
+    }
+
+    function explain(query, item) {
+      const change = item.net.startsWith('-') ? 'turun ' : 'naik ';
+      const movement = item.move === 'Rp0' ? 'tetap' : change + item.move;
+      const actions = [
+        ['Cek hitungannya', text => exchange(text, `${unit.alias}, ${item.date}\nSaldo awal ${item.before}\nSaldo akhir ${item.after}\nSelisih ${item.net}\nKas masuk ${item.inflow} dikurangi kas keluar ${item.outflow} menghasilkan selisih yang sama.`)],
+        ['Uangnya untuk apa?', text => exchange(text, `Buku kas ${unit.alias} mencatat ${item.outflow} keluar pada ${item.date}. Tujuan pembayarannya belum tercantum. Kita perlu bukti transaksi untuk memeriksanya.`)]
+      ];
+      exchange(query, `Pada ${item.date}, saldo ${unit.alias} ${movement}. Kas keluar ${item.outflow}, sementara kas masuk ${item.inflow}.`, actions);
+    }
+
+    function buttons(query, item) {
+      const show = text => details(text, item);
+      exchange(query, `${unit.name}\n${item.date}\nSaldo akhir ${item.after}\nMau lihat kas masuk dan kas keluar?`, [
+        ['Lihat rincian', show], ['Balas “boleh”', () => show('boleh')], ['Tidak dulu', decline]
+      ], 'Buku transaksi harian dummy · pilihan disimulasikan di halaman');
+    }
+
+    function help(query, item) {
+      const alias = unit.alias.toLowerCase();
+      const week = '23 sampai 29 November 2026';
+      function offer(period, command, row, title) {
+        exchange(period, `Coba ketik “${command}” untuk membuka kas ${unit.alias} pada ${title}.`,
+          [['Coba perintah', () => summary(command, row, title)]], row.source);
+      }
+      exchange(query, `Mau coba contoh kas harian atau mingguan untuk ${unit.alias}?`, [
+        ['Harian', text => offer(text, `kas ${alias} ${item.period}`, item, item.date)],
+        ['Mingguan', text => offer(text, `lap mgg ${alias} 23 Nov sampai 29 Nov 2026`, unit.week, week)]
+      ], 'Katalog harian dan mingguan');
+    }
+
+    function glossary(query, item) {
+      exchange(query, `Arus kas bersih adalah selisih antara kas masuk dan kas keluar dalam satu periode. Mau lihat contoh ${unit.alias} pada ${item.date}?`, [
+        ['Boleh', text => exchange(text, `Pada ${item.date}, ${unit.alias} menerima ${item.inflow} dan mengeluarkan ${item.outflow}. Arus kas bersihnya ${item.net}, jadi saldo berkurang ${item.move}.`)],
+        ['Tidak dulu', decline]
+      ], 'Glosarium usulan · istilah buku kas');
+    }
+
+    function bookmark(query, item) {
+      const mark = `kas ${unit.alias} tanggal ${item.date}`;
+      const evidence = 'Contoh penanda · selama sesi ini';
+      const reopen = text => exchange(text, `Terakhir kamu menandai ${mark}. Mau buka lagi?`, [
+        ['Boleh', answer => summary(answer, item)], ['Tidak dulu', decline]
+      ], evidence);
+      exchange(query, `Saya tandai ${mark} selama sesi ini. Saat kembali, ketik “buka tanda”.`, [
+        ['Buka tanda', reopen], ['Hapus tanda', text => exchange(text, `Tanda untuk ${mark} sudah dihapus.`, [], evidence)]
+      ], evidence);
+    }
+
+    function simulation(query) {
+      const evidence = 'Mesin veriFAT · buku uji Alpha · triwulan I 2026';
+      const scenarios = model.scenarios.slice(1);
+      const money = value => 'Rp' + value.replace('.', ',');
+      const labels = ['Volume tetap', 'Volume turun 5%'];
+      const context = 'Simulasi Alpha, triwulan I 2026\nHarga jual naik 5%. Harga pokok per unit dan beban operasional tetap.';
+      function compare(text) {
+        const variants = scenarios.map((s,i) => `${labels[i]} menghasilkan laba ${money(s.adjusted)} (+${money(s.delta)}).`);
+        exchange(text, [context, `Laba bersih dasar ${money(scenarios[0].base)}`, ...variants].join('\n'), [], evidence);
+      }
+      const choices = scenarios.map((s,i) => [labels[i], text => exchange(text,
+        `${context}\n${labels[i]}\nLaba bersih dasar ${money(s.base)}\nLaba bersih simulasi ${money(s.adjusted)}\nSelisih +${money(s.delta)}`,
+        [['Bandingkan keduanya', compare]], evidence)]);
+      exchange(query, `Kita pakai buku uji Alpha untuk triwulan I 2026. Harga pokok per unit dan beban operasional tetap. Bagaimana dengan volume penjualan?`, choices, evidence);
+    }
+
+    function begin(){
+      const alpha = selected === 'simulation' && !current;
+      $('future').setAttribute('aria-pressed', !current);
+      $('current').setAttribute('aria-pressed', current);
+      $('status').textContent = current ? 'Rekaman terminal' : 'Konsep · data dummy';
+      $('unit-control').hidden = alpha;
+      $('alpha').hidden = !alpha;
+      $('reset').hidden = true;
+      unit = books.find(u => u.alias === $('unit').value);
+      const latest = unit.days.at(-1);
+      const [query, reply] = replays[unit.alias][selected];
+      if (current) {
+        const evidence = 'Rekaman 6edaa7a · sesudah rincian kas 6 Desember 2026';
+        const choices = selected === 'buttons'
+          ? [['Balas “boleh”', () => exchange('boleh', replays[unit.alias].detail, [], evidence)]]
+          : [];
+        exchange(query, reply, choices, evidence);
+        return;
+      }
+      const route = {dates, explain, buttons, help, glossary, bookmark, simulation};
+      route[selected](query, latest);
+    }
+
+    for (const button of features) button.addEventListener('click', () => choose(button.dataset.feature));
+    $('mobile-feature').addEventListener('change', event => choose(event.target.value));
+    $('unit').addEventListener('change', begin);
+    $('future').addEventListener('click', () => {current = false; begin();});
+    $('current').addEventListener('click', () => {current = true; begin();});
+    $('reset').addEventListener('click', () => {
+      begin();
+      $('reply').focus({preventScroll:true});
+    });
+    for (const link of document.querySelectorAll('[data-jump]')) {
+      link.addEventListener('click', () => {
+        current = false;
+        showTab('fitur');
+        choose(link.dataset.jump);
+        $('tab-fitur').scrollIntoView({block:'start'});
+        $('feature-title').focus({preventScroll:true});
+      });
+    }
+    choose(selected);
+  })();
+</script>
+</body>
+</html>

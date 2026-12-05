@@ -1,0 +1,66 @@
+{
+  "today": "2026-12-06",
+  "fixture_secret": "contoh-lokal-sintetis",
+  "board_delivery_enabled": false,
+  "directory": [
+    {
+      "device_id": "demo-device",
+      "chat_id": "operator@s.whatsapp.net",
+      "from": "operator@s.whatsapp.net",
+      "profile": {
+        "company_id": "induk_group_01",
+        "device_key": "desk",
+        "chat_key": "desk-chat",
+        "actor_key": "operator",
+        "entities": {
+          "bu_01_fnb": "Unit 01 Kuliner dan Restoran",
+          "bu_02_retail": "Unit 02 Perdagangan Ritel Modern",
+          "bu_03_services": "Unit 03 Jasa Konsultasi Korporasi"
+        }
+      }
+    }
+  ],
+  "sources": "business_demo",
+  "events": [
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-0\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"kas ritel 29-11-26\"}}",
+      "signature": "sha256=fd972662b2cb5bd5a55d4fd71802d656b1d0f7bafd38f1b1b5f4b2e99cc8c67d"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-1\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"tdk\"}}",
+      "signature": "sha256=9f7bd3fec2ca6ac76735f487fcfcc9d4b4f5b31349a67260e35277b3bfc12f1c"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-2\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"y\"}}",
+      "signature": "sha256=f143d5e2dc4e1b123c7ae42be1bfa382e560318343386cff8e3ee8cb04e90a78"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-3\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"rinci\"}}",
+      "signature": "sha256=02123c73e4990df3d591fffe77e11d4b7736032fd2169824b0f821273c0653a0"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-4\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"lap hrian kuliner\"}}",
+      "signature": "sha256=e90073c1991759dc162e909844b3964ca806698d556cc6956aec59ead617acb9"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-5\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"06-12-2026\"}}",
+      "signature": "sha256=c0c19adff9565c11821389d475c5a83ca6c88a7ce778986cffffab54c64638fc"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-6\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"iya\"}}",
+      "signature": "sha256=ef23fa9d1887522f0d0b2b4e6bf5b77ea825b03268e20e506c4ea82e026c1cee"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-7\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"lap mgg jasa 23 Nov sampai 6 Des 2026\"}}",
+      "signature": "sha256=59ba4efbee61d02ddd4b7bbb2d144a27fc77af8939ad13c50db3da2f446f94c0"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-8\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"belanja jasa bulan lalu\"}}",
+      "signature": "sha256=905eba7db0dccd40af9e42a00aee7ffc9b70e77cd1fa742bbf90723d5ec38642"
+    },
+    {
+      "raw": "{\"event\":\"message\",\"device_id\":\"demo-device\",\"payload\":{\"id\":\"tiga-unit-9\",\"chat_id\":\"operator@s.whatsapp.net\",\"from\":\"operator@s.whatsapp.net\",\"is_from_me\":false,\"timestamp\":\"2026-12-06T10:00:00+07:00\",\"body\":\"y\"}}",
+      "signature": "sha256=3d8a0a20aacd341c4c9f7ae4027936092e22dc0832aa39e3f9adbb621ac161b0"
+    }
+  ]
+}

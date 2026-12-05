@@ -1,0 +1,299 @@
+{
+  "database": "verifat_history.duckdb",
+  "sha256": "f2d90e01103173cde944660e2e0e71129f8d55e17bebb56f0bf326e37911d1a1",
+  "weeks": [
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-11-02",
+      "opening_balance": "1317256134.10",
+      "cash_in": "220533405.12",
+      "cash_out": "208050382.19",
+      "net_cash": "12483022.93",
+      "closing_balance": "1329739157.03"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-11-09",
+      "opening_balance": "1329739157.03",
+      "cash_in": "220533405.12",
+      "cash_out": "208050382.19",
+      "net_cash": "12483022.93",
+      "closing_balance": "1342222179.96"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-11-16",
+      "opening_balance": "1342222179.96",
+      "cash_in": "220533405.12",
+      "cash_out": "208050382.19",
+      "net_cash": "12483022.93",
+      "closing_balance": "1354705202.89"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-11-23",
+      "opening_balance": "1354705202.89",
+      "cash_in": "220533405.12",
+      "cash_out": "208050382.19",
+      "net_cash": "12483022.93",
+      "closing_balance": "1367188225.82"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-12-07",
+      "opening_balance": "1367188225.82",
+      "cash_in": "200577258.79",
+      "cash_out": "195121537.00",
+      "net_cash": "5455721.79",
+      "closing_balance": "1372643947.61"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-12-14",
+      "opening_balance": "1372643947.61",
+      "cash_in": "200577258.79",
+      "cash_out": "195121537.00",
+      "net_cash": "5455721.79",
+      "closing_balance": "1378099669.40"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-12-21",
+      "opening_balance": "1378099669.40",
+      "cash_in": "200577258.79",
+      "cash_out": "195121537.00",
+      "net_cash": "5455721.79",
+      "closing_balance": "1383555391.19"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "week_start_date": "2026-12-28",
+      "opening_balance": "1383555391.19",
+      "cash_in": "200577258.77",
+      "cash_out": "195121537.00",
+      "net_cash": "5455721.77",
+      "closing_balance": "1389011112.96"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-11-02",
+      "opening_balance": "1905190880.54",
+      "cash_in": "350608043.99",
+      "cash_out": "330762305.65",
+      "net_cash": "19845738.34",
+      "closing_balance": "1925036618.88"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-11-09",
+      "opening_balance": "1925036618.88",
+      "cash_in": "350608043.99",
+      "cash_out": "330762305.65",
+      "net_cash": "19845738.34",
+      "closing_balance": "1944882357.22"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-11-16",
+      "opening_balance": "1944882357.22",
+      "cash_in": "350608043.99",
+      "cash_out": "330762305.65",
+      "net_cash": "19845738.34",
+      "closing_balance": "1964728095.56"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-11-23",
+      "opening_balance": "1964728095.56",
+      "cash_in": "350608043.99",
+      "cash_out": "330762305.65",
+      "net_cash": "19845738.34",
+      "closing_balance": "1984573833.90"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-12-07",
+      "opening_balance": "1984573833.90",
+      "cash_in": "315333932.22",
+      "cash_out": "310207790.95",
+      "net_cash": "5126141.27",
+      "closing_balance": "1989699975.17"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-12-14",
+      "opening_balance": "1989699975.17",
+      "cash_in": "315333932.22",
+      "cash_out": "310207790.95",
+      "net_cash": "5126141.27",
+      "closing_balance": "1994826116.44"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-12-21",
+      "opening_balance": "1994826116.44",
+      "cash_in": "315333932.22",
+      "cash_out": "310207790.95",
+      "net_cash": "5126141.27",
+      "closing_balance": "1999952257.71"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "week_start_date": "2026-12-28",
+      "opening_balance": "1999952257.71",
+      "cash_in": "315333932.22",
+      "cash_out": "310207790.95",
+      "net_cash": "5126141.27",
+      "closing_balance": "2005078398.98"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-11-02",
+      "opening_balance": "1240052015.36",
+      "cash_in": "182853456.96",
+      "cash_out": "172503261.28",
+      "net_cash": "10350195.68",
+      "closing_balance": "1250402211.04"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-11-09",
+      "opening_balance": "1250402211.04",
+      "cash_in": "182853456.96",
+      "cash_out": "172503261.28",
+      "net_cash": "10350195.68",
+      "closing_balance": "1260752406.72"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-11-16",
+      "opening_balance": "1260752406.72",
+      "cash_in": "182853456.96",
+      "cash_out": "172503261.28",
+      "net_cash": "10350195.68",
+      "closing_balance": "1271102602.40"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-11-23",
+      "opening_balance": "1271102602.40",
+      "cash_in": "182853456.96",
+      "cash_out": "172503261.28",
+      "net_cash": "10350195.68",
+      "closing_balance": "1281452798.08"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-12-07",
+      "opening_balance": "1281452798.08",
+      "cash_in": "168714696.67",
+      "cash_out": "161783415.76",
+      "net_cash": "6931280.91",
+      "closing_balance": "1288384078.99"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-12-14",
+      "opening_balance": "1288384078.99",
+      "cash_in": "168714696.67",
+      "cash_out": "161783415.76",
+      "net_cash": "6931280.91",
+      "closing_balance": "1295315359.90"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-12-21",
+      "opening_balance": "1295315359.90",
+      "cash_in": "168714696.67",
+      "cash_out": "161783415.76",
+      "net_cash": "6931280.91",
+      "closing_balance": "1302246640.81"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "week_start_date": "2026-12-28",
+      "opening_balance": "1302246640.81",
+      "cash_in": "168714696.68",
+      "cash_out": "161783415.76",
+      "net_cash": "6931280.92",
+      "closing_balance": "1309177921.73"
+    }
+  ],
+  "spend": [
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_01_fnb",
+      "entity_name": "Unit 01 Kuliner dan Restoran",
+      "period_id": "2026-11",
+      "total_spend": "534986697.06",
+      "open_ap_amount": "178328899.02",
+      "overdue_ap_amount": "29721483.17"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_02_retail",
+      "entity_name": "Unit 02 Perdagangan Ritel Modern",
+      "period_id": "2026-11",
+      "total_spend": "850531643.10",
+      "open_ap_amount": "283510547.70",
+      "overdue_ap_amount": "47251757.95"
+    },
+    {
+      "company_id": "induk_group_01",
+      "entity_id": "bu_03_services",
+      "entity_name": "Unit 03 Jasa Konsultasi Korporasi",
+      "period_id": "2026-11",
+      "total_spend": "443579814.72",
+      "open_ap_amount": "147859938.24",
+      "overdue_ap_amount": "24643323.04"
+    }
+  ]
+}
