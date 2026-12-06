@@ -239,7 +239,7 @@
       <span class="eyebrow">Blueprint Arsitektur Internal Lengkap</span>
       <h1>Arsitektur Terpadu, Kontrak Kerja, dan Paket Produksi veriFAT</h1>
       <p class="hero-sub">
-        Rujukan resmi berstatus <code>approved</code> untuk ekosistem otonom Keuangan, Akuntansi, dan Pajak (FAT) multi-unit pada paket mandiri <code>SOT_veriFAT_2/</code>. Menggabungkan mesin deterministik Python, basis data <code>DuckDB</code> lokal, Google Sheets 100% rumus live, konsolidasi grup, dan distribusi WhatsApp satu arah berbasis <code>GoWA</code>.
+        Rujukan resmi berstatus <code>approved</code> untuk ekosistem otonom Keuangan, Akuntansi, dan Pajak (FAT) multi-unit pada paket mandiri <code>SOT_veriFAT_2/</code>. Menggabungkan mesin deterministik Python, basis data <code>DuckDB</code> lokal, Google Sheets 100% rumus live, konsolidasi grup, distribusi WhatsApp satu arah berbasis <code>GoWA</code>, serta modul bot WhatsApp dua arah Hibrida LLM (<code>verifat-bot/</code>, status <code>pilot</code>).
       </p>
       <div class="kpi-grid">
         <div class="kpi-card">
@@ -258,9 +258,9 @@
           <div class="kpi-note">Murni tanpa IFERROR cadangan, terbit 2 tahap A4 Landscape</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">Distribusi WhatsApp</div>
-          <div class="kpi-val">GoWA 3+2 Siklus</div>
-          <div class="kpi-note">Harian, Mingguan, Bulanan + Triwulanan/Tahunan, PII fail-closed</div>
+          <div class="kpi-label">Kanal WhatsApp GoWA</div>
+          <div class="kpi-val">1 Arah + Bot 2 Arah</div>
+          <div class="kpi-note">Digest 3+2 siklus (approved) + Bot Hibrida LLM (pilot), PII fail-closed</div>
         </div>
       </div>
     </div>
@@ -315,7 +315,7 @@
 
     <section id="arsitektur">
       <h2>2. Diagram Arsitektur Alur Data End-to-End</h2>
-      <p class="sec-lead">Pemisahan tegas lapisan data deterministik (Python &amp; DuckDB), lapisan kerja analitik (<code>04 - Analyst</code>), lapisan presentasi direksi (<code>05 - Reporting</code>), dan kanal WhatsApp satu arah.</p>
+      <p class="sec-lead">Pemisahan tegas lapisan data deterministik (Python &amp; DuckDB), lapisan kerja analitik (<code>04 - Analyst</code>), lapisan presentasi direksi (<code>05 - Reporting</code>), dan kanal WhatsApp GoWA (distribusi terjadwal satu arah serta bot interaktif dua arah).</p>
       <div class="svg-box">
         <svg viewBox="0 0 1080 250" width="100%" role="img" aria-label="Diagram Alur Arsitektur veriFAT">
           <defs>
@@ -352,9 +352,10 @@
           <line x1="875" y1="79" x2="910" y2="79" stroke="#E68B67" stroke-width="1.8" marker-end="url(#arr)"/>
 
           <rect x="913" y="34" width="155" height="90" rx="10" fill="#2E1B16" stroke="#E68B67" stroke-width="1.5"/>
-          <text x="990" y="64" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">5. WhatsApp GoWA</text>
-          <text x="990" y="84" text-anchor="middle" fill="#F7C6B3" font-size="11">Harian/Mingguan/Bulanan</text>
-          <text x="990" y="102" text-anchor="middle" fill="#F7C6B3" font-size="10">PII Guard + Idempoten</text>
+          <text x="990" y="60" text-anchor="middle" fill="#EDF5F1" font-size="13" font-weight="600">5. WhatsApp GoWA</text>
+          <text x="990" y="79" text-anchor="middle" fill="#F7C6B3" font-size="10.5">Digest 1 Arah + Bot 2 Arah</text>
+          <text x="990" y="96" text-anchor="middle" fill="#F7C6B3" font-size="10">Hibrida LLM + Auditor Angka</text>
+          <text x="990" y="111" text-anchor="middle" fill="#F7C6B3" font-size="9.5">PII Guard + Idempoten</text>
 
           <rect x="228" y="158" width="647" height="62" rx="10" fill="#091914" stroke="#1F5443" stroke-width="1.2"/>
           <text x="551" y="184" text-anchor="middle" fill="#9ED9C3" font-size="12" font-weight="600">Kontrol Mutu Terpadu (Audited &amp; Fail-Closed)</text>
@@ -403,25 +404,25 @@
     </section>
 
     <section id="whatsapp">
-      <h2>4. Konektor WhatsApp Satu Arah (<code>GoWA</code>) &amp; <code>local-pii-guard</code></h2>
-      <p class="sec-lead">Menggunakan protokol GoWA yang telah teruji di lingkungan produksi, dibuat berparameter penuh per perusahaan dan unit bisnis.</p>
+      <h2>4. Kanal WhatsApp GoWA: Distribusi Satu Arah (<code>approved</code>) &amp; Bot Dua Arah Hibrida LLM (<code>pilot</code>)</h2>
+      <p class="sec-lead">Google Sheets (<code>04 - Analyst</code> dan <code>05 - Reporting</code>) tetap menjadi sumber pelaporan resmi bulanan, triwulanan, dan tahunan, sementara WhatsApp GoWA melayani pemantauan harian, mingguan, dan tanya jawab instan manajemen.</p>
       <div class="grid-2">
         <div class="card-copper">
-          <h3>Protokol &amp; Pengamanan (<code>whatsapp_outbound.py</code> &amp; <code>pii_guard.py</code>)</h3>
+          <h3>Distribusi Satu Arah (<code>whatsapp_outbound.py</code>, <code>approved</code>)</h3>
           <ul>
             <li><strong>Gateway:</strong> <code>aldinokemal2104/go-whatsapp-web-multidevice</code> terpin digest SHA-256 pada <code>127.0.0.1:3010</code>, HTTP Basic Auth, header <code>X-Device-Id</code>, <code>--autoreply=</code>.</li>
             <li><strong>Format Vertikal Murni:</strong> Satu poin per baris, tanpa karakter pipa (<code>|</code>), tanpa emoji, dan tanpa tanda pisah <em>em/en dash</em>.</li>
             <li><strong>Fail-Closed PII Guard:</strong> Menolak pengiriman jika ditemukan nomor telepon, nomor rekening, NPWP, NIK, atau email mentah (tautan Google Drive/Docs dikecualikan).</li>
-            <li><strong>Idempotensi Atomik:</strong> Bukti kirim disimpan pada <code>state/wa_delivery_receipts.json</code> per kunci <code>company_id|ref_key|msg_type|rcpt:&lt;hash8&gt;</code>.</li>
+            <li><strong>Idempotensi Atomik:</strong> Bukti kirim disimpan pada <code>state/wa_delivery_receipts.json</code> per kunci <code>company_id|ref_key|msg_type|rcpt:&lt;hash8&gt;</code> untuk 5 siklus (<code>daily</code>, <code>weekly</code>, <code>monthly</code>, <code>quarterly</code>, <code>annual</code>).</li>
           </ul>
         </div>
         <div class="card">
-          <h3>Lima Siklus Pesan Didukung</h3>
+          <h3>Bot Dua Arah Hibrida LLM (<code>verifat-bot/</code>, <code>pilot</code>)</h3>
           <ul>
-            <li><strong>Harian (<code>daily</code>):</strong> Arus kas harian, saldo bank &amp; kas likuid, belanja harian, serta 3 kenaikan harga beli &gt;5%.</li>
-            <li><strong>Mingguan (<code>weekly</code>):</strong> Arus kas pekanan, proyeksi 13 minggu, disiplin opname, tagihan aktif vs nota lama &gt;21 hari, dan tren belanja WoW.</li>
-            <li><strong>Bulanan (<code>monthly</code>):</strong> Pendapatan, HPP, laba bersih vs Budget &amp; Forecast, saldo kas akhir, cadangan pajak indikatif, 3 temuan kunci, dan tautan Drive.</li>
-            <li><strong>Triwulanan &amp; Tahunan (<code>quarterly</code> / <code>annual</code>):</strong> Ringkasan eksekutif unit maupun Konsolidasi Grup lengkap status eliminasi IC.</li>
+            <li><strong>Arsitektur 2 Lapis:</strong> Lapis 1 lokal deterministik (menu angka, perintah rutin, 0 panggilan LLM) dan Lapis 2 <em>Tool Router</em> + Narator 1 sampai 2 kalimat (<code>GeminiProvider</code> dan <code>OpenAICompatProvider</code> siap Ollama lokal) di atas 7 <em>tool</em> <code>Decimal</code>.</li>
+            <li><strong>Nol Angka Karangan &amp; Format Tunggal:</strong> Seluruh kartu angka dirender dari satu sumber tunggal (<code>business_chat.py</code> &amp; <code>card_formatters.py</code>) mencakup kas harian, rentang tanggal acak, tagihan 8 interval (7/14/21/21+), rincian faktur bernomor, peringkat pemasok, dan komparasi periode; narasi LLM diaudit ketat oleh <code>auditor.py</code>.</li>
+            <li><strong>Keamanan &amp; Isolasi:</strong> Verifikasi webhook HMAC, validasi hak akses <code>entity_id</code> di server pada setiap <em>tool</em>, kuota harian terpisah (<code>llm_usage.sqlite3</code>), serta kredensial terenkripsi DPAPI lokal (<code>.pilot/</code> di luar git).</li>
+            <li><strong>Pembelajaran Terkendali:</strong> Memori 3 giliran terakhir, aturan preferensi terkonfirmasi Gerbang Promosi per <code>company_id</code> (<code>ingat:</code>, <code>lihat aturan</code>, <code>hapus aturan</code>), serta <code>mistake_log.jsonl</code> bebas PII.</li>
           </ul>
         </div>
       </div>
@@ -471,7 +472,8 @@
             <tr><td><code>auditor/</code> &amp; <code>db/</code></td><td><code>analytics_auditor.py</code> &amp; <code>schema_verifat_history.sql</code></td><td>Audit angka JSON Pointer, gerbang bahasa, dan DDL DuckDB</td></tr>
             <tr><td><code>contracts/</code> &amp; <code>config/templates/</code></td><td>11 skema JSON &amp; 7 templat konfigurasi <code>approved</code></td><td>Validasi ketat dan penyalinan cepat untuk perusahaan baru</td></tr>
             <tr><td><code>agent/skills/</code></td><td>7 <em>skill</em> resmi, <code>INDEX.md</code>, dan 5 panduan referensi</td><td>Instruksi operasional terstandar bagi seluruh agen</td></tr>
-            <tr><td><code>whatsapp_gateway/</code></td><td><code>docker-compose.yml</code> &amp; <code>.env.example</code></td><td>Templat aktivasi gateway WhatsApp GoWA lokal</td></tr>
+            <tr><td><code>whatsapp_gateway/</code></td><td><code>docker-compose.yml</code> &amp; <code>.env.example</code></td><td>Templat aktivasi gateway WhatsApp GoWA lokal (distribusi satu arah)</td></tr>
+            <tr><td><code>verifat-bot/</code> (<code>pilot</code>)</td><td>Gateway webhook HMAC, 7 <em>tool</em> deterministik, format tunggal, adapter Gemini/Ollama, auditor angka, memori aturan</td><td>Bot WhatsApp dua arah Hibrida LLM pada buku uji 3 unit (siap integrasi DuckDB Tahap 3)</td></tr>
             <tr><td><code>tools/</code> &amp; <code>tests/</code></td><td>Validator kontrak, verifikator readback, dan uji mandiri paket</td><td>Memastikan paket 100% sehat sebelum menerima data nyata</td></tr>
           </tbody>
         </table>

@@ -1,0 +1,10 @@
+# Percakapan lokal dengan tiga unit contoh
+
+Pengguna memilih opsi B pada 5 Desember 2026. Operator dapat melihat saldo harian dari transaksi dummy bertanggal, lalu menelusuri kas masuk dan keluar. Pilihan A memakai DuckDB saja dan menguji tanggal kosong. Pilihan B menyediakan contoh positif dengan buku transaksi uji terpisah. Sumber untuk setiap jawaban terlihat di percakapan. [Riset dan bukti](../../../../docs/research/2026-12-05-bahasa-dan-tanggal-bot.md)
+
+- Gunakan tiga sektor yang sudah diperiksa, yaitu Kuliner dan Restoran, Perdagangan Ritel Modern, serta Jasa Konsultasi Korporasi. Ambil kas mingguan dan contoh belanja bulanan dari basis data sintetis pada drive E secara baca saja. Simpan cuplikan lokal agar demo bisa dijalankan luring. Beri label tersendiri pada transaksi harian.
+- Pertanyaan harian meminta satu tanggal jika belum disebut. Terima DD-MM-YY, DD-MM-YYYY, nama bulan Indonesia, ISO, hari ini dan kemarin. Tahun pendek 26 berarti 2026. Tulis tanggal lengkap di hasil. Jika muncul rentang, minta pengguna memilih satu tanggal. Mingguan tetap mendukung rentang.
+- Setelah pilihan PDF dan unit tersedia, beri jawaban langsung serta satu pertanyaan lanjutan yang bisa dijawab singkat. “Kas ritel 29-11-26” mengikat unit dan tanggal dalam sekali pesan. Jika satu pekan yang terverifikasi memuat hari kosong itu, tawarkan pekan tersebut. Tunggu persetujuan sebelum menampilkan nominal. Untuk hasil yang tersedia, “ya” membuka rincian yang ditawarkan. “Tidak” menutup tawaran.
+- Gunakan aturan PII, identitas, bukti dan distribusi veriFAT. Demo membedakan data uji operasional dari penerbitan laporan resmi. Semua keluaran berada di terminal lokal.
+
+Pilihan teknis untuk uji ini ialah membuat buku transaksi harian pada celah 30 November sampai 6 Desember 2026. Saldo pembuka diambil dari penutupan 29 November. Transaksi dummy eksplisit menghasilkan saldo harian dan dapat dijumlahkan untuk pekan lengkap. Uji batas kedua sisi terhadap saldo pembuka 7 Desember. Tanggal simulasi 6 Desember 2026.
