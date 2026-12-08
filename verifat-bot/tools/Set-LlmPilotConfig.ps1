@@ -17,6 +17,15 @@ param(
 
     [int]$TimeoutSec = 8,
 
+    [ValidateSet('interactive', 'poll', 'text')]
+    [string]$InteractiveMode = 'text',
+
+    [ValidateSet('0', '1')]
+    [string]$VoiceEnabled = '1',
+
+    [ValidateSet('0', '1')]
+    [string]$InvoiceOcrEnabled = '1',
+
     [switch]$Enable,
 
     [switch]$Disable
@@ -46,10 +55,13 @@ $config = [PSCustomObject]@{
     Model         = $Model
     Mode          = $Mode
     BaseUrl       = $BaseUrl
-    MaxDailyCalls = "$MaxDailyCalls"
-    TimeoutSec    = "$TimeoutSec"
-    ApiKey        = $apiKeySecure
+    MaxDailyCalls   = "$MaxDailyCalls"
+    TimeoutSec      = "$TimeoutSec"
+    InteractiveMode   = $InteractiveMode
+    VoiceEnabled      = $VoiceEnabled
+    InvoiceOcrEnabled = $InvoiceOcrEnabled
+    ApiKey            = $apiKeySecure
 }
 
 $config | Export-Clixml -LiteralPath $llmFile
-Write-Output "Konfigurasi LLM tersimpan terenkripsi di $llmFile (Enabled=$enabledFlag, Provider=$Provider, Model=$Model, Mode=$Mode)."
+Write-Output "Konfigurasi LLM tersimpan terenkripsi di $llmFile (Enabled=$enabledFlag, Provider=$Provider, Model=$Model, Mode=$Mode, InteractiveMode=$InteractiveMode, Voice=$VoiceEnabled, InvoiceOCR=$InvoiceOcrEnabled)."

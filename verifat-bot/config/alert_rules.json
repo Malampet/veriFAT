@@ -1,0 +1,39 @@
+{
+  "schema_version": "alert-rules/1",
+  "include_reply_hint": false,
+  "rules": {
+    "ap_due_urgent": {
+      "enabled": true,
+      "schedule_wib": "08:00",
+      "params": {
+        "urgent_window_days": 7
+      }
+    },
+    "cash_floor_warning": {
+      "enabled": true,
+      "schedule_wib": "17:30",
+      "params": {
+        "floor_days": 14,
+        "spike_pct": 20
+      }
+    },
+    "daily_digest": {
+      "enabled": true,
+      "schedule_wib": "17:30",
+      "params": {}
+    },
+    "spend_price_spike": {
+      "enabled": false,
+      "schedule_wib": "17:30",
+      "params": {
+        "threshold_pct": 5,
+        "max_items": 3
+      },
+      "entity_overrides": {
+        "bu_03_services": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}

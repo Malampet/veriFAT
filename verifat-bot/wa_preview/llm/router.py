@@ -2,8 +2,10 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+import inspect
 import logging
 import re
+from typing import Any
 
 from ..card_formatters import (
     format_compare_periods_card,
@@ -119,7 +121,7 @@ def _norm_body(text: str) -> str:
 
 
 def is_layer1_fallback(turn_body: str, prev_session: Session, decision) -> bool:
-    """True hanya bila Lapis 1 tidak menghasilkan kueri dan pesan bukan perintah rutin."""
+    """True hanya bila Lapis 1 tidak menghasilkan kueri dan menandai fallback untuk Lapis 2."""
     if decision.query is not None:
         return False
     if prev_session.offer or prev_session.waiting or prev_session.scenario:
@@ -130,11 +132,11 @@ def is_layer1_fallback(turn_body: str, prev_session: Session, decision) -> bool:
     # Jangan kirim konfirmasi PDF awal atau perpindahan unit ke LLM.
     if decision.session.waiting in ("pdf", "unit", "cycle"):
         return False
+    if getattr(decision, "needs_llm", False) or getattr(decision, "confidence", 1.0) < 0.95:
+        return True
     text = decision.text or ""
     if decision.session.waiting == "period":
-        # Izinkan kalimat bebas panjang yang gagal diparsing tanggalnya oleh Lapis 1.
         return len(cleaned.split()) >= 3 and not text.startswith("Mau cek")
-    # Deteksi balasan fallback lokal dari dialogue.py.
     if text in TOPIC_HELP.values():
         return True
     return (
@@ -176,6 +178,9 @@ def _append_recent_turn(session: Session, question: str, tool: str, entity_id: s
 def handle_learning_command(turn, session: Session, learning_store):
     """Tangani perintah pembelajaran jangka panjang (ingat:, lihat aturan, hapus aturan) dengan Gerbang Promosi."""
     cleaned = _norm_body(turn.body)
+    action_id = getattr(turn, "action_id", None)
+    if session.pending_rule and action_id in ("ACT:RULE:YA", "ACT:RULE:TIDAK"):
+        cleaned = "ya" if action_id == "ACT:RULE:YA" else "tidak"
     if session.pending_rule:
         if cleaned in _YES_WORDS:
             if learning_store is None:
@@ -538,7 +543,7 @@ def format_tool_result_deterministic(result: dict) -> str:
     return f"Ringkasan data {unit} berhasil diambil."
 
 
-def _render_tool_card(call_name: str, call_args: dict, result: dict, turn, catalog) -> tuple[Query | None, object | None, str]:
+def _render_tool_card(call_name: str, call_args: dict, result: dict, turn, catalog) -> tuple[Query | None, Any, str]:
     """Render satu hasil tool melalui satu sumber format tunggal (business_chat.py atau card_formatters.py)."""
     std_query = _tool_to_standard_query(call_name, call_args, turn)
     if std_query is not None:
@@ -557,6 +562,7 @@ def route_with_llm(
     narrator=None,
     learning_store=None,
     mistake_logger=None,
+    metrics=None,
 ):
     """Jalankan Lapis 2 LLM untuk memetakan pesan bebas ke tool deterministik."""
     if llm_client is None or not llm_client.config.enabled:
@@ -595,6 +601,9 @@ def route_with_llm(
     except LLMError as exc:
         LOG.warning("Panggilan LLM gagal (%s): %s", type(exc).__name__, exc)
         return replace(session, offer=None, waiting="", prompt_id=""), _LLM_UNAVAILABLE
+
+    if metrics is not None:
+        metrics.increment("layer2_llm")
 
     calls = llm_resp.tool_calls[:_MAX_TOOL_CALLS]
     if not calls:
@@ -660,13 +669,18 @@ def route_with_llm(
     # 1-2 kalimat pembuka teraudit di atas kartu untuk pertanyaan analitik/penyebab.
     if narrator is not None and llm_client.config.mode == "analyst" and _needs_analyst_lead_in(turn.body):
         tool_payloads = [res for _, _, res in results]
+        narrator_kwargs = {
+            "today": today,
+            "lead_in_only": True,
+            "learned_rules": learned_rules,
+        }
+        if metrics is not None and "metrics" in inspect.signature(narrator).parameters:
+            narrator_kwargs["metrics"] = metrics
         lead_in = narrator(
             turn.body,
             tool_payloads,
             llm_client,
-            today=today,
-            lead_in_only=True,
-            learned_rules=learned_rules,
+            **narrator_kwargs,
         )
         if lead_in:
             return next_session, sections(lead_in, card_text)

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/outbound-message.schema.json",
+  "title": "Canonical Outbound WhatsApp Message",
+  "type": "object",
+  "required": ["version", "kind", "text", "actions", "fallback_text"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "type": "string", "enum": ["text", "buttons", "list"] },
+    "text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "footer": { "type": "string", "maxLength": 60 },
+    "list_button_label": { "type": "string", "maxLength": 20 },
+    "section_title": { "type": "string", "maxLength": 24 },
+    "fallback_text": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "actions": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "auto_text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^ACT:[A-Z0-9_]+:[A-Za-z0-9_:-]+$", "maxLength": 64 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "description": { "type": "string", "maxLength": 72 },
+          "auto_text": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      }
+    }
+  }
+}

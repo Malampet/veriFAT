@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/session-state.schema.json",
+  "title": "SQLite Persisted Bot Session State",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "entity",
+    "pdf",
+    "topic",
+    "period",
+    "waiting",
+    "draft",
+    "detail",
+    "offer",
+    "prompt_id",
+    "unit_review",
+    "flow",
+    "active_flow",
+    "scenario",
+    "last_context",
+    "recent_turns",
+    "pending_rule",
+    "pending_actions"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 2 },
+    "entity": { "type": "string" },
+    "pdf": { "type": "string" },
+    "topic": { "type": "string" },
+    "period": { "type": "string" },
+    "waiting": { "type": "string" },
+    "draft": { "type": "string" },
+    "detail": { "type": "boolean" },
+    "offer": { "type": ["object", "null"] },
+    "prompt_id": { "type": "string" },
+    "unit_review": { "type": "string" },
+    "flow": { "type": "string" },
+    "active_flow": { "type": "string" },
+    "scenario": { "type": ["object", "null"] },
+    "last_context": { "type": ["object", "null"] },
+    "recent_turns": { "type": "array", "maxItems": 3 },
+    "pending_rule": { "type": "string" },
+    "pending_invoice": { "type": ["object", "null"] },
+    "active_alert": { "type": ["object", "null"] },
+    "pending_actions": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

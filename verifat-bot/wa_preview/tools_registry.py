@@ -3,6 +3,7 @@ from calendar import monthrange
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
 
 from .business_chat import (
     SOURCES,
@@ -470,7 +471,7 @@ def _tool_get_credit_purchases(args, *, turn, catalog, entity_id: str) -> dict:
         _allowed_money(allowed, summary[key]["amount"])
     selected_key = {"all": "total", "open": "open", "overdue": "overdue"}[status_filter]
     selected_invoices = summary[selected_key]["invoices"]
-    by_supplier_map = defaultdict(lambda: {"count": 0, "amount": Decimal("0.00")})
+    by_supplier_map: dict[str, dict[str, Any]] = defaultdict(lambda: {"count": 0, "amount": Decimal("0.00")})
     for inv in selected_invoices:
         by_supplier_map[inv["supplier_name"]]["count"] += 1
         by_supplier_map[inv["supplier_name"]]["amount"] += inv["amount"]
@@ -533,7 +534,7 @@ def _tool_get_top_suppliers_ap(args, *, turn, catalog, entity_id: str) -> dict:
     else:
         items = list(book["invoices"])
 
-    grouped = defaultdict(lambda: {"count": 0, "amount": Decimal("0.00"), "invoice_ids": []})
+    grouped: dict[str, dict[str, Any]] = defaultdict(lambda: {"count": 0, "amount": Decimal("0.00"), "invoice_ids": []})
     for inv in items:
         entry = grouped[inv["supplier_name"]]
         entry["count"] += 1

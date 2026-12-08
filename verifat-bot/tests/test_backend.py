@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch

@@ -59,6 +59,24 @@ $env:VERIFAT_BOT_USER = 'pilot'
 $env:VERIFAT_BOT_SECRET = $sign
 $env:VERIFAT_BOT_PASSWORD = $pw
 $env:VERIFAT_BOT_GOWA_PORT = "$port"
+if (-not $env:VERIFAT_BOT_INTERACTIVE_MODE) {
+    $env:VERIFAT_BOT_INTERACTIVE_MODE = 'text'
+}
+if (-not $env:VERIFAT_BOT_VOICE_ENABLED) {
+    $env:VERIFAT_BOT_VOICE_ENABLED = '1'
+}
+if (-not $env:VERIFAT_BOT_INVOICE_OCR_ENABLED) {
+    $env:VERIFAT_BOT_INVOICE_OCR_ENABLED = '1'
+}
+if (-not $env:VERIFAT_BOT_ALERTS_ENABLED) {
+    $env:VERIFAT_BOT_ALERTS_ENABLED = '1'
+}
+if (-not $env:VERIFAT_BOT_ALERT_AP_TIME) {
+    $env:VERIFAT_BOT_ALERT_AP_TIME = '08:00'
+}
+if (-not $env:VERIFAT_BOT_ALERT_CASH_TIME) {
+    $env:VERIFAT_BOT_ALERT_CASH_TIME = '17:30'
+}
 $llmFile = Join-Path $state 'llm.xml'
 if (Test-Path $llmFile) {
     $llmCfg = Import-Clixml -LiteralPath $llmFile
@@ -66,6 +84,7 @@ if (Test-Path $llmFile) {
     $env:VERIFAT_BOT_LLM_PROVIDER = "$($llmCfg.Provider)"
     $env:VERIFAT_BOT_LLM_MODEL = "$($llmCfg.Model)"
     $env:VERIFAT_BOT_LLM_MODE = "$($llmCfg.Mode)"
+    if ($llmCfg.InteractiveMode) { $env:VERIFAT_BOT_INTERACTIVE_MODE = "$($llmCfg.InteractiveMode)" }
     if ($llmCfg.BaseUrl) { $env:VERIFAT_BOT_LLM_BASE_URL = "$($llmCfg.BaseUrl)" }
     if ($llmCfg.MaxDailyCalls) { $env:VERIFAT_BOT_LLM_MAX_DAILY_CALLS = "$($llmCfg.MaxDailyCalls)" }
     if ($llmCfg.TimeoutSec) { $env:VERIFAT_BOT_LLM_TIMEOUT_SEC = "$($llmCfg.TimeoutSec)" }

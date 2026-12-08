@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/proactive-alert-context.schema.json",
+  "title": "Proactive Financial Alert Context",
+  "type": "object",
+  "required": [
+    "alert_type",
+    "company_id",
+    "entity_id",
+    "entity_name",
+    "topic",
+    "period",
+    "flow",
+    "summary_title",
+    "created_at",
+    "expires_at"
+  ],
+  "properties": {
+    "alert_type": {
+      "type": "string",
+      "enum": ["ap_due_urgent", "cash_floor_warning", "daily_digest"]
+    },
+    "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "entity_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "entity_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "topic": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "period": { "type": "string", "maxLength": 64 },
+    "flow": { "type": "string", "maxLength": 64 },
+    "summary_title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "created_at": { "type": "string", "minLength": 10, "maxLength": 64 },
+    "expires_at": { "type": "string", "minLength": 10, "maxLength": 64 },
+    "last_context": { "type": ["object", "null"] }
+  }
+}

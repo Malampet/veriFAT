@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/tool-result.schema.json",
+  "title": "Deterministic Financial Tool Output",
+  "type": "object",
+  "required": ["tool", "found", "entity_id", "entity_name", "allowed_numbers"],
+  "properties": {
+    "tool": {
+      "type": "string",
+      "enum": [
+        "get_cash_daily",
+        "get_cash_range",
+        "get_open_ap",
+        "get_credit_purchases",
+        "get_top_suppliers_ap",
+        "get_monthly_report",
+        "compare_periods"
+      ]
+    },
+    "found": { "type": "boolean" },
+    "entity_id": { "type": "string", "minLength": 1 },
+    "entity_name": { "type": "string", "minLength": 1 },
+    "source": { "type": "string" },
+    "allowed_numbers": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "found": { "const": true } }, "required": ["found"] },
+      "then": { "required": ["source"] }
+    },
+    {
+      "if": {
+        "properties": { "tool": { "const": "get_credit_purchases" }, "found": { "const": true } },
+        "required": ["tool", "found"]
+      },
+      "then": {
+        "required": ["as_of", "start_date", "end_date", "status_filter", "detail", "total", "paid", "open", "overdue", "invoices"],
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["invoice_id", "supplier_name", "item_name", "purchase_date", "term_days", "due_date", "status", "amount", "amount_idr"]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "tool": { "const": "get_open_ap" }, "found": { "const": true } },
+        "required": ["tool", "found"]
+      },
+      "then": {
+        "required": ["as_of", "mode", "detail", "total_open", "overdue_total", "urgent_total", "buckets", "invoices"]
+      }
+    }
+  ]
+}

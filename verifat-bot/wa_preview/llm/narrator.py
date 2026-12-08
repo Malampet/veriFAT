@@ -29,6 +29,7 @@ def narrate_tool_results(
     fallback_text: str | None = None,
     lead_in_only: bool = False,
     learned_rules: Sequence[str] = (),
+    metrics=None,
 ) -> str:
     """Rangkai ringkasan singkat teraudit dari JSON fakta tool dengan fallback aman."""
     deterministic = "" if lead_in_only else (
@@ -59,5 +60,7 @@ def narrate_tool_results(
 
     ok, _issues = audit_llm_reply(resp.text, tool_results=tool_results)
     if not ok:
+        if metrics is not None:
+            metrics.increment("auditor_fallback")
         return deterministic
     return resp.text.strip()

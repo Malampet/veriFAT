@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifat.local/contracts/alert-rules.schema.json",
+  "title": "Konfigurasi Aturan Peringatan Proaktif veriFAT",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "include_reply_hint", "rules"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "alert-rules/1"
+    },
+    "include_reply_hint": {
+      "type": "boolean"
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "schedule_wib"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "schedule_wib": {
+            "type": "string",
+            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": ["number", "integer", "string", "boolean"]
+            }
+          },
+          "entity_overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "params": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": ["number", "integer", "string", "boolean"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

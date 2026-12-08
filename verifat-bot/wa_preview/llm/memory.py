@@ -41,11 +41,15 @@ class LearningStore:
     def _connect(self):
         if self._conn is not None:
             return self._conn, False
-        return sqlite3.connect(self._path), True
+        conn = sqlite3.connect(self._path, timeout=30.0)
+        conn.execute("PRAGMA busy_timeout=30000")
+        return conn, True
 
     def _init_table(self):
         conn, should_close = self._connect()
         try:
+            if self._path and self._path != ":memory:":
+                conn.execute("PRAGMA journal_mode=WAL")
             with conn:
                 conn.execute(
                     """CREATE TABLE IF NOT EXISTS learned_rules (

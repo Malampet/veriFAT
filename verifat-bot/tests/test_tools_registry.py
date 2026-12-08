@@ -1,5 +1,4 @@
 import unittest
-from datetime import date
 
 from wa_preview.intake import Turn
 from wa_preview.replay import EXAMPLES, read_case

@@ -40,8 +40,8 @@ def validate_credit_purchases(records, *, as_of: date, daily_cash_out: dict, wee
     """Validasi ketat (fail-closed) seluruh catatan pembelian tempo dan batas kas keluar."""
     grouped = defaultdict(list)
     seen = set()
-    paid_daily = defaultdict(Decimal)
-    paid_weekly = defaultdict(Decimal)
+    paid_daily: dict[tuple[str, str], Decimal] = defaultdict(Decimal)
+    paid_weekly: dict[tuple[str, date, date], Decimal] = defaultdict(Decimal)
 
     for rec in records:
         raw_inv = rec.get("invoice_id")
@@ -118,11 +118,11 @@ def validate_credit_purchases(records, *, as_of: date, daily_cash_out: dict, wee
             }
         )
 
-    for key, total_paid in paid_daily.items():
-        if key in daily_cash_out and total_paid > daily_cash_out[key]:
+    for daily_key, total_paid in paid_daily.items():
+        if daily_key in daily_cash_out and total_paid > daily_cash_out[daily_key]:
             raise ValueError("Pelunasan faktur tempo melebihi kas keluar harian.")
-    for key, total_paid in paid_weekly.items():
-        if weekly_cash_out and (key not in weekly_cash_out or total_paid > weekly_cash_out[key]):
+    for weekly_key, total_paid in paid_weekly.items():
+        if weekly_cash_out and (weekly_key not in weekly_cash_out or total_paid > weekly_cash_out[weekly_key]):
             raise ValueError("Pelunasan faktur tempo melebihi kas keluar mingguan.")
 
     return {
@@ -168,7 +168,8 @@ def summarize_open_ap(records, *, as_of: date) -> dict:
             else:
                 due_ge_21.append(rec)
 
-    by_due = lambda rows: sorted(rows, key=lambda r: (r["due_date"], r["invoice_id"]))
+    def by_due(rows):
+        return sorted(rows, key=lambda r: (r["due_date"], r["invoice_id"]))
     stale_ge_21, over_lt_21, over_lt_14, over_lt_7 = map(by_due, (stale_ge_21, over_lt_21, over_lt_14, over_lt_7))
     due_lt_7, due_lt_14, due_lt_21, due_ge_21 = map(by_due, (due_lt_7, due_lt_14, due_lt_21, due_ge_21))
 

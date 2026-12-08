@@ -1,4 +1,3 @@
-import copy
 import unittest
 from datetime import date
 from decimal import Decimal

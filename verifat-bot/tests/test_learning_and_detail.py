@@ -7,7 +7,6 @@ from pathlib import Path
 
 from test_hybrid_router import FakeLLMClient, _turn
 from wa_preview import backend
-from wa_preview.intake import Turn
 from wa_preview.llm.client import LLMResponse, ToolCall
 from wa_preview.llm.memory import LearningStore, MistakeLogger
 from wa_preview.replay import EXAMPLES, read_case

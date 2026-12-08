@@ -27,11 +27,11 @@ lihat cek ini lalu unit saldo kenapa mengapa halo hai dari tanggal tgl sampai hi
 masuk keluar pembelian beli bahan baku tempo faktur utang usaha lewat jatuh sekarang
 oktober okt november nov desember des alur arus cashflow semua semuanya lengkap ringkasan berapa
 """.split())
-AFFIRMATIVE = set("ya y iya iy iyaa iyah ia yup yap yes setuju ok oke boleh silakan silahkan mau".split())
+AFFIRMATIVE = set("ya y iya iy iyaa iyah ia yup yap yes setuju ok oke boleh silakan silahkan mau baik betul benar tentu".split())
 NEGATIVE = set("tidak t n no tdk tida enggak engga nggak ngga nggk gak ga g gk nda ndak tak".split())
-READ_AGREEMENTS = {"blh", "bolh", "bole", "bolhe", "bleh", "saya mau", "aku mau", "sip", "siap", "gas", "k"}
+READ_AGREEMENTS = {"blh", "bolh", "bole", "bolhe", "bleh", "saya mau", "aku mau", "sip", "siap", "gas", "k", "ya mau", "iya mau", "ya mau lihat", "tampilkan rincian"}
 SHOW = r"(?:(?:ya|iya|boleh|silakan) )?(?:(?:saya|aku|tolong|coba) )?(?:lihat|liat|tampilkan|tunjukkan|lanjut|lanjutkan)"
-AGREE = r"(?:(?:ya|iya|ok|oke) )?boleh(?: juga| banget)?"
+AGREE = r"(?:(?:ya|iya|ok|oke) )?(?:boleh(?: juga| banget)?|mau|setuju|simpan)"
 
 
 def distance(left, right):
@@ -86,14 +86,14 @@ def command(text):
 
 
 def confirmation(text, *, reading=False):
-    text = " ".join(text.replace(",", " ").split())
+    text = " ".join(re.sub(r"[.?!]+$", "", (text or "").strip().casefold()).replace(",", " ").split())
     text = re.sub(r"(?: (?:dong|deh|dulu|aja|saja|ya|makasih|terima kasih|tolong))+$", "", text)
     text = re.sub(r"(a|k)\1+$", r"\1", text)
     text = re.sub(r"\bbo+le+h+\b", "boleh", text)
     head, _, tail = re.sub(r"^(?:saya|aku) ", "", text).partition(" ")
-    if head in NEGATIVE and tail in ("", "usah", "perlu", "boleh", "mau"):
+    if head in NEGATIVE and tail in ("", "usah", "perlu", "boleh", "mau", "jadi", "perlu pdf", "usah pdf", "usah ekspor", "usah lihat", "mau lihat"):
         return "tidak"
-    if text in ("jangan", "belum", "nanti", "boleh nanti", "boleh tapi nanti", "lain kali", "cukup"):
+    if text in ("jangan", "belum", "nanti", "boleh nanti", "boleh tapi nanti", "lain kali", "cukup", "tanpa pdf", "lewati", "batal"):
         return "tidak"
     if text in AFFIRMATIVE or re.fullmatch(AGREE, text):
         return "ya"
@@ -148,19 +148,74 @@ def flow_request(word):
     return direction, "kas " + context if context else "kas"
 
 
+_SPOKEN_NUMBERS = {
+    "satu": "1",
+    "pertama": "1",
+    "dua": "2",
+    "kedua": "2",
+    "tiga": "3",
+    "ketiga": "3",
+    "empat": "4",
+    "keempat": "4",
+    "lima": "5",
+    "kelima": "5",
+    "enam": "6",
+    "tujuh": "7",
+    "delapan": "8",
+    "sembilan": "9",
+    "sepuluh": "10",
+}
+
+
+def spoken_index(text: str, max_value: int) -> int | None:
+    """Konversi pilihan angka lisan/berawalan (misal 'dua', 'nomor 2', 'pilih menu 3') menjadi 1..max_value."""
+    cleaned = " ".join((text or "").casefold().strip(" .?!,").split())
+    stripped = re.sub(
+        r"^(?:(?:pilih|buka|lihat|cek|yang|ke|untuk|mau|tolong|saya pilih|aku pilih) )+",
+        "",
+        cleaned,
+    )
+    num_match = re.fullmatch(
+        r"(?:(?:unit|menu|pilihan|opsi|siklus|nomor|no\.?)\s+)?(?:0*(\d{1,2})|(satu|pertama|dua|kedua|tiga|ketiga|empat|keempat|lima|kelima|enam|tujuh|delapan|sembilan|sepuluh))",
+        stripped,
+    )
+    if not num_match:
+        return None
+    idx_str = num_match.group(1) or _SPOKEN_NUMBERS[num_match.group(2)]
+    idx = int(idx_str)
+    return idx if 1 <= idx <= max_value else None
+
+
 def unit_choice(text, entities):
+    cleaned = " ".join((text or "").casefold().strip(" .?!,").split())
+    idx = spoken_index(cleaned, len(entities))
+    if idx is not None:
+        return list(entities.keys())[idx - 1]
+    stripped = re.sub(r"^(?:(?:pilih|buka|lihat|cek|yang|ke|untuk|mau|saya pilih|aku pilih) )+", "", cleaned)
+    stripped = re.sub(r"^unit\s+", "", stripped)
     choices = {}
     for i, (key, name) in enumerate(entities.items(), 1):
-        if text == str(i):
+        if cleaned == str(i):
             return key
         for alias in (key.casefold(), name.casefold(), name.casefold().removeprefix("unit "), *UNIT_NAMES.get(key, ())):
             choices.setdefault(alias, set()).add(key)
-    matches = choices.get(text)
-    if matches is None and text.isalpha() and len(text) <= 3:
-        matches = {unit for alias in choices if alias.startswith(text) for unit in choices[alias]} or None
+    matches = choices.get(stripped) or choices.get(cleaned)
+    if matches is None and stripped.isalpha() and len(stripped) <= 3:
+        matches = {unit for alias in choices if alias.startswith(stripped) for unit in choices[alias]} or None
     if matches is None:
-        matches = {unit for match in nearest(text, choices) for unit in choices[match]}
-    return next(iter(matches)) if len(matches) == 1 else None
+        matches = {unit for match in nearest(stripped, choices) for unit in choices[match]}
+    if not matches and " " in stripped:
+        token_hits = {
+            unit
+            for tok in stripped.split()
+            if len(tok) >= 4
+            for alias, units in choices.items()
+            if tok == alias
+            for unit in units
+        }
+        if len(token_hits) == 1:
+            matches = token_hits
+    return next(iter(matches)) if matches and len(matches) == 1 else None
 
 
 def split_unit(text):

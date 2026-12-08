@@ -4,12 +4,13 @@ from datetime import date
 import json
 import os
 import sqlite3
+import threading
 from typing import Any, Sequence
 
 try:
     import httpx
 except ImportError:  # pragma: no cover
-    httpx = None
+    httpx = None  # type: ignore[assignment]
 
 
 class LLMError(RuntimeError):
@@ -94,11 +95,15 @@ class DailyQuotaStore:
     def _connect(self):
         if self._conn is not None:
             return self._conn, False
-        return sqlite3.connect(self._path), True
+        conn = sqlite3.connect(self._path, timeout=30.0)
+        conn.execute("PRAGMA busy_timeout=30000")
+        return conn, True
 
     def _init_table(self):
         conn, should_close = self._connect()
         try:
+            if self._path and self._path != ":memory:":
+                conn.execute("PRAGMA journal_mode=WAL")
             with conn:
                 conn.execute(
                     "CREATE TABLE IF NOT EXISTS llm_usage (day TEXT PRIMARY KEY, calls INTEGER NOT NULL)"
@@ -246,18 +251,35 @@ class OpenAICompatProvider:
 
 
 class LLMClient:
-    """Klien terpadu dengan batas timeout, kuota harian, dan penanganan galat aman."""
+    """Klien terpadu dengan koneksi persisten, batas timeout, kuota harian, dan penanganan galat aman."""
 
     def __init__(self, config: LLMConfig, *, http_client=None, quota: DailyQuotaStore | None = None):
         self.config = config
+        self._injected_client = http_client is not None
         self._http_client = http_client
         self._quota = quota
+        self._lock = threading.Lock()
+        self._provider: Any
         if config.provider == "openai_compat":
             self._provider = OpenAICompatProvider(config)
         elif config.provider == "gemini":
             self._provider = GeminiProvider(config)
         else:
             raise ValueError(f"Penyedia LLM tidak dikenal: {config.provider}")
+
+    def close(self) -> None:
+        with self._lock:
+            if not self._injected_client and self._http_client is not None:
+                self._http_client.close()
+                self._http_client = None
+
+    def _get_http_client(self):
+        with self._lock:
+            if self._http_client is None:
+                if httpx is None:
+                    raise LLMError("Paket httpx belum terpasang pada lingkungan Python ini.")
+                self._http_client = httpx.Client(timeout=self.config.timeout_sec)
+            return self._http_client
 
     def complete(
         self,
@@ -280,18 +302,12 @@ class LLMClient:
             user_prompt=user_prompt,
             tools=tools,
         )
-        if httpx is None and self._http_client is None:
-            raise LLMError("Paket httpx belum terpasang pada lingkungan Python ini.")
-
-        owns_client = self._http_client is None
-        client = self._http_client or httpx.Client(timeout=self.config.timeout_sec)
+        client = self._get_http_client()
+        http_errors = (httpx.TimeoutException, httpx.HTTPError, OSError) if httpx is not None else (OSError,)
         try:
             response = client.post(url, headers=headers, json=payload, timeout=self.config.timeout_sec)
-        except Exception as exc:
+        except http_errors as exc:
             raise LLMError(f"Gagal menghubungi penyedia LLM ({type(exc).__name__}).") from exc
-        finally:
-            if owns_client:
-                client.close()
 
         if response.status_code not in (401, 403, 404) and self._quota is not None:
             self._quota.consume(active_day, self.config.max_daily_calls)
@@ -300,7 +316,7 @@ class LLMClient:
             raise LLMError(f"Penyedia LLM mengembalikan HTTP {response.status_code}.")
         try:
             body = response.json()
-        except Exception as exc:
+        except (ValueError, TypeError) as exc:
             raise LLMError("Respons penyedia LLM bukan JSON sah.") from exc
         if not isinstance(body, dict):
             raise LLMError("Format JSON penyedia LLM tidak sah.")
