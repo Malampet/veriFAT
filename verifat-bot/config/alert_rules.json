@@ -23,7 +23,7 @@
       "params": {}
     },
     "spend_price_spike": {
-      "enabled": false,
+      "enabled": true,
       "schedule_wib": "17:30",
       "params": {
         "threshold_pct": 5,

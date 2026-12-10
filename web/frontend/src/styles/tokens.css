@@ -1,0 +1,118 @@
+:root {
+  --bg: #F4F6F9;
+  --surface: #FFFFFF;
+  --surface-tonal: #EDF2F7;
+  --surface-alt: #EDF2F7;
+  --surface-hover: #F8FAFC;
+  --border-subtle: #E2E8F0;
+  --border: #CBD5E1;
+  --border-strong: #B6C5D8;
+  --ink: #0F172A;
+  --ink-muted: #475569;
+  --navy: #1E3A5F;
+  --navy-dark: #142A46;
+  --navy-hover: #294B78;
+  --blue: #2563EB;
+  --blue-soft: #EFF6FF;
+  --blue-border: #93C5FD;
+  --vs-pos: #0F6B43;
+  --vs-neg: #B42318;
+  --ok-bg: #ECFDF5;
+  --ok-ink: #0F6B43;
+  --ok-border: #A7F3D0;
+  --warn-bg: #FFFBEB;
+  --warn-ink: #92400E;
+  --warn-border: #F59E0B;
+  --danger-bg: #FEF2F2;
+  --danger-ink: #B42318;
+  --danger-border: #FCA5A5;
+  --sim-bg: #EFF6FF;
+  --sim-ink: #1D4ED8;
+  --sim-border: #BFDBFE;
+  --canvas-max: 1320px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --font-display: "Sora", system-ui, -apple-system, sans-serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 15px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+h1, h2, h3, .kpi-num {
+  font-family: var(--font-display);
+}
+
+a[href], button:not(:disabled), select:not(:disabled), summary, label[for], input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled) {
+  cursor: pointer;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button:disabled, input:disabled, select:disabled, textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pewarnaan hijau/merah khusus kolom pembanding versus sesuai piagam veriFAT */
+.is-versus.vs-pos {
+  color: var(--vs-pos);
+  font-weight: 700;
+}
+
+.is-versus.vs-neg {
+  color: var(--vs-neg);
+  font-weight: 700;
+}
+
+.val-na {
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

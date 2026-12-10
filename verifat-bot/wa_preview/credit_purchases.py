@@ -36,7 +36,14 @@ def _iso_date(value):
         raise ValueError("Tanggal faktur tempo tidak sah.") from exc
 
 
-def validate_credit_purchases(records, *, as_of: date, daily_cash_out: dict, weekly_cash_out: dict):
+def validate_credit_purchases(
+    records,
+    *,
+    as_of: date,
+    daily_cash_out: dict,
+    weekly_cash_out: dict,
+    min_date: date = date(2026, 10, 1),
+):
     """Validasi ketat (fail-closed) seluruh catatan pembelian tempo dan batas kas keluar."""
     grouped = defaultdict(list)
     seen = set()
@@ -80,7 +87,7 @@ def validate_credit_purchases(records, *, as_of: date, daily_cash_out: dict, wee
         amount = _money(rec.get("amount"))
         purchase_date = _iso_date(rec.get("purchase_date"))
         due_date = _iso_date(rec.get("due_date"))
-        if purchase_date < date(2026, 10, 1) or purchase_date > as_of or due_date != purchase_date + timedelta(days=term):
+        if purchase_date < min_date or purchase_date > as_of or due_date != purchase_date + timedelta(days=term):
             raise ValueError("Tanggal jatuh tempo tidak cocok dengan termin.")
 
         raw_paid = str(rec.get("paid_date", "") or "").strip()

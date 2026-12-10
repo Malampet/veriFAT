@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>veriFAT · Pratinjau ruang kerja</title>
+<style>
+:root{--ink:#172d30;--muted:#4f6668;--teal:#155b55;--dark:#143f3d;--paper:#fffefa;--canvas:#f4f4ec;--line:#cbd4c8;--light:#e5eee5;--hair:#dce2d6;--serif:"Baskervville","Georgia",serif;--sans:"Instrument Sans","Segoe UI",Arial,sans-serif;--mono:"IBM Plex Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--canvas);color:var(--ink);font-family:var(--sans);line-height:1.5;font-size:15px}
+button,select,textarea,input{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px solid #b57b29;outline-offset:3px}
+button:disabled{cursor:default;opacity:.58}
+button{touch-action:manipulation}
+a{color:var(--teal)}
+h1,h2,h3,h4,p,figure{margin:0}h1,h2,h3,h4{text-wrap:balance}
+.frame{max-width:1432px;margin:auto;padding:0 clamp(18px,4.5vw,76px)}
+.mast{border-bottom:1px solid var(--line);background:var(--paper)}
+.mast-inner{height:62px;display:flex;align-items:center;gap:19px}
+.wordmark{display:inline-flex;align-items:center;gap:9px;color:var(--dark);font-size:25px;font-weight:750;letter-spacing:-1.8px;line-height:1}
+.mark{width:27px;height:26px;display:inline-flex;align-items:flex-end;gap:2.5px;transform:skewY(-13deg);overflow:hidden}
+.mark i{display:block;width:6px;background:var(--teal);height:10px}.mark i:nth-child(2){height:16px}.mark i:nth-child(3){height:23px}
+.mast-label{font-size:13px;color:var(--muted);border-left:1px solid var(--line);padding-left:18px}
+.compare-open{margin-left:auto;border:1px solid var(--line);background:transparent;border-radius:7px;font-size:13px;font-weight:650;padding:7px 12px;display:flex;align-items:center;gap:8px}
+.compare-open:hover,.btn:hover{background:var(--light)}.compare-open svg,.mode-switch svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6}
+.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;padding:30px 0 21px}
+h1{font-family:var(--serif);font-weight:400;font-size:clamp(2.15rem,4.25vw,3.75rem);line-height:1.06;letter-spacing:-.048em}
+.intro p{color:var(--muted);max-width:37ch;font-size:14px;line-height:1.5}
+.concepts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:22px}
+.choice{position:relative;display:flex;align-items:center;text-align:left;gap:clamp(10px,1.35vw,24px);min-height:88px;width:100%;padding:12px clamp(11px,1.15vw,20px);border:1px solid var(--line);border-radius:11px;background:var(--paper);transition:border-color .15s,background .15s}
+.choice:hover{border-color:#77948a}.choice[aria-pressed=true]{background:#e9f0e6;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.choice-copy{display:grid;gap:1px}.choice small,.kicker,.label{font:600 10.5px/1.4 var(--mono);letter-spacing:.075em;text-transform:uppercase;color:var(--muted)}
+.choice strong{font-size:clamp(15px,1.3vw,21px);font-weight:650;line-height:1.2;letter-spacing:-.035em}
+.choice .sub{font-size:12px;color:var(--muted);line-height:1.35}
+.mini{width:69px;height:49px;background:#edf0e6;border:1px solid #bdcaba;border-radius:5px;position:relative;flex:none;overflow:hidden}
+.mini:before{content:"";position:absolute;inset:0 0 auto;height:7px;background:var(--dark)}
+.mini i,.mini b,.mini em{display:block;position:absolute;font-style:normal}
+.mini-a i{left:6px;top:13px;width:9px;height:29px;border-radius:1px;background:#8aa89a}
+.mini-a b{left:20px;top:14px;height:27px;width:22px;background:repeating-linear-gradient(0deg,#a0b5a7 0 2px,transparent 2px 7px)}
+.mini-a em{right:5px;top:12px;width:15px;height:30px;border:1px solid #b6c6b6;background:#d4e1d4}
+.mini-b i{left:7px;right:7px;top:12px;height:6px;background:repeating-linear-gradient(90deg,#afc2b1 0 15px,transparent 15px 19px)}
+.mini-b b{left:7px;right:7px;bottom:7px;height:21px;background:linear-gradient(0deg,#78a396,#155b55);clip-path:polygon(0 74%,14% 56%,29% 67%,46% 36%,63% 49%,82% 23%,100% 0,100% 100%,0 100%)}
+.mini-c i{left:7px;top:13px;width:7px;height:26px;background:repeating-linear-gradient(0deg,#578573 0 6px,transparent 6px 10px)}
+.mini-c b{left:19px;top:13px;width:40px;height:26px;background:repeating-linear-gradient(0deg,#9db3a3 0 3px,transparent 3px 10px)}
+.mock{border:1px solid #96aaa0;border-radius:14px;overflow:clip;background:var(--paper);box-shadow:0 9px 28px #143f3d0f}
+.bar{background:var(--dark);color:#fffefa;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px clamp(14px,2.4vw,38px)}
+.bar-title{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600}
+.dot{width:8px;height:8px;border-radius:100%;background:#b3d6ae}
+.mode-switch{display:flex;align-items:center;gap:3px;background:#0b3331;border:1px solid #52726a;border-radius:8px;padding:3px}
+.mode-switch button{border:0;border-radius:5px;background:transparent;color:#e1e9df;font-size:13px;line-height:1.2;font-weight:600;display:flex;gap:7px;align-items:center;padding:7px 13px;min-height:32px}
+.mode-switch button[aria-pressed=true]{background:#edf2e8;color:var(--dark)}.mode-switch button:hover:not([aria-pressed=true]){background:#244c49}
+#workspace{padding:clamp(16px,2.6vw,40px);min-width:0;min-height:370px}
+.workspace-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.workspace-head h2{font:400 clamp(30px,3.1vw,47px)/1.13 var(--serif);letter-spacing:-.045em}
+.workspace-head .kicker{margin-bottom:5px}.workspace-head p{color:var(--muted)}
+.meta,.context,.small,.muted{color:var(--muted)}.small,.meta{font-size:13px}.context{font-size:14px}
+.panel{min-width:0;background:var(--paper);border:1px solid var(--hair);border-radius:10px;overflow:hidden}
+.panel-head,.panel-body{padding:16px 19px}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--hair)}
+.panel-head h3,#workspace h3{font-size:18px;line-height:1.27;letter-spacing:-.025em}#workspace h4{font-size:15px;line-height:1.4}
+.split,.split-even,.chart-grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(240px,1fr);gap:16px;align-items:start}
+.split-even,.chart-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.metric{position:relative;min-width:0;text-align:left;border:1px solid var(--line);background:#f4f6ed;color:var(--ink);border-radius:10px;padding:15px 18px;line-height:1.45}
+.metric.active,.metric[aria-pressed=true]{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.metric .value,.value{display:block;font:400 clamp(24px,2.8vw,39px)/1.16 var(--serif);letter-spacing:-.05em;color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
+.metric .label{display:block;margin-bottom:5px}.metric .small{display:block;margin-top:4px}
+.pill{display:inline-flex;align-items:center;width:fit-content;gap:6px;border:1px solid var(--line);border-radius:20px;padding:3px 9px;font-size:12px;font-weight:600;line-height:1.5;color:var(--dark);background:var(--light)}
+.btn,.seg button,#workspace select{border:1px solid var(--line);border-radius:6px;padding:7px 11px;background:var(--paper);font-size:13px;font-weight:600;line-height:1.4}
+.btn.primary,.seg button.active,.seg button[aria-pressed=true],.btn.active{background:var(--teal);color:white;border-color:var(--teal)}
+.btn.primary:hover{background:var(--dark)}.seg{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.table-wrap{max-width:100%;overflow:auto}.data-table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.data-table th,.data-table td{padding:11px 13px;text-align:right;border-bottom:1px solid var(--hair);white-space:nowrap}
+.data-table th:first-child,.data-table td:first-child{text-align:left}.data-table thead{background:#f2f4ed;color:var(--muted)}
+.data-table th{font-size:12px;font-weight:620}.data-table td:first-child{font-weight:600}
+.data-table tr:last-child td{border-bottom:0}.data-table tbody tr.active,.data-table tbody tr[aria-selected=true]{background:var(--light)}
+.data-table td button{color:var(--teal);border:0;background:none;font:inherit;padding:2px;text-align:left}.data-table td button:hover{text-decoration:underline}
+.positive{color:#1e674d}.negative{color:#943d32}
+.inspector{background:#f4f6ee}.stack{display:grid;gap:14px;min-width:0}.inspector textarea,#workspace textarea{display:block;width:100%;min-height:68px;border:1px solid #acbcb1;border-radius:6px;background:var(--paper);padding:9px;resize:vertical}
+.chart{min-width:0}.chart svg{display:block;width:100%;height:auto;overflow:visible}.legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+.list-row,.step{padding:10px 0;border-bottom:1px solid var(--hair)}.list-row:last-child,.step:last-child{border-bottom:none}
+.finding{background:#eef3e9;border-left:3px solid #67977d;padding:12px 15px;border-radius:2px 7px 7px 2px}
+.progress{accent-color:var(--teal)}#workspace details>summary{font-weight:600;color:var(--teal)}
+.foot{padding:14px 1px 28px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}.foot a{text-underline-offset:3px}
+dialog{width:min(850px,calc(100% - 28px));max-height:88vh;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);padding:clamp(20px,3vw,38px);box-shadow:0 20px 80px #112a2730}
+dialog::backdrop{background:#102a27a9}.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.dialog-head h2{font:400 clamp(27px,3vw,38px)/1.2 var(--serif);letter-spacing:-.035em}
+.decision-list{display:grid;gap:0;margin:15px 0}.decision-list div{display:grid;grid-template-columns:minmax(120px,.75fr) 2fr;gap:16px;border-bottom:1px solid var(--line);padding:14px 0}
+.decision-list dt{font-weight:650}.decision-list dd{margin:0;color:var(--muted);font-size:14px}
+.suggestion{background:var(--light);border-radius:8px;padding:14px 16px;font-size:14px}.dialog-head button{background:var(--canvas);border:1px solid var(--line);border-radius:5px;padding:6px 12px}
+.pv-account{display:block;width:100%;font:inherit;text-align:left;background:transparent;color:var(--ink);border:0;border-radius:3px;padding:4px 3px}
+.pv-account.active{color:var(--dark);font-weight:720}.pv-account:hover{text-decoration:underline;text-underline-offset:3px}
+.data-table tr.active th:first-child{box-shadow:inset 3px 0 0 var(--teal)}.data-table td{font-family:var(--mono);font-size:13px}
+.data-table tbody th{font-size:13px;white-space:normal;min-width:9em}.data-table tbody tr:not(.active):hover{background:#f7f8f1}
+.panel-body:has(>.table-wrap)>.seg+.small{margin:12px 0}.panel-body>.table-wrap+details,.chart+details,.chart+.small,.chart+.seg,.chart+figure,details>.table-wrap{margin-top:12px}
+.panel:has(.pv-account)>.panel-body{padding:0}.panel:has(.pv-account) .seg{padding:14px 17px 0}.panel:has(.pv-account) .seg+.small{padding:0 17px}
+.inspector>.panel-head{background:#e2eade}.inspector .context{position:relative;overflow:hidden;padding:15px 18px;background:var(--dark);border-radius:7px}
+.inspector .context .label,.inspector .context .small{color:#d9e6da}.inspector .context .value{color:var(--paper);font-size:34px;margin-block:3px}
+.pv-spark{max-width:230px;display:block}.pv-spark circle{fill:#c2dcca}.pv-spark polyline{stroke:#c2dcca}.pv-spark path{stroke:#537976}
+.inspector .btn:not(.primary){background-color:transparent}.inspector .btn.primary{justify-self:start}.inspector .stack{gap:9px}
+.list-row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:13px}.list-row>span{color:var(--muted)}.list-row>strong{text-align:right}
+.seg[aria-label="Daftar isi lima laporan"]{margin-bottom:16px;gap:3px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+.seg[aria-label="Daftar isi lima laporan"] button{border:0}.seg[aria-label="Daftar isi lima laporan"] .active{background:var(--light);color:var(--dark)}
+.step{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px;border:1px solid var(--hair);border-radius:8px}.step:last-child{border-bottom:1px solid var(--hair)}
+.step.active{border-color:#83a294;background:#edf2e8}.step .btn{flex:1;text-align:left;border:0;background:transparent;color:var(--ink)}.step .btn.active{color:var(--dark)}
+progress.progress{display:block;width:100%;margin:5px 0 15px;height:7px;border:0;border-radius:4px;background:var(--light);overflow:hidden}
+progress.progress::-webkit-progress-bar{background:var(--light)}progress.progress::-webkit-progress-value{background:var(--teal)}
+#workspace>.stack>.metric-grid,.stack>.metric-grid{margin-bottom:0}
+#workspace[data-design="2"] .metric.active{background:var(--dark)}#workspace[data-design="2"] .metric.active :is(.value,.label,.muted,.delta){color:var(--paper)}
+#workspace[data-design="3"][data-room="reporting"] .split{grid-template-columns:minmax(200px,.72fr) minmax(0,2fr)}
+#workspace[data-design="3"][data-room="reporting"] .split .btn{text-align:left}
+[data-pv-status]:not(:empty){margin-top:12px;font-weight:600;color:var(--teal)}
+.finding p{font-size:14px}.finding .label{display:block;margin-bottom:3px}
+.panel-body details>summary,.finding details>summary{font-size:13px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.mobile-jump{display:none}dialog details{margin-top:14px;font-size:14px}dialog details summary{color:var(--teal);font-weight:650}dialog details p,dialog details ol{margin-top:8px}
+.sr-only{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(max-width:950px){.choice{gap:10px}.mini{width:59px}.split{grid-template-columns:minmax(0,1.45fr) minmax(210px,1fr)}}
+@media(max-width:760px){.intro{display:block;padding:21px 0 16px}.intro p{margin-top:8px;max-width:none}.concepts{gap:7px}.choice{min-height:89px;align-items:flex-start}.choice .sub{display:none}.choice-copy{gap:4px}.mini{display:none}.choice{min-height:70px;align-items:center}.split,.split-even,.chart-grid{grid-template-columns:minmax(0,1fr)}.metric-grid{gap:7px}.metric{padding:12px}.bar{padding-block:8px}.panel-head,.panel-body{padding:12px 14px}}
+@media(max-width:520px){.frame{padding:0 12px}.mast-inner{height:52px;gap:10px}.mast-label{padding-left:10px;font-size:12px}.wordmark{font-size:22px}.compare-open{font-size:12px;padding:6px 8px}.compare-open svg{display:none}.intro{padding:20px 2px 14px}.intro p{font-size:13px}.concepts{margin-bottom:14px;gap:5px}.choice{padding:8px;min-height:66px;border-radius:8px}.choice strong{font-size:14px}.choice small{font-size:9px;letter-spacing:.025em}.bar{gap:6px;padding:7px 10px}.bar-title{font-size:12px;gap:6px}.mode-switch button{padding:6px 9px;font-size:12px}.mode-switch svg{display:none}#workspace{padding:14px 10px}.workspace-head{margin-bottom:14px}.metric-grid{grid-template-columns:1fr}.metric{padding:11px 14px}.data-table th,.data-table td{padding:9px 10px}.decision-list div{display:block}.decision-list dd{margin-top:4px}.foot{gap:5px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(max-width:760px){#workspace[data-design="3"][data-room="reporting"] .split{grid-template-columns:minmax(0,1fr)}.mobile-jump{display:inline-block;font-size:13px;text-underline-offset:3px}.panel:has(.pv-account) .mobile-jump{margin:0 17px 12px}}
+</style>
+</head>
+<body>
+<header class="mast"><div class="frame mast-inner">
+  <span class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>veriFAT</span>
+  <span class="mast-label">Pratinjau desain</span>
+  <button class="compare-open" id="compare" type="button" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="1.8"/><path d="M9.8 4v12"/></svg>Bandingkan alur</button>
+</div></header>
+<main class="frame">
+  <div class="intro"><h1>Pilihan ruang kerja</h1><p>Coba tiga konsep dengan contoh Laba Rugi yang sama. Setiap konsep punya tampilan Analyst dan Reporting.</p></div>
+  <nav class="concepts" aria-label="Pilihan konsep">
+    <button type="button" class="choice" data-option="1" aria-pressed="true"><span class="mini mini-a" aria-hidden="true"><i></i><b></b><em></em></span><span class="choice-copy"><small>Opsi 1 · Saran</small><strong>Ruang analis</strong><span class="sub">Akun, bukti, dan laporan direksi</span></span></button>
+    <button type="button" class="choice" data-option="2" aria-pressed="false"><span class="mini mini-b" aria-hidden="true"><i></i><b></b></span><span class="choice-copy"><small>Opsi 2</small><strong>Dashboard bisnis</strong><span class="sub">Telusuri angka dari grafik</span></span></button>
+    <button type="button" class="choice" data-option="3" aria-pressed="false"><span class="mini mini-c" aria-hidden="true"><i></i><b></b></span><span class="choice-copy"><small>Opsi 3</small><strong>Alur tutup buku</strong><span class="sub">Dari pemeriksaan sampai terbit</span></span></button>
+  </nav>
+  <section class="mock" aria-label="Simulasi ruang kerja">
+    <div class="bar"><span class="bar-title"><span class="dot" aria-hidden="true"></span>Data ilustrasi</span>
+      <div class="mode-switch" role="group" aria-label="Jenis ruang kerja">
+        <button type="button" data-mode="analyst" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 15V5m0 10h14M6 12l3-4 3 2 4-6"/></svg>Analyst</button>
+        <button type="button" data-mode="reporting" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M5 2.5h7l3 3V17H5zM11.5 3v3h3M7.5 9h5M7.5 12h5"/></svg>Reporting</button>
+      </div>
+    </div>
+    <div id="workspace"><noscript>Aktifkan JavaScript di browser untuk mencoba enam tampilan interaktif.</noscript></div>
+  </section>
+  <footer class="foot"><span>Angka ilustrasi. Catatan dan simulasi berlaku selama halaman ini terbuka.</span><a href="2026-12-04-redesain-ui-verifat.md">Baca rencana desain</a></footer>
+</main>
+<dialog id="comparison" aria-labelledby="comparison-title">
+  <div class="dialog-head"><h2 id="comparison-title">Bandingkan alur kerja</h2><button type="button" id="close-dialog">Tutup</button></div>
+  <dl class="decision-list">
+    <div><dt>Ruang analis</dt><dd>Mulai dari akun. Ganti anggaran ke prakiraan sambil mempertahankan akun dan bukti yang sedang dibaca. Direksi menerima satu bab per laporan.</dd></div>
+    <div><dt>Dashboard bisnis</dt><dd>Mulai dari perubahan pada grafik. Pilih indikator dan bulan untuk menelusuri penyumbangnya. Mengedit beberapa akun berurutan membutuhkan lebih banyak perpindahan.</dd></div>
+    <div><dt>Alur tutup buku</dt><dd>Mulai dari pekerjaan yang belum selesai. Ikuti rekonsiliasi, penelaahan temuan, pemeriksaan, dan penerbitan. Alurnya sesuai untuk serah terima antaroperator.</dd></div>
+  </dl><p class="suggestion"><strong>Saran untuk veriFAT.</strong> Pilih Ruang analis untuk pekerjaan harian, lalu gunakan status pemeriksaan dari Alur tutup buku saat menyiapkan laporan terbit.</p>
+  <details><summary>Cakupan workbook unit dan grup</summary><p>Contoh layar menggunakan unit Kuliner dan Restoran pada November 2026. Rancangan lengkap memetakan 11 tab Analyst dan 7 tab Reporting untuk unit, serta 12 dan 8 tab untuk grup. Edisi grup dibuka dengan Ringkasan Grup. Analis dapat memeriksa kontribusi unit, pemetaan akun, dan eliminasi antarunit.</p></details>
+  <details><summary>Urutan implementasi setelah persetujuan</summary><ol><li>Pilih konsep dan susunan cetak/PDF.</li><li>Setujui sketsa Analyst dan Reporting.</li><li>Cocokkan data yang dibutuhkan dengan API dan workbook.</li><li>Uji alur Laba Rugi dari catatan akun sampai edisi terbit.</li><li>Lengkapi lima laporan dan konsolidasi, lalu uji angka, hak akses, ponsel, dan cetak.</li></ol></details>
+</dialog>
+<p class="sr-only" id="view-status" role="status"></p>
+<script>
+/* Interactive offline preview. All amounts are illustrative and expressed in millions of rupiah. */
+(() => {
+  "use strict";
+  const months = ["Juni", "Juli", "Agustus", "September", "Oktober", "November"];
+  const shortMonths = ["Jun", "Jul", "Agu", "Sep", "Okt", "Nov"];
+  const rows = [
+    {id:"sales", title:"Pendapatan Usaha", code:"4100", values:[960,1010,1080,1110,1160,1200], budget:1250, forecast:1220, prior:1070},
+    {id:"food", title:"HPP eksternal", code:"5100", values:[-381,-403,-435,-450,-467,-480], budget:-500, forecast:-486, prior:-428},
+    {id:"internal", title:"HPP antarunit", code:"5900", values:[-50,-51,-55,-56,-58,-60], budget:-50, forecast:-56, prior:-54},
+    {id:"operations", title:"Beban operasional", code:"6100", values:[-375,-390,-401,-415,-440,-450], budget:-450, forecast:-454, prior:-418},
+    {id:"tax", title:"Beban pajak", code:"7100", values:[-30.8,-33.2,-37.8,-37.8,-39,-42], budget:-50, forecast:-44.8, prior:-34}
+  ];
+  function totalRow(id, title, code, count) {
+    const parts = rows.slice(0,count);
+    return {id,title,code,values:months.map((_,m)=>parts.reduce((n,r)=>n+r.values[m],0)),
+      budget:parts.reduce((n,r)=>n+r.budget,0),forecast:parts.reduce((n,r)=>n+r.forecast,0),prior:parts.reduce((n,r)=>n+r.prior,0)};
+  }
+  const ebit=totalRow("ebit","Laba operasional (EBIT)","EBIT",4);
+  const net=totalRow("net","Laba bersih","NI",5);
+  const sales=rows[0];
+  const margin={id:"margin",title:"Margin bersih",code:"NM",pct:true,
+    values:net.values.map((n,i)=>100*n/sales.values[i]),
+    budget:100*net.budget/sales.budget,forecast:100*net.forecast/sales.forecast,prior:100*net.prior/sales.prior};
+  const all=[...rows.slice(0,4),ebit,rows[4],net,margin];
+  const kpis=[sales,ebit,margin];
+  const budgetSales=[980,1020,1100,1150,1180,1250], budgetEbit=[164,170,205,215,225,250];
+  const budgets={sales:budgetSales,ebit:budgetEbit,margin:budgetEbit.map((v,i)=>v*.8/budgetSales[i]*100)};
+  const ledgerNotes=["Rekap kasir dan nota penjualan", "Rekap pembelian bahan", "Rekap pembelian antarunit", "Rekap beban gerai", "Kertas kerja laba operasional", "Kertas kerja pajak", "Kertas kerja laba bersih", "Kertas kerja margin bersih"];
+  const cmp={budget:"Anggaran",forecast:"Prakiraan",prior:"Tahun lalu"};
+  const chapters=["Laba Rugi","Arus Kas","Proyeksi Kas","Neraca","Pajak"];
+  const defaultFinding="Penjualan Rp50 juta di bawah anggaran November. Selisih berasal dari makan di tempat Rp35 juta dan layanan antar Rp15 juta.";
+  const recommendation="Tinjau jumlah transaksi dan nilai per pesanan pada rapat gerai.";
+  const owner="Kepala Operasi · 7 Desember 2026";
+  const number=new Intl.NumberFormat("id-ID",{maximumFractionDigits:1});
+  const n=x=>number.format(Math.abs(x)<1e-7?0:x);
+  const fmt=(v,r)=>n(v)+(r.pct?"%":"");
+  const sign=v=>(v>0?"+":"")+n(v);
+  const dlabel=(v,p=false)=>sign(v)+(p?" pp":"");
+  const color=v=>v>0?"positive":v<0?"negative":"";
+  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const state={option:1,mode:"analyst",row:"sales",comparison:"budget",notes:{},drafts:{},chosen:{},status:"",
+    evidence:false,metrics:{analyst:"sales",reporting:"sales"},months:{analyst:5,reporting:5},
+    details:{analyst:false,reporting:false},chapters:{1:0,3:0},step:0,done:[false,false,false,false],finding:defaultFinding,
+    findingDraft:defaultFinding,newEdition:null,edition:1};
+  let workspace;
+  const b=(label,action,value="",opt={})=>'<button type="button" class="'+(opt.cls||"btn")+(opt.active?" active":"")+'" data-pv="'+action+'" data-v="'+esc(value)+'"'+(opt.pressed?' aria-pressed="'+!!opt.active+'"':"")+(opt.disabled?" disabled":"")+(opt.aria?' aria-label="'+esc(opt.aria)+'"':"")+'>'+esc(label)+'</button>';
+  const pill=t=>'<span class="pill">'+esc(t)+'</span>';
+  function heading(title,tag,detail){
+    return '<header class="workspace-head"><div><div class="kicker">'+esc(tag)+'</div><h2>'+esc(title)+'</h2><p class="meta">Unit 01 Kuliner &amp; Restoran · November 2026</p></div>'+pill(detail)+'</header>';
+  }
+  const panel=(title,body,extra="")=>'<section class="panel"><div class="panel-head"><h3>'+esc(title)+'</h3>'+extra+'</div><div class="panel-body">'+body+'</div></section>';
+  const line=(label,value)=>'<div class="list-row"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong></div>';
+  const dt=(headers,body)=>'<div class="table-wrap"><table class="data-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  const plain=(headers,data)=>dt(headers,data.map(row=>'<tr><th scope="row">'+esc(row[0])+'</th>'+row.slice(1).map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join(""));
+  function metricLine(r,month=5){
+    const budget=budgets[r.id][month], delta=r.values[month]-budget;
+    return '<span class="label">'+(r===sales?"Penjualan":r===ebit?"EBIT":"Margin bersih")+'</span><strong class="value">'+fmt(r.values[month],r)+'</strong><small class="muted">'+(r.pct?"Persen":"Rp juta")+' · <span class="delta '+color(delta)+'">'+dlabel(delta,r.pct)+'</span> vs anggaran</small>';
+  }
+  function metricCards(interactive=false,month=5,selected=""){
+    return '<div class="metric-grid">'+kpis.map(r=>interactive?'<button type="button" class="metric'+(r.id===selected?" active":"")+'" data-pv="metric" data-v="'+r.id+'" aria-pressed="'+(r.id===selected)+'">'+metricLine(r,month)+'</button>':'<div class="metric">'+metricLine(r,month)+'</div>').join("")+'</div>';
+  }
+  function source(r,month=5){
+    const i=all.indexOf(r);
+    return '<div class="stack">'+line("Dokumen",ledgerNotes[i])+line("Referensi","DEMO/"+String(month+6).padStart(2,"0")+"/GRP-"+r.code)+line("Periode",months[month]+" 2026")+line("Aktual",r.pct?fmt(r.values[month],r):"Rp"+n(r.values[month])+" juta")+'</div>';
+  }
+  function noteField(key){
+    return '<div class="stack"><label for="pv-note" class="label">Catatan analis</label><textarea id="pv-note" data-input="note" rows="3" placeholder="Tulis penyebab dan rujukan bukti">'+esc(state.drafts[key]??state.notes[key]??"")+'</textarea>'+b("Simpan catatan","save",key,{cls:"btn primary"})+'</div>';
+  }
+  function accountSpark(r){
+    const v=r.values,low=Math.min(...v),high=Math.max(...v);
+    const x=i=>8+42*i,y=t=>high===low?20:33-24*(t-low)/(high-low);
+    const title=r.title+" dari Juni sampai November, "+n(v[0])+" hingga "+n(v[5])+(r.pct?" persen":" juta rupiah");
+    const points=v.map((t,i)=>x(i)+","+y(t)).join(" ");
+    return '<figure style="margin:.6em 0 0"><figcaption class="small muted">Riwayat Juni hingga November</figcaption><svg class="pv-spark" role="img" aria-label="'+esc(title)+'" viewBox="0 0 226 42" style="width:100%;display:block;height:auto"><title>'+esc(title)+'</title><path d="M8 35 H218" fill="none" stroke="#d4dcd6"/><polyline points="'+points+'" fill="none" stroke="#236f65" stroke-width="2.5"/>'+v.map((t,i)=>'<circle cx="'+x(i)+'" cy="'+y(t)+'" r="'+(i===5?3.5:2)+'" fill="#236f65"/>').join("")+'</svg></figure>';
+  }
+  function analystOne(){
+    const r=all.find(item=>item.id===state.row), c=state.comparison;
+    const data=dt(["Akun","Aktual",cmp[c],"Delta"],all.map(item=>{
+      const val=item.values[5],diff=val-item[c],current=item.id===r.id;
+      return '<tr'+(current?' class="active"':'')+'><th scope="row">'+b(item.title,"row",item.id,{active:current,pressed:true,cls:"pv-account"})+'</th><td>'+fmt(val,item)+'</td><td>'+fmt(item[c],item)+'</td><td class="delta '+color(diff)+'">'+dlabel(diff,item.pct)+'</td></tr>';
+    }).join(""));
+    const key="account-"+r.id;
+    return heading("Laba Rugi","Kertas kerja per akun","Draf analis")+'<div class="split">'+panel("Daftar akun",
+      '<div class="seg" role="group" aria-label="Pembanding">'+Object.entries(cmp).map(([k,v])=>b(v,"compare",k,{active:c===k,pressed:true})).join("")+'</div><p class="small muted">Dalam Rp juta, kecuali margin. Selisih margin dalam poin persentase (pp).</p>'+data,
+      '<span class="small muted">'+all.length+' akun</span>')+
+      '<aside class="panel inspector"><div class="panel-head"><h3>'+esc(r.title)+'</h3></div><div class="panel-body stack"><div class="context"><span class="label">GRP-'+r.code+'</span><strong class="value">'+fmt(r.values[5],r)+'</strong><span class="small muted">'+(r.pct?"Persen":"Rp juta")+'</span>'+accountSpark(r)+'</div>'+
+      b(state.evidence?"Tutup bukti":"Buka bukti akun","evidence","",{pressed:true,active:state.evidence})+(state.evidence?source(r):"")+noteField(key)+
+      '<label class="small"><input type="checkbox" data-input="chosen" '+(state.chosen[r.id]?"checked":"")+'> Siapkan akun ini sebagai temuan</label></div></aside></div>';
+  }
+  function chart(series,opts={}){
+    const width=530,height=opts.compact?110:165,left=48,right=28,top=18,bottom=31,plot=height-top-bottom;
+    const vals=series.flatMap(s=>s.vals);
+    const high=opts.max??Math.ceil(Math.max(...vals)*1.09/(opts.pct?2:100))*(opts.pct?2:100),low=opts.low??0;
+    const x=i=>left+i*(width-left-right)/5, y=v=>top+plot-(v-low)/(high-low)*plot;
+    const col=["#116963","#967241","#526c8b"];
+    const ticks=[low,(low+high)/2,high].map(v=>'<line x1="'+left+'" x2="'+(width-right)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#d6dcd7"/><text x="'+(left-6)+'" y="'+(y(v)+4)+'" text-anchor="end">'+n(v)+(opts.pct?"%":"")+'</text>').join("");
+    const paths=series.map((s,j)=>'<polyline fill="none" stroke="'+col[j]+'" stroke-width="'+(j?2:3)+'" '+(s.dashed?'stroke-dasharray="5 5"':'')+' points="'+s.vals.map((v,i)=>x(i)+','+y(v)).join(" ")+'"/>'+s.vals.map((v,i)=>'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(opts.selected===i?5:3)+'" fill="'+col[j]+'"><title>'+esc(s.name+" · "+months[i]+" · "+n(v)+(opts.pct?"%":" juta"))+'</title></circle>').join("")).join("");
+    const names=shortMonths.map((m,i)=>'<text text-anchor="middle" x="'+x(i)+'" y="'+(height-7)+'">'+m+'</text>').join("");
+    const slider=opts.selected==null?"":'<line x1="'+x(opts.selected)+'" x2="'+x(opts.selected)+'" y1="'+top+'" y2="'+(height-bottom)+'" stroke="#82796c" stroke-dasharray="3 3"/>';
+    const clicks=opts.interactive?months.map((m,i)=>'<rect x="'+(x(i)-(width-left-right)/12)+'" y="'+top+'" width="'+((width-left-right)/6)+'" height="'+plot+'" fill="transparent" data-pv="month" data-v="'+i+'" style="cursor:pointer"><title>'+m+'</title></rect>').join(""):"";
+    return '<figure class="chart" style="margin:0"><figcaption class="small muted">'+esc(opts.caption||"Rp juta")+'</figcaption><svg aria-label="'+esc(opts.title)+'" role="img" viewBox="0 0 '+width+' '+height+'" style="width:100%;height:auto;display:block" fill="#4b5a56" font-size="12" font-family="sans-serif">'+ticks+slider+paths+names+clicks+'</svg><div class="legend">'+series.map((s,j)=>'<span><i aria-hidden="true" style="display:inline-block;width:.9em;border-top:3px '+(s.dashed?"dashed":"solid")+' '+col[j]+'"></i> '+esc(s.name)+'</span>').join(" &nbsp; ")+'</div></figure>';
+  }
+  function waterfall(){
+    const vals=[sales.values[5],...rows.slice(1).map(r=>r.values[5]),net.values[5]];
+    const tags=["Jual","HPP ext.","HPP int.","OpEx","Pajak","Laba"];
+    const colors=["#126d65","#b38c61","#b38c61","#b38c61","#b38c61","#244e52"];
+    const y=v=>126-v/1300*106;
+    let last=0;
+    const bars=vals.map((v,i)=>{
+      const start=i===0||i===5?0:last,end=start+v, xx=16+i*73,upper=y(Math.max(start,end)),hh=Math.abs(y(start)-y(end));
+      const link=i<5?'<line x1="'+(xx+39)+'" x2="'+(xx+73)+'" y1="'+y(end)+'" y2="'+y(end)+'" stroke="#a6b0aa" stroke-dasharray="3 2"/>':"";
+      last=end;
+      return link+'<rect x="'+xx+'" y="'+upper+'" width="39" height="'+Math.max(2,hh)+'" rx="2" fill="'+colors[i]+'"/><text text-anchor="middle" x="'+(xx+19)+'" y="'+(upper-6)+'">'+n(v)+'</text><text text-anchor="middle" x="'+(xx+19)+'" y="146">'+tags[i]+'</text>';
+    }).join("");
+    return '<figure class="chart" style="margin:0"><figcaption class="small muted">Rp juta · November 2026</figcaption><svg role="img" aria-label="Penjualan 1.200 dikurangi HPP eksternal 480, HPP antarunit 60, beban operasional 450 dan pajak 42 menghasilkan laba bersih 168 juta rupiah" viewBox="0 0 442 154" style="width:100%;height:auto;display:block" fill="#455552" font-size="12" font-family="sans-serif"><line x1="12" x2="428" y1="126" y2="126" stroke="#c3ccc5"/>'+bars+'</svg></figure>';
+  }
+  function finding(text=defaultFinding){
+    return '<div class="finding stack"><div><span class="label">Temuan utama</span><p>'+esc(text)+'</p></div><div><span class="label">Rekomendasi tindakan</span><p>'+esc(recommendation)+'</p></div>'+line("Penanggung jawab dan target",owner)+'<details><summary>Bukti temuan · GRP-4100</summary>'+
+      plain(["Kanal · Rp juta","Aktual","Anggaran","Delta"],[["Makan di tempat","780","815","−35"],["Layanan antar","420","435","−15"],["Total","1.200","1.250","−50"]])+'</details></div>';
+  }
+  function history(){
+    const da=[18,19,20,21,21,24];
+    const em=ebit.values.map((v,i)=>(v+da[i])/sales.values[i]*100);
+    return chart([{name:"Penjualan",vals:sales.values},{name:"Laba bersih",vals:net.values}],{title:"Tren pendapatan dan laba bersih",caption:"Rp juta · Juni hingga November 2026"})+
+      chart([{name:"Margin EBITDA",vals:em}],{title:"Margin EBITDA dari Juni sampai November",caption:"Margin EBITDA (%)",pct:true,low:16,max:22,compact:true})+
+      '<details><summary>Data tren dan margin EBITDA</summary>'+
+      plain(["Bulan","Penjualan","Laba bersih","Margin EBITDA"],months.map((m,i)=>[m,n(sales.values[i]),n(net.values[i]),n(em[i])+"%"]))+'</details>';
+  }
+  function contents(option){
+    return '<nav class="seg" aria-label="Daftar isi lima laporan">'+chapters.map((c,i)=>b(c,"chapter",i,{active:state.chapters[option]===i,pressed:true})).join("")+'</nav>';
+  }
+  function otherChapter(c){
+    const data=[
+      null,
+      {title:"Arus kas November",h:["Aliran","Rp juta"],rows:[["Saldo awal","355"],["Arus operasi","+160"],["Arus investasi","−35"],["Arus pendanaan","−25"],["Saldo akhir","455"]],foot:"Saldo akhir kas tercatat juga di Neraca November."},
+      {title:"Proyeksi kas tiga bulan",h:["Periode","Saldo awal","Arus bersih","Saldo akhir"],rows:[["Des 2026","455","+30","485"],["Jan 2027","485","−20","465"],["Feb 2027","465","+40","505"]],foot:"Rp juta. Skenario dasar memakai saldo akhir November sebagai titik awal."},
+      {title:"Posisi keuangan",h:["Pos · Rp juta","Sep","Okt","Nov"],rows:[["Kas","340","355","455"],["Piutang","260","285","295"],["Persediaan","195","210","200"],["Aset tetap bersih","665","680","650"],["Jumlah aset","1.460","1.530","1.600"],["Liabilitas","575","590","600"],["Ekuitas","885","940","1.000"]],foot:"Jumlah aset sama dengan liabilitas dan ekuitas pada ketiga tanggal."},
+      {title:"Pajak penghasilan",h:["Pos","Rp juta"],rows:[["Laba sebelum pajak","210"],["Beban pajak","42"],["Laba setelah pajak","168"]],foot:"Beban pajak mengacu pada kertas kerja November, GRP-7100."}
+    ][c];
+    return panel(data.title,plain(data.h,data.rows)+'<p class="small muted">'+data.foot+'</p>');
+  }
+  function reportOne(){
+    const c=state.chapters[1];
+    return heading(chapters[c],"Laporan direksi · Edisi 1","Terverifikasi · 3 Des 2026")+contents(1)+(c?otherChapter(c):
+      '<div class="stack">'+metricCards()+'<div class="split-even">'+panel("Aliran laba",waterfall())+panel("Tren enam bulan",history())+'</div>'+
+      panel("Temuan dan tindak lanjut",finding())+'<details class="panel panel-body"><summary>Rincian akun Laba Rugi</summary>'+plain(["Pos laporan","Aktual","Anggaran"],all.map(r=>[r.title,fmt(r.values[5],r),fmt(r.budget,r)]))+'</details></div>');
+  }
+  function explorer(){
+    const mode=state.mode, edit=mode==="analyst", m=state.months[mode];
+    const item=kpis.find(r=>r.id===state.metrics[mode]), amount=item.values[m], bud=budgets[item.id][m];
+    const key="explore-"+item.id+"-"+m;
+    const channel=[627,657,700,715,752,780][m], channelBudget=[641,664,720,748,768,815][m];
+    const contribution=item===sales?plain(["Kanal · Rp juta","Aktual","Anggaran"],[
+      ["Makan di tempat",n(channel),n(channelBudget)],["Layanan antar",n(amount-channel),n(bud-channelBudget)]
+    ]):item===ebit?plain(["Komponen EBIT","Rp juta"],rows.slice(0,4).map(r=>[r.title,n(r.values[m])])):plain(["Komponen margin","Nilai"],[["Laba bersih",n(net.values[m])+" juta"],["Pendapatan",n(sales.values[m])+" juta"],["Margin bersih",fmt(amount,item)]]);
+    return heading(edit?"Eksplorasi kinerja":"Ringkasan kinerja",edit?"Analyst · Ringkasan bisnis":"Reporting · Edisi 1",edit?"Analisis bulanan":"Terverifikasi · 3 Des 2026")+
+      '<div class="stack">'+metricCards(true,m,item.id)+'<div class="split">'+panel(item===sales?"Pergerakan penjualan":item===ebit?"Pergerakan EBIT":"Pergerakan margin bersih",
+      chart([{name:"Aktual",vals:item.values},{name:"Anggaran",vals:budgets[item.id],dashed:true}],{title:item.title+" aktual dan anggaran enam bulan",interactive:true,selected:m,pct:item.pct,caption:(item.pct?"Persen":"Rp juta")+" · Juni hingga November 2026",low:item===sales?800:0})+
+      '<div class="seg" role="group" aria-label="Pilih titik bulan">'+shortMonths.map((v,i)=>b(v,"month",i,{active:i===m,pressed:true,aria:months[i]+" 2026"})).join("")+'</div>',
+      pill("6 bulan aktual"))+
+      panel(months[m]+" 2026",'<div class="stack"><div><span class="label">'+esc(item.title)+'</span><strong class="value">'+fmt(amount,item)+'</strong><span class="small muted">'+(item.pct?"Persen":"Rp juta")+'</span></div>'+
+      line("Anggaran",fmt(bud,item))+line("Selisih",dlabel(amount-bud,item.pct))+
+      b(state.details[mode]?"Tutup rincian":"Telusuri rincian","explore-detail","",{active:state.details[mode],pressed:true})+
+      (state.details[mode]?contribution+'<details><summary>Sumber indikator</summary>'+source(item,m)+'</details>'+(edit?noteField(key):'<p class="small muted">Angka berasal dari salinan edisi 1.</p>'):"")+'</div>')+'</div></div>';
+  }
+  const tasks=["Tinjau selisih penjualan","Siapkan temuan","Jalankan pemeriksaan","Terbitkan edisi"];
+  function closeBook(){
+    const active=state.step, count=state.done.filter(Boolean).length;
+    const taskList=tasks.map((t,i)=>'<div class="step'+(active===i?" active":"")+'">'+b((i+1)+". "+t,"step",i,{active:active===i,pressed:true})+pill(state.done[i]?"Selesai":i===count?"Siap":"Menunggu")+'</div>').join("");
+    const open=i=>i===0||state.done[i-1];
+    let work="";
+    if(active===0)work=plain(["Pendapatan Usaha","Rp juta"],[["Aktual November","1.200"],["Anggaran November","1.250"],["Selisih","−50"]])+'<details><summary>Buka rincian bukti</summary>'+source(sales)+'</details>'+b("Tandai sudah ditinjau","confirm-review","",{cls:"btn primary",disabled:state.done[0]});
+    if(active===1)work='<label for="pv-finding" class="label">Temuan untuk direksi</label><textarea id="pv-finding" data-input="finding" rows="4" '+(!open(1)||state.done[3]?"disabled":"")+'>'+esc(state.findingDraft)+'</textarea>'+line("Rujukan","DEMO/11/GRP-4100")+b("Simpan temuan","save-finding","",{cls:"btn primary",disabled:!open(1)||state.done[3]})+(open(1)?"":'<p class="small muted">Tinjau selisih penjualan terlebih dahulu.</p>');
+    if(active===2)work='<p>Pemeriksaan memakai angka periode, temuan tersimpan, dan bukti GRP-4100.</p>'+b("Jalankan pemeriksaan contoh","check","",{cls:"btn primary",disabled:!open(2)||state.done[3]})+(state.done[2]?line("Rekonsiliasi laba bersih","Cocok · Rp0")+line("Bukti dan temuan","Lengkap"):"")+(open(2)?"":'<p class="small muted">Simpan temuan pada langkah kedua.</p>');
+    if(active===3)work='<div class="stack">'+line("Terbitan terakhir",state.newEdition?"Edisi 2":"Edisi 1")+line("Status pemeriksaan",state.done[2]?"Lulus":"Belum diperiksa")+
+      b(state.newEdition?"Edisi 2 terbit":"Simulasikan terbit edisi 2","publish","",{cls:"btn primary",disabled:!open(3)||!!state.newEdition})+
+      (state.newEdition?'<p class="small muted">Edisi 2 tersedia pada ruang Reporting untuk opsi ini.</p>':'<p class="small muted">Terbitan contoh tersedia selama pratinjau ini terbuka.</p>')+'</div>';
+    if(state.done[active]&&active<3)work+=b("Lanjut ke "+tasks[active+1].toLowerCase(),"step",active+1);
+    return heading("Tutup buku November","Analyst · Pengendalian periode",count===4?"Edisi 2 terbit":"Periode dalam penelaahan")+
+      '<div class="split-even">'+panel("Pekerjaan periode",'<label for="pv-progress" class="small muted">'+count+' dari empat langkah selesai</label><progress id="pv-progress" class="progress" max="4" value="'+count+'"></progress><div class="stack">'+taskList+'</div>')+
+      panel(tasks[active],'<div class="stack">'+work+'</div>',pill("Langkah "+(active+1)))+'</div>';
+  }
+  function editionPack(){
+    const c=state.chapters[3],edition=state.edition,second=edition===2;
+    const table=c?otherChapter(c):panel("Laba Rugi",'<div class="stack">'+metricCards()+finding(second?state.newEdition.finding:defaultFinding)+'</div>');
+    return heading("Paket laporan November","Reporting · Arsip periode","Edisi "+edition)+
+      '<div class="stack">'+panel("Edisi tersedia",'<div class="seg" role="group" aria-label="Pilih edisi">'+b("Edisi 1 · 3 Des 2026","edition",1,{pressed:true,active:!second})+(state.newEdition?b("Edisi 2 · Simulasi sesi","edition",2,{pressed:true,active:second}):"")+'</div>')+
+      '<div class="split">'+panel("Daftar isi",'<div class="stack">'+chapters.map((t,i)=>b(t,"chapter",i,{active:i===c,pressed:true})).join("")+'</div><details><summary>Bukti pemeriksaan edisi '+edition+'</summary>'+line("Hasil rekonsiliasi","Cocok · Rp0")+line("Rujukan edisi","DEMO/2026-11/V"+edition)+line("Status",second?"Simulasi lokal selesai":"Terverifikasi pada 3 Des 2026")+'</details>')+table+'</div></div>';
+  }
+  function currentNoteKey(){
+    return state.option===1?"account-"+state.row:"explore-"+state.metrics[state.mode]+"-"+state.months[state.mode];
+  }
+  function paint(focus){
+    const views=state.mode==="analyst"?[analystOne,explorer,closeBook]:[reportOne,explorer,editionPack];
+    workspace.innerHTML=views[state.option-1]()+'<p class="small muted" role="status" aria-live="polite" data-pv-status></p>';
+    if(state.option===1 && state.mode==="analyst"){
+      const accountTitle=workspace.querySelector(".panel-head h3");
+      const detailTitle=workspace.querySelector(".inspector h3");
+      accountTitle.id="daftar-akun";
+      detailTitle.id="detail-akun";
+      accountTitle.tabIndex=detailTitle.tabIndex=-1;
+      const jump=(id,label)=>{
+        const link=document.createElement("a");
+        link.className="mobile-jump";
+        link.href="#"+id;
+        link.textContent=label;
+        return link;
+      };
+      workspace.querySelector(".table-wrap").before(jump("detail-akun","Buka detail "+detailTitle.textContent));
+      detailTitle.after(jump("daftar-akun","Kembali ke daftar akun"));
+    }
+    if(state.status)workspace.querySelector("[data-pv-status]").textContent=state.status;
+    if(focus){
+      const next=Array.from(workspace.querySelectorAll("[data-pv]")).find(el=>el.dataset.pv===focus.action&&el.dataset.v===focus.value&&!el.disabled);
+      if(next)next.focus({preventScroll:true});
+    }
+  }
+  function activate(action,value){
+    state.status="";
+    switch(action){
+      case "row":state.row=value;state.evidence=false;break;
+      case "compare":state.comparison=value;break;
+      case "evidence":state.evidence=!state.evidence;break;
+      case "save":
+        state.notes[value]=state.drafts[value]??state.notes[value]??"";
+        state.status="Catatan tersimpan untuk "+(state.option===1?all.find(r=>r.id===state.row).title:months[state.months[state.mode]])+".";
+        break;
+      case "metric":state.metrics[state.mode]=value;break;
+      case "month":state.months[state.mode]=Number(value);break;
+      case "explore-detail":state.details[state.mode]=!state.details[state.mode];break;
+      case "step":state.step=Number(value);break;
+      case "confirm-review":state.done[0]=true;state.step=1;state.status="Selisih penjualan telah ditinjau.";break;
+      case "save-finding":
+        if(!state.findingDraft.trim()){state.status="Isi temuan sebelum menyimpan.";break;}
+        state.finding=state.findingDraft.trim();state.done[1]=true;state.done[2]=false;state.step=2;state.status="Temuan tersimpan.";break;
+      case "check":state.done[2]=true;state.status="Pemeriksaan selesai. Laba bersih cocok dan bukti tersedia.";break;
+      case "publish":state.newEdition={finding:state.finding};state.done[3]=true;state.edition=2;state.status="Edisi 2 terbit di pratinjau.";break;
+      case "edition":state.edition=Number(value);break;
+      case "chapter":state.chapters[state.option]=Number(value);break;
+      default:return;
+    }
+    paint(action==="confirm-review"||action==="save-finding"||action==="publish"?{action:"step",value:String(state.step)}:{action,value});
+  }
+  window.renderPreview=function renderPreview(option,mode){
+    const root=document.getElementById("workspace");
+    if(!root)return;
+    workspace=root;state.option=Math.min(3,Math.max(1,Number(option)||1));state.mode=mode==="reporting"?"reporting":"analyst";state.status="";
+    root.onclick=event=>{
+      const target=event.target.closest("[data-pv]");
+      if(target&&root.contains(target)&&!target.disabled)activate(target.dataset.pv,target.dataset.v);
+    };
+    root.oninput=event=>{
+      if(event.target.dataset.input==="note")state.drafts[currentNoteKey()]=event.target.value;
+      if(event.target.dataset.input==="finding")state.findingDraft=event.target.value;
+    };
+    root.onchange=event=>{
+      if(event.target.dataset.input==="chosen"){
+        state.chosen[state.row]=event.target.checked;
+        root.querySelector("[data-pv-status]").textContent=event.target.checked?"Akun disiapkan sebagai temuan.":"Pilihan temuan dilepas.";
+      }
+    };
+    root.onkeydown=event=>{
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"&&event.target.dataset.input==="note"){
+        event.preventDefault();activate("save",currentNoteKey());root.querySelector("#pv-note")?.focus();return;
+      }
+      const target=event.target.closest('button[data-pv="row"]');
+      if(!target||!["ArrowDown","ArrowUp","Home","End"].includes(event.key))return;
+      const i=all.findIndex(r=>r.id===state.row);
+      const next=event.key==="Home"?0:event.key==="End"?all.length-1:Math.min(all.length-1,Math.max(0,i+(event.key==="ArrowDown"?1:-1)));
+      event.preventDefault();activate("row",all[next].id);
+    };
+    paint();
+  };
+})();
+
+
+</script>
+<script>
+const choiceButtons = [...document.querySelectorAll('[data-option]')];
+const modeButtons = [...document.querySelectorAll('[data-mode]')];
+let selectedOption = 1;
+let selectedMode = 'analyst';
+function showChoice() {
+  for (const button of choiceButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.option) === selectedOption));
+  for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === selectedMode));
+  document.getElementById('workspace').dataset.design = String(selectedOption);
+  document.getElementById('workspace').dataset.room = selectedMode;
+  renderPreview(selectedOption, selectedMode);
+  document.getElementById('view-status').textContent = 'Opsi ' + selectedOption + ', tampilan ' + selectedMode + '.';
+}
+for (const button of choiceButtons) button.addEventListener('click', () => {
+  selectedOption = Number(button.dataset.option);
+  showChoice();
+});
+for (const button of modeButtons) button.addEventListener('click', () => {
+  selectedMode = button.dataset.mode;
+  showChoice();
+});
+const comparison = document.getElementById('comparison');
+document.getElementById('compare').addEventListener('click', () => comparison.showModal());
+document.getElementById('close-dialog').addEventListener('click', () => comparison.close());
+showChoice();
+</script>
+</body>
+</html>

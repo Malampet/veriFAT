@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Perbandingan Prototype Antarmuka veriFAT Web</title>
+  <style>
+    :root {
+      --bg: #F5F4F0;
+      --surface: #FFFFFF;
+      --surface-muted: #EDEBE4;
+      --border: #DCD8CE;
+      --ink: #191B1A;
+      --ink-muted: #525754;
+      --accent: #123F3D;
+      --accent-hover: #0C2D2B;
+      --proto-bg: #FEF3C7;
+      --proto-ink: #78350F;
+      --proto-border: #D97706;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --shadow-lift: 0 6px 20px rgba(25, 27, 26, 0.06);
+      --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-serif: Georgia, Cambria, "Times New Roman", serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      font-size: 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.55;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    a, button {
+      cursor: pointer;
+      font: inherit;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--accent);
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      z-index: 100;
+      text-decoration: none;
+    }
+    .skip-link:focus { left: 16px; }
+
+    .proto-bar {
+      background: var(--proto-bg);
+      color: var(--proto-ink);
+      border-bottom: 1px solid var(--proto-border);
+      padding: 10px 20px;
+      font-size: 0.875rem;
+    }
+
+    .proto-bar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    .proto-tag {
+      display: inline-block;
+      background: var(--proto-ink);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.75rem;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 4px;
+      margin-right: 8px;
+    }
+
+    header.site-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 20px 24px;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .header-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px 32px;
+    }
+
+    .brand-line {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+      margin: 0 0 6px;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 3vw, 2.35rem);
+      font-weight: 700;
+      line-height: 1.2;
+      margin: 0 0 10px;
+      color: var(--ink);
+    }
+
+    .lead {
+      margin: 0;
+      max-width: 68ch;
+      color: var(--ink-muted);
+      font-size: 0.975rem;
+    }
+
+    .view-switcher {
+      display: inline-flex;
+      background: var(--surface-muted);
+      padding: 4px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+
+    .view-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 16px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: background-color 180ms ease, color 180ms ease;
+    }
+
+    .view-btn[aria-pressed="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border);
+    }
+
+    main {
+      flex: 1;
+      padding: 28px 20px 48px;
+    }
+
+    .context-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+
+    .context-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      min-width: 0;
+    }
+
+    .context-label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    .context-value {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      align-items: stretch;
+    }
+
+    .option-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+      transition: transform 200ms ease, box-shadow 200ms ease;
+    }
+
+    .option-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-lift);
+    }
+
+    .option-preview {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .preview-1 { background: #F7F4EE; color: #1B2422; }
+    .preview-2 { background: #F4F6F9; color: #0F172A; }
+    .preview-3 { background: #F8F7F4; color: #1C1917; }
+
+    .option-num {
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .preview-1 .option-num { color: #123F3D; }
+    .preview-2 .option-num { color: #1E3A5F; }
+    .preview-3 .option-num { color: #14532D; }
+
+    .option-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin: 0 0 8px;
+      line-height: 1.25;
+    }
+
+    .preview-1 .option-title { font-family: var(--font-serif); }
+
+    .mini-wireframe {
+      margin-top: 14px;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      background: #FFFFFF;
+      height: 82px;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .wf-top {
+      flex-direction: column;
+    }
+
+    .wf-bar-1 {
+      height: 18px;
+      background: #123F3D;
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      gap: 6px;
+    }
+
+    .wf-bar-1 span {
+      height: 4px;
+      width: 24px;
+      background: rgba(255, 255, 255, 0.72);
+      border-radius: 2px;
+    }
+
+    .wf-body-1 {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 6px;
+      padding: 8px;
+      background: #FFFDF9;
+    }
+
+    .wf-block {
+      background: #EFEAE0;
+      border-radius: 3px;
+    }
+
+    .wf-drawer {
+      background: #E2ECEB;
+      border-left: 2px solid #123F3D;
+      border-radius: 2px;
+    }
+
+    .wf-rail-2 {
+      width: 44px;
+      background: #1E3A5F;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .wf-rail-2 span {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.55);
+      border-radius: 2px;
+    }
+
+    .wf-rail-2 span:first-child {
+      background: #93C5FD;
+    }
+
+    .wf-main-2 {
+      flex: 1;
+      background: #F4F6F9;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .wf-ctx-2 {
+      height: 12px;
+      background: #FFFFFF;
+      border: 1px solid #D8E0EB;
+      border-radius: 2px;
+    }
+
+    .wf-grid-2 {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+
+    .wf-grid-2 span {
+      background: #FFFFFF;
+      border: 1px solid #D8E0EB;
+      border-radius: 2px;
+    }
+
+    .wf-stage-3 {
+      flex-direction: column;
+      background: #F8F7F4;
+      padding: 7px 8px;
+      gap: 6px;
+    }
+
+    .wf-steps-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .wf-steps-3 span {
+      height: 12px;
+      border-radius: 2px;
+      background: #E7E5E4;
+    }
+
+    .wf-steps-3 span:first-child {
+      background: #14532D;
+    }
+
+    .wf-steps-3 span:nth-child(2) {
+      background: #FDE68A;
+      border: 1px solid #B45309;
+    }
+
+    .wf-asym-3 {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.7fr 1fr;
+      gap: 6px;
+    }
+
+    .wf-asym-3 span {
+      background: #FFFFFF;
+      border: 1px solid #E5E2DA;
+      border-radius: 3px;
+    }
+
+    .wf-asym-3 span:last-child {
+      background: #FEF3C7;
+      border-color: #D97706;
+    }
+
+    .option-body {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+      background: var(--bg);
+      padding: 4px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .swatch-chip {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+      flex-shrink: 0;
+    }
+
+    .spec-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.9rem;
+    }
+
+    .spec-list li {
+      color: var(--ink-muted);
+    }
+
+    .spec-list strong {
+      color: var(--ink);
+      display: block;
+      font-size: 0.82rem;
+      margin-bottom: 2px;
+    }
+
+    .option-actions {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .cta-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      color: #FFFFFF;
+      transition: background-color 160ms ease, transform 160ms ease;
+    }
+
+    .cta-1 { background: #123F3D; }
+    .cta-1:hover { background: #0C2D2B; }
+    .cta-2 { background: #1E3A5F; }
+    .cta-2:hover { background: #152A47; }
+    .cta-3 { background: #14532D; }
+    .cta-3:hover { background: #0F3F22; }
+
+    .matrix-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .matrix-panel[hidden], .options-grid[hidden] {
+      display: none;
+    }
+
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 14px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    thead th {
+      background: var(--surface-muted);
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    tbody th {
+      font-weight: 600;
+      color: var(--ink);
+      width: 190px;
+      background: #FAF9F6;
+    }
+
+    .matrix-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 6px 14px;
+      border-radius: var(--radius-sm);
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+
+    .rules-note {
+      margin-top: 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+    }
+
+    .rules-note h2 {
+      font-size: 1rem;
+      margin: 0 0 8px;
+    }
+
+    .rules-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 24px;
+      margin: 0;
+      padding-left: 18px;
+      color: var(--ink-muted);
+      font-size: 0.88rem;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px 20px;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+
+    .footer-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    @media (max-width: 1080px) {
+      .options-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .context-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
+      header.site-header {
+        padding: 20px 16px 18px;
+      }
+      main {
+        padding: 20px 16px 36px;
+      }
+      .options-grid,
+      .context-strip,
+      .rules-grid {
+        grid-template-columns: 1fr;
+      }
+      .view-switcher {
+        width: 100%;
+      }
+      .view-btn {
+        flex: 1;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+      .option-card:hover {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#konten-utama">Lompat ke daftar opsi prototype</a>
+
+  <div class="proto-bar" role="region" aria-label="Penanda status prototype">
+    <div class="proto-bar-inner">
+      <div>
+        <span class="proto-tag">PROTOTYPE</span>
+        <span>Eksplorasi desain antarmuka veriFAT Web. Seluruh angka menggunakan <strong>Data Contoh (Prototype)</strong> dan belum berstatus produksi.</span>
+      </div>
+      <span>Cakupan: induk_group_01 (Januari sampai Desember 2026)</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-grid">
+      <div>
+        <p class="brand-line">veriFAT Web</p>
+        <h1>Pembanding Tiga Arah Desain Prototype</h1>
+        <p class="lead">Tiga opsi di bawah ini memiliki perbedaan nyata pada palet warna, kepadatan antarmuka, dan alur navigasi ruang kerja. Seluruh opsi memuat tiga ruang kerja interaktif penuh yang langsung berjalan di peramban.</p>
+      </div>
+      <div class="view-switcher" role="group" aria-label="Pilih tampilan pembanding">
+        <button type="button" class="view-btn" id="btn-view-cards" aria-pressed="true">Tampilan Kartu</button>
+        <button type="button" class="view-btn" id="btn-view-matrix" aria-pressed="false">Matriks Perbandingan</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="konten-utama">
+    <div class="container">
+      <section class="context-strip" aria-label="Ringkasan data contoh prototype">
+        <div class="context-item">
+          <span class="context-label">Entitas pada Data Contoh (Prototype)</span>
+          <span class="context-value">3 Unit Bisnis dan Konsolidasi Grup (induk_group_01)</span>
+        </div>
+        <div class="context-item">
+          <span class="context-label">Rentang Periode Aktif</span>
+          <span class="context-value">Januari 2026 sampai Desember 2026</span>
+        </div>
+        <div class="context-item">
+          <span class="context-label">Ruang Kerja Interaktif</span>
+          <span class="context-value">Monitoring Harian, Ruang Analis 5 FAT, Laporan Direksi</span>
+        </div>
+      </section>
+
+      <section id="panel-cards" class="options-grid" aria-label="Daftar tiga opsi prototype">
+        <article class="option-card">
+          <div class="option-preview preview-1">
+            <div class="option-num">Opsi 01</div>
+            <h2 class="option-title">Editorial Finansial</h2>
+            <p style="margin:0; font-size:0.88rem; color:#4B5854;">Tenang seperti kertas buku besar, fokus kenyamanan baca laporan direksi dan presisi tabel angka.</p>
+            <div class="mini-wireframe wf-top" aria-hidden="true">
+              <div class="wf-bar-1"><span></span><span></span><span></span></div>
+              <div class="wf-body-1">
+                <div class="wf-block"></div>
+                <div class="wf-drawer"></div>
+              </div>
+            </div>
+          </div>
+          <div class="option-body">
+            <div class="swatches" aria-label="Palet warna Opsi 1">
+              <span class="swatch"><span class="swatch-chip" style="background:#F7F4EE;"></span>#F7F4EE</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#FFFDF9;"></span>#FFFDF9</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#1B2422;"></span>#1B2422</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#123F3D;"></span>#123F3D</span>
+            </div>
+            <ul class="spec-list">
+              <li>
+                <strong>Gaya UI dan Tipografi</strong>
+                Judul serif editorial berpasangan dengan sans-serif jernih, garis pemisah halus, elevasi datar bersih tanpa bayangan berlebihan.
+              </li>
+              <li>
+                <strong>Alur UX Utama</strong>
+                Navigasi atas ringkas dengan tab tiga ruang kerja utama. Klik baris akun atau tagihan membuka panel rincian geser dari kanan (laci penuh di ponsel).
+              </li>
+              <li>
+                <strong>Cocok Untuk</strong>
+                Direksi dan manajer keuangan yang mengutamakan keterbacaan laporan, narasi temuan, dan audit baris akun tanpa kepadatan visual tinggi.
+              </li>
+            </ul>
+            <div class="option-actions">
+              <a class="cta-link cta-1" href="opsi-1-editorial-finansial.html">Buka Opsi 1: Editorial Finansial</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="option-card">
+          <div class="option-preview preview-2">
+            <div class="option-num">Opsi 02</div>
+            <h2 class="option-title">Kokpit Operasional</h2>
+            <p style="margin:0; font-size:0.88rem; color:#475569;">Nuansa batu tulis dingin berkepadatan tinggi untuk analis yang cepat berpindah antar unit.</p>
+            <div class="mini-wireframe" aria-hidden="true">
+              <div class="wf-rail-2"><span></span><span></span><span></span><span></span></div>
+              <div class="wf-main-2">
+                <div class="wf-ctx-2"></div>
+                <div class="wf-grid-2"><span></span><span></span><span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="option-body">
+            <div class="swatches" aria-label="Palet warna Opsi 2">
+              <span class="swatch"><span class="swatch-chip" style="background:#F4F6F9;"></span>#F4F6F9</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#FFFFFF;"></span>#FFFFFF</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#0F172A;"></span>#0F172A</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#1E3A5F;"></span>#1E3A5F</span>
+            </div>
+            <ul class="spec-list">
+              <li>
+                <strong>Gaya UI dan Tipografi</strong>
+                Tipografi sans-serif presisi dengan kepadatan tabel tinggi, batas kontras tajam, dan panel inspeksi berdampingan.
+              </li>
+              <li>
+                <strong>Alur UX Utama</strong>
+                Rel navigasi kiri yang dapat diciutkan (desktop) serta pintasan unit bisnis langsung. Di ponsel berubah menjadi bilah bawah dan menu laci.
+              </li>
+              <li>
+                <strong>Cocok Untuk</strong>
+                Analis FP&amp;A dan tim kas yang memantau arus kas harian, tagihan pemasok, serta koreksi banyak akun lintas tiga unit secara cepat.
+              </li>
+            </ul>
+            <div class="option-actions">
+              <a class="cta-link cta-2" href="opsi-2-kokpit-operasional.html">Buka Opsi 2: Kokpit Operasional</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="option-card">
+          <div class="option-preview preview-3">
+            <div class="option-num">Opsi 03</div>
+            <h2 class="option-title">Kanvas Terarah</h2>
+            <p style="margin:0; font-size:0.88rem; color:#57534E;">Alur kerja bertahap dengan penekanan kuat pada prasyarat tutup buku dan tagihan mendesak.</p>
+            <div class="mini-wireframe wf-stage-3" aria-hidden="true">
+              <div class="wf-steps-3"><span></span><span></span><span></span></div>
+              <div class="wf-asym-3"><span></span><span></span></div>
+            </div>
+          </div>
+          <div class="option-body">
+            <div class="swatches" aria-label="Palet warna Opsi 3">
+              <span class="swatch"><span class="swatch-chip" style="background:#F8F7F4;"></span>#F8F7F4</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#FFFFFF;"></span>#FFFFFF</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#14532D;"></span>#14532D</span>
+              <span class="swatch"><span class="swatch-chip" style="background:#B45309;"></span>#B45309</span>
+            </div>
+            <ul class="spec-list">
+              <li>
+                <strong>Gaya UI dan Tipografi</strong>
+                Kanvas gading bersih bertata letak asimetris, aksen zamrud gelap untuk status siap, dan amber khusus peringatan tempo atau tertahan.
+              </li>
+              <li>
+                <strong>Alur UX Utama</strong>
+                Navigasi berpemandu tiga tahap (Monitoring Harian ke Ruang Analis ke Laporan Direksi) disertai bilah kesiapan tie-out 6/6 yang selalu terlihat.
+              </li>
+              <li>
+                <strong>Cocok Untuk</strong>
+                Tim keuangan yang menginginkan disiplin urutan tutup buku, pemeriksaan prasyarat, dan sorotan langsung atas keputusan yang menunggu tindakan.
+              </li>
+            </ul>
+            <div class="option-actions">
+              <a class="cta-link cta-3" href="opsi-3-kanvas-terarah.html">Buka Opsi 3: Kanvas Terarah</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="panel-matrix" class="matrix-panel" aria-label="Matriks perbandingan tiga opsi prototype" hidden>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Dimensi Evaluasi</th>
+                <th scope="col">Opsi 1: Editorial Finansial</th>
+                <th scope="col">Opsi 2: Kokpit Operasional</th>
+                <th scope="col">Opsi 3: Kanvas Terarah</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Palet dan Permukaan</th>
+                <td>Krem hangat #F7F4EE, kartu #FFFDF9, tinta #1B2422, aksen hijau-teal #123F3D.</td>
+                <td>Batu tulis dingin #F4F6F9, kartu #FFFFFF, tinta #0F172A, aksen biru kelasi #1E3A5F.</td>
+                <td>Gading bersih #F8F7F4, kartu #FFFFFF, tinta #1C1917, aksen zamrud #14532D dan amber #B45309.</td>
+              </tr>
+              <tr>
+                <th scope="row">Navigasi Desktop</th>
+                <td>Bilah atas ringkas dan tab 3 ruang kerja utama sejajar.</td>
+                <td>Rel kiri dapat diciutkan (aria-expanded) dengan pintasan unit bisnis + bilah konteks atas.</td>
+                <td>Penanda 3 tahap berurutan (Tahap 1 ke 2 ke 3) dan bilah kesiapan tie-out permanen.</td>
+              </tr>
+              <tr>
+                <th scope="row">Pola Responsif Ponsel</th>
+                <td>Bilah tab bawah 3 ruang kerja + panel filter lipat + laci detail penuh dari bawah.</td>
+                <td>Bilah bawah 3 ruang kerja + tombol Menu Unit yang membuka lembar samping.</td>
+                <td>Bilah tahap ringkas di atas + ringkasan kesiapan lipat + navigasi tahap bawah.</td>
+              </tr>
+              <tr>
+                <th scope="row">Inspeksi Baris Akun</th>
+                <td>Panel rincian geser dari kanan (overlay) agar tabel utama tetap luas saat dibaca.</td>
+                <td>Panel inspeksi berdampingan (split dock) agar analis cepat berpindah antar baris.</td>
+                <td>Panel keputusan tersemat dengan tautan langsung ke kurasi temuan dan status tie-out.</td>
+              </tr>
+              <tr>
+                <th scope="row">Buka Prototype</th>
+                <td><a class="matrix-link cta-1" href="opsi-1-editorial-finansial.html">Buka Opsi 1</a></td>
+                <td><a class="matrix-link cta-2" href="opsi-2-kokpit-operasional.html">Buka Opsi 2</a></td>
+                <td><a class="matrix-link cta-3" href="opsi-3-kanvas-terarah.html">Buka Opsi 3</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="rules-note" aria-label="Standar yang diterapkan pada seluruh opsi">
+        <h2>Standar veriFAT yang Berlaku pada Seluruh Opsi Prototype</h2>
+        <ul class="rules-grid">
+          <li>Pewarnaan hijau dan merah hanya dipakai pada kolom pembanding versus (BvA, FvA, MoM, YoY, YTD, Delta).</li>
+          <li>Pembanding kosong ditampilkan eksplisit sebagai "n.a." dan dibedakan tegas dari nilai nol asli (Rp 0).</li>
+          <li>Seluruh angka pada tabel rata kanan menggunakan tabular-nums agar mudah dibandingkan per digit.</li>
+          <li>Pratinjau dan cetak PDF A4 tunduk sepenuhnya pada pilihan Preferensi PDF (Ya atau Tidak).</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>Status berkas: PROTOTYPE (Eksplorasi Warna, UI, dan UX)</span>
+      <span>veriFAT Web · induk_group_01</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const btnCards = document.getElementById("btn-view-cards");
+      const btnMatrix = document.getElementById("btn-view-matrix");
+      const panelCards = document.getElementById("panel-cards");
+      const panelMatrix = document.getElementById("panel-matrix");
+
+      function setView(mode) {
+        const isCards = mode === "cards";
+        btnCards.setAttribute("aria-pressed", String(isCards));
+        btnMatrix.setAttribute("aria-pressed", String(!isCards));
+        panelCards.hidden = !isCards;
+        panelMatrix.hidden = isCards;
+      }
+
+      btnCards.addEventListener("click", function () { setView("cards"); });
+      btnMatrix.addEventListener("click", function () { setView("matrix"); });
+    })();
+  </script>
+</body>
+</html>

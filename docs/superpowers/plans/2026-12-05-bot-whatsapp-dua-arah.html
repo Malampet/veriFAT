@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Asisten keuangan di WhatsApp | veriFAT</title>
+  <style>
+    :root {
+      --paper: #fffefa;
+      --canvas: #f4f4ec;
+      --ink: #172d30;
+      --muted: #4f6668;
+      --teal: #155b55;
+      --dark: #143f3d;
+      --line: #cbd4c8;
+      --sage: #e5eee5;
+      --amber: #80542b;
+      --serif: "STIX Two Text", Georgia, serif;
+      --sans: Inter, "Segoe UI", Arial, sans-serif;
+      --mono: "IBM Plex Mono", Consolas, monospace;
+      color: var(--ink);
+      background: var(--paper);
+      font: 16px/1.55 var(--sans);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: var(--teal); text-underline-offset: .19em; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 3px solid #9a662b; outline-offset: 4px; }
+    :target { scroll-margin-top: 1rem; }
+    .wrap { max-width: 1240px; padding-inline: clamp(20px, 5vw, 70px); margin-inline: auto; }
+    .skip { position: absolute; top: -5rem; left: 1rem; background: white; padding: .6rem; z-index: 8; }
+    .skip:focus { top: 1rem; }
+    header { border-bottom: 1px solid var(--line); }
+    .mast { min-height: 69px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .brand { display: inline-flex; gap: 9px; align-items: center; color: var(--dark); text-decoration: none; font-size: 1.35rem; font-weight: 700; letter-spacing: -.06em; }
+    .brand i { display: flex; align-items: flex-end; justify-content: center; gap: 2px; width: 31px; height: 31px; padding: 7px 6px; background: var(--teal); border-radius: 5px; }
+    .brand b { display: block; width: 4px; background: #fffefa; }
+    .brand b:nth-child(1) { height: 43%; } .brand b:nth-child(2) { height: 72%; } .brand b:nth-child(3) { height: 100%; }
+    nav { display: flex; flex-wrap: wrap; gap: clamp(14px, 2.8vw, 36px); }
+    nav a { color: var(--muted); font-size: .87rem; text-decoration: none; font-weight: 600; }
+    nav a:hover { color: var(--teal); text-decoration: underline; }
+    h1, h2, h3, p, figure, fieldset { margin: 0; }
+    h1, h2, .recommendation strong { font-family: var(--serif); font-weight: 500; }
+    h1 { font-size: clamp(3.15rem, 5.15vw, 4.4rem); letter-spacing: -.061em; line-height: 1.02; margin: .82rem 0 1.16rem; }
+    h1 em { color: var(--teal); font-weight: inherit; }
+    h2 { font-size: clamp(2.18rem, 3.8vw, 3.45rem); line-height: 1.08; letter-spacing: -.048em; text-wrap: balance; }
+    h3 { font-size: 1.03rem; line-height: 1.26; letter-spacing: -.012em; }
+    .kicker, .role, .table-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .095em; }
+    .kicker { color: var(--teal); }
+    .date { color: var(--muted); font-weight: 500; letter-spacing: .02em; text-transform: none; white-space: nowrap; }
+    .hero { display: grid; grid-template-columns: 1fr minmax(365px, .9fr); align-items: center; gap: clamp(34px, 5.4vw, 80px); padding-block: clamp(42px, 5.9vw, 84px); }
+    .intro { font-size: clamp(1.08rem, 1.55vw, 1.3rem); line-height: 1.5; color: #374d4e; max-width: 36ch; }
+    .jump { display: inline-block; margin: 1.5rem 0 1.2rem; background: var(--teal); color: white; border: 1px solid var(--teal); border-radius: 4px; padding: .64rem 1.05rem; font-weight: 650; font-size: .9rem; text-decoration: none; }
+    .jump:hover { background: var(--dark); }
+    .boundary { margin-top: .35rem; max-width: 49ch; padding-left: .8rem; border-left: 2px solid #95aca0; color: var(--muted); font-size: .865rem; }
+    .sample { align-self: center; border: 1px solid #abbeb3; border-radius: 9px; overflow: hidden; background: #f1f4ec; }
+    .sample-top { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .9rem 1.12rem; background: var(--dark); color: white; }
+    .sample-top h2 { font: 650 1.02rem var(--sans); letter-spacing: -.015em; }
+    .sample-top span { color: #d6e5da; font-size: .73rem; }
+    .sample-inner { padding: 1rem 1.12rem 1.1rem; }
+    fieldset { border: 0; padding: 0; min-width: 0; }
+    legend { padding: 0; }
+    .sr { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+    .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .pills label { display: inline-flex; align-items: center; min-height: 34px; border: 1px solid #aebdb0; border-radius: 4px; padding: .28rem .66rem; background: var(--paper); color: var(--muted); font-size: .815rem; font-weight: 600; cursor: pointer; }
+    .pills input:checked + label { border-color: var(--teal); background: var(--teal); color: #fff; }
+    .pills input:focus-visible + label { outline: 3px solid #9a662b; outline-offset: 2px; }
+    .scenario { margin-top: .75rem; }
+    .scenario + .scenario { border-top: 1px solid var(--line); padding-top: .6rem; }
+    .scenario-title { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    .message { max-width: 94%; width: fit-content; margin-top: .56rem; padding: .62rem .85rem; border: 1px solid #c5d3c6; background: var(--paper); border-radius: 6px 6px 6px 1px; }
+    .message.user { margin-left: auto; background: #e1eddf; border-color: #c0d4bf; border-radius: 6px 6px 1px 6px; }
+    .role { display: block; color: var(--teal); font-size: .61rem; letter-spacing: .08em; margin-bottom: .16rem; }
+    .msg { white-space: pre-line; font-size: .925rem; line-height: 1.45; }
+    .continue { margin-top: .72rem; }
+    .continue summary { width: fit-content; color: var(--teal); font-size: .82rem; font-weight: 650; cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
+    .sample-note { margin-top: .85rem; color: var(--muted); font-size: .73rem; }
+    @supports selector(:has(*)) {
+      .sample:has(#demo-kas:checked) .scenario:not(.kas),
+      .sample:has(#demo-bulan:checked) .scenario:not(.bulan),
+      .sample:has(#demo-catatan:checked) .scenario:not(.catatan) { display: none; }
+      .sample .scenario { border-top: none; padding-top: 0; }
+      .catalog:has(#filter-awal:checked) tbody tr:not(.awal),
+      .catalog:has(#filter-lanjut:checked) tbody tr:not(.lanjut),
+      .catalog:has(#filter-uji:checked) tbody tr:not(.uji) { display: none; }
+      .catalog:has(#filter-awal:checked) .whatif-example,
+      .catalog:has(#filter-lanjut:checked) .whatif-example { display: none; }
+    }
+    .section { padding-block: clamp(38px, 5.6vw, 76px); border-top: 1px solid var(--line); }
+    .wash { background: var(--canvas); }
+    .section-head { display: grid; grid-template-columns: 1fr .83fr; align-items: end; gap: 2rem; margin-bottom: 1.65rem; }
+    .section-head p { color: var(--muted); max-width: 54ch; font-size: .98rem; }
+    .recommendation { display: flex; align-items: baseline; gap: 1.4rem; background: var(--sage); padding: 1rem 1.3rem; border-left: 3px solid var(--teal); margin-bottom: 1.2rem; }
+    .recommendation strong { flex: 0 0 auto; font-size: 1.45rem; line-height: 1.15; letter-spacing: -.035em; }
+    .recommendation p { font-size: .92rem; }
+    .filter { display: flex; align-items: baseline; flex-wrap: wrap; gap: .65rem 1rem; margin-block: 1.25rem .9rem; }
+    .filter-caption { color: var(--muted); font-size: .83rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    thead th { text-transform: uppercase; font-weight: 700; letter-spacing: .07em; font-size: .69rem; line-height: 1.35; color: var(--muted); padding: .7rem .85rem; background: #ebeee5; border-block: 1px solid #b4c2b4; }
+    tbody th, tbody td { font-size: .9rem; line-height: 1.47; vertical-align: top; padding: .98rem .85rem; border-bottom: 1px solid var(--line); }
+    tbody th { font-weight: 670; line-height: 1.32; }
+    td small, th small { display: block; font-size: .78rem; font-weight: 450; color: var(--muted); margin-top: .32rem; line-height: 1.45; }
+    .stage { display: inline-block; font-size: .73rem; font-weight: 650; color: var(--teal); white-space: nowrap; }
+    .lanjut .stage { color: #3e5364; } .uji .stage { color: var(--amber); }
+    .feature-table col:nth-child(1) { width: 22%; } .feature-table col:nth-child(2) { width: 31%; } .feature-table col:nth-child(3) { width: 33%; } .feature-table col:nth-child(4) { width: 14%; }
+    .source-note, figcaption { font-size: .81rem; line-height: 1.55; color: var(--muted); }
+    .source-note { margin-top: 1.1rem; }
+    .whatif-example { display: grid; grid-template-columns: minmax(13rem, .8fr) minmax(0, 1.2fr); gap: 1.1rem 2.4rem; margin: 1.4rem 0; padding: clamp(1rem, 2.4vw, 1.8rem); background: #f1f4ec; border: 1px solid #abbeb3; border-radius: 6px; }
+    .whatif-example h3 { margin: .35rem 0 .6rem; font: 500 clamp(1.5rem, 2.8vw, 2.15rem)/1.12 var(--serif); letter-spacing: -.035em; }
+    .whatif-example .context { color: var(--muted); font-size: .9rem; }
+    .whatif-example .message:first-child { margin-top: 0; }
+    code { font: .91em var(--mono); overflow-wrap: anywhere; }
+    .diagram-outer { border: 1px solid #b5c2b6; background: var(--paper); border-radius: 6px; }
+    .diagram-scroll { overflow-x: auto; }
+    .diagram-scroll svg { display: block; width: 100%; min-width: 690px; height: auto; }
+    .diagram-caption { padding: .72rem 1.05rem; background: #f2f4ed; border-top: 1px solid var(--line); }
+    .scroll-tip { display: none; }
+    .data-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 1.4rem 3rem; margin-top: 1.6rem; }
+    .data-notes h3 { margin-bottom: .45rem; }
+    .data-notes p { color: var(--muted); font-size: .91rem; }
+    .cycles col:nth-child(1) { width: 15%; } .cycles col:nth-child(2) { width: 26%; } .cycles col:nth-child(3) { width: 30%; } .cycles col:nth-child(4) { width: 29%; }
+    .rule-note { margin-top: 1rem; border-left: 2px solid #a4b9aa; padding-left: .9rem; font-size: .9rem; color: var(--muted); }
+    .roadmap { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+    .roadmap li { display: grid; grid-template-columns: 2rem minmax(10.5rem, .52fr) 1fr; gap: 1rem; align-items: baseline; padding: 1rem 0; border-top: 1px solid var(--line); counter-increment: step; }
+    .roadmap li::before { content: counter(step,decimal-leading-zero); color: var(--teal); font: .85rem var(--mono); }
+    .roadmap p { color: var(--muted); font-size: .93rem; }
+    .foot { border-top: 1px solid var(--line); padding-block: 1.8rem 2.2rem; font-size: .88rem; }
+    .foot .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .foot a + a { margin-left: 1rem; }
+    @media (max-width: 850px) {
+      .hero { grid-template-columns: 1fr 1fr; gap: 1.6rem; }
+      .wrap { padding-inline: 26px; }
+      .section-head { gap: 1rem; }
+    }
+    @media (max-width: 680px) {
+      .wrap { padding-inline: 19px; }
+      .mast { flex-wrap: wrap; gap: 6px 16px; padding-block: .7rem; }
+      nav { gap: .35rem 1rem; } nav a { font-size: .78rem; }
+      .hero { display: block; padding-block: 2rem; }
+      .intro { max-width: 40ch; }
+      .sample { margin-top: 1.7rem; }
+      .section-head, .data-notes { grid-template-columns: 1fr; }
+      .whatif-example { grid-template-columns: 1fr; }
+      .section-head { margin-bottom: 1.2rem; gap: .65rem; }
+      .recommendation { display: block; } .recommendation strong { display: block; margin-bottom: .35rem; }
+      .feature-table, .cycles, .feature-table tbody, .cycles tbody { display: block; width: 100%; }
+      .feature-table colgroup, .cycles colgroup { display: none; }
+      .feature-table thead, .cycles thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+      .feature-table tr, .cycles tr { display: block; padding: .95rem 0; border-bottom: 1px solid var(--line); }
+      tbody th, tbody td { display: block; padding: .2rem 0; border: 0; }
+      tbody th { font-size: 1rem; }
+      tbody th small { margin: .1rem 0 .3rem; }
+      tbody td::before { content: attr(data-label) " · "; font-size: .75rem; font-weight: 700; color: var(--muted); }
+      td small { display: inline; } td small::before { content: " / "; }
+      .scroll-tip { display: block; color: var(--muted); font-size: .8rem; margin-bottom: .4rem; }
+      .roadmap li { grid-template-columns: 1.8rem 1fr; gap: .35rem .4rem; }
+      .roadmap p { grid-column: 2; }
+    }
+    @media print {
+      :root { font-size: 10pt; background: white; }
+      header nav, .jump, .filter, .sample fieldset, .scroll-tip, .skip { display: none; }
+      .wrap { max-width: none; padding-inline: 0; }
+      .hero, .section-head { display: block; } .hero, .section { padding-block: 14pt; }
+      .section-head p, .sample { margin-top: 8pt; }
+      .sample .scenario { display: block !important; break-inside: avoid; }
+      .scenario-title { position: static; clip-path: none; width: auto; height: auto; }
+      .catalog tbody tr { display: table-row !important; }
+      .catalog .whatif-example { display: block !important; break-inside: avoid; }
+      .whatif-example .continue::details-content { content-visibility: visible; }
+      .diagram-scroll { overflow: visible; } .diagram-scroll svg { min-width: 0; }
+      tr, figure, .recommendation, .roadmap li { break-inside: avoid; }
+      .wash, .sample, .sample-top { background: white; color: var(--ink); }
+      .sample-top span { color: var(--muted); }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#isi">Langsung ke isi</a>
+  <header>
+    <div class="wrap mast">
+      <a class="brand" href="#isi" aria-label="veriFAT, ke awal dokumen"><i aria-hidden="true"><b></b><b></b><b></b></i>veriFAT</a>
+      <nav aria-label="Isi rancangan">
+        <a href="#fitur">Pilihan fitur</a><a href="#alur">Alur data</a><a href="#siklus">Lima siklus</a><a href="#rencana">Rencana uji</a>
+      </nav>
+    </div>
+  </header>
+  <main id="isi">
+    <div class="wrap hero">
+      <div>
+        <p class="kicker">Rancangan produk <span aria-hidden="true"> / </span><span class="date">5 Desember 2026</span></p>
+        <h1>Asisten keuangan<br><em>di WhatsApp</em></h1>
+        <p class="intro">Operator bisa mulai dari satu pertanyaan, melihat tanggal sumbernya, lalu meminta rincian kas, tagihan, atau laporan resmi.</p>
+        <a class="jump" href="#fitur">Bandingkan fitur <span aria-hidden="true">↓</span></a>
+        <p class="boundary">Kanal operasional veriFAT saat ini mengirim laporan satu arah. Percakapan di halaman ini memakai data uji lokal.</p>
+      </div>
+      <section class="sample" aria-labelledby="judul-contoh">
+        <div class="sample-top"><h2 id="judul-contoh">Coba percakapannya</h2><span>Simulasi lokal</span></div>
+        <div class="sample-inner">
+          <fieldset><legend class="sr">Pilih contoh percakapan</legend>
+            <div class="pills">
+              <input class="sr" type="radio" name="demo" id="demo-kas" checked><label for="demo-kas">Kas harian</label>
+              <input class="sr" type="radio" name="demo" id="demo-bulan"><label for="demo-bulan">Laporan bulanan</label>
+              <input class="sr" type="radio" name="demo" id="demo-catatan"><label for="demo-catatan">Catatan</label>
+            </div>
+          </fieldset>
+          <article class="scenario kas"><h3 class="scenario-title">Kas harian</h3>
+            <div class="message user"><span class="role">Operator</span><p class="msg">Berapa saldo kas saat tutup hari?</p></div>
+            <div class="message"><span class="role">veriFAT</span><p class="msg">PT Mandiri, 31 Desember 2026
+Total kas likuid Rp520.000.000.
+Mau lihat berapa yang ada di bank dan di kas tunai?</p></div>
+            <details class="continue"><summary>Balas “Lihat rincian kas”</summary>
+              <div class="message"><span class="role">veriFAT</span><p class="msg">Saldo bank Rp500.000.000
+Kas tunai Rp20.000.000
+Sumber buku kas dan posisi bank per 31 Desember.</p></div>
+            </details>
+          </article>
+          <article class="scenario bulan"><h3 class="scenario-title">Laporan bulanan</h3>
+            <div class="message user"><span class="role">Operator</span><p class="msg">Apakah pendapatan Desember naik?</p></div>
+            <div class="message"><span class="role">veriFAT</span><p class="msg">Untuk PT Mandiri, data November belum lengkap.
+Perubahan pendapatan Desember terhadap November tercatat n.a.
+Mau lihat hasil Desember terhadap anggaran?</p></div>
+            <details class="continue"><summary>Balas “Lihat anggaran”</summary>
+              <div class="message"><span class="role">veriFAT</span><p class="msg">PT Mandiri, Desember 2026
+Pendapatan aktual Rp800.000.000
+Selisih terhadap anggaran +Rp20.000.000
+Sumber ringkasan Laba Rugi Desember.</p></div>
+            </details>
+          </article>
+          <article class="scenario catatan"><h3 class="scenario-title">Catatan untuk petugas</h3>
+            <div class="message user"><span class="role">Operator</span><p class="msg">Ada nota pekan lalu yang perlu diperiksa.</p></div>
+            <div class="message"><span class="role">veriFAT</span><p class="msg">Saya catat untuk Unit Contoh, pekan yang berakhir 29 November.
+Topiknya pemeriksaan nota.
+Siapkan draf untuk tim keuangan?</p></div>
+            <details class="continue"><summary>Balas “Siapkan draf”</summary>
+              <div class="message"><span class="role">veriFAT</span><p class="msg">Draf siap Anda tinjau.
+Unit Contoh, pekan yang berakhir 29 November
+Mohon periksa nota pada periode tersebut.
+Pilih Ubah atau Batal.</p></div>
+            </details>
+          </article>
+          <p class="sample-note">Angka berasal dari data uji Desember 2026. Pada contoh laporan, akses dan pilihan PDF sudah dikonfirmasi. <a href="../../../tests/test_whatsapp_and_pii_guard.py">Lihat data uji</a></p>
+        </div>
+      </section>
+    </div>
+    <section id="fitur" class="section catalog">
+      <div class="wrap">
+        <div class="section-head"><h2>Pilihan fitur</h2><p>Bandingkan keluaran yang diterima operator, data yang diperlukan, dan perkiraan upaya pengembangan relatif.</p></div>
+        <aside class="recommendation"><strong>Uji awal kas dan tagihan</strong><p>Mulai dengan menu teks, satu pertanyaan klarifikasi, dan jawaban bertanggal. Setelah uji awal, lihat apakah operator lebih sering meminta simulasi, membandingkan pilihan, atau menanyakan asal angka.</p></aside>
+        <fieldset><legend class="sr">Saring fitur menurut tahap uji</legend>
+          <div class="filter"><span class="filter-caption" aria-hidden="true">Tampilkan</span><div class="pills">
+            <input class="sr" type="radio" name="filter" id="filter-semua" checked><label for="filter-semua">Semua fitur</label>
+            <input class="sr" type="radio" name="filter" id="filter-awal"><label for="filter-awal">Uji awal</label>
+            <input class="sr" type="radio" name="filter" id="filter-lanjut"><label for="filter-lanjut">Lanjutan</label>
+            <input class="sr" type="radio" name="filter" id="filter-uji"><label for="filter-uji">Eksperimen</label>
+          </div></div>
+        </fieldset>
+        <table class="feature-table">
+          <caption class="sr">Manfaat, kebutuhan, tahap dan upaya untuk setiap fitur bot</caption><colgroup><col><col><col><col></colgroup>
+          <thead><tr><th scope="col">Fitur</th><th scope="col">Tujuan dan keluaran</th><th scope="col">Kebutuhan atau batas</th><th scope="col">Tahap dan upaya</th></tr></thead>
+          <tbody>
+            <tr class="awal"><th scope="row">Menu dan bantuan<small>“Apa yang bisa saya cek?”</small></th><td data-label="Keluaran">Mengenalkan fungsi bot. “Saya bisa bantu cek kas, tagihan, atau laporan. Pilih salah satu.”</td><td data-label="Kebutuhan">Kata singkat atau nomor menu. Perintah <b>Menu</b> dan <b>Kembali</b> dapat dipakai saat pengguna tersesat.</td><td data-label="Tahap"><span class="stage">Uji awal</span><small>Rendah</small></td></tr>
+            <tr class="awal"><th scope="row">Tanya balik dan ganti periode<small>“Untuk bulan lalu.”</small></th><td data-label="Keluaran">Memastikan unit dan periode. Bot menanyakan satu hal yang kurang dan mengingat pilihan yang masih berlaku.</td><td data-label="Kebutuhan">Daftar unit yang boleh dibuka dan tanggal Jakarta. Saat unit berganti, bot memeriksa akses dan memulai konteks unit tersebut.</td><td data-label="Tahap"><span class="stage">Uji awal</span><small>Sedang</small></td></tr>
+            <tr class="awal"><th scope="row">Kas dan tagihan<small>“Tagihan mana yang jatuh tempo?”</small></th><td data-label="Keluaran">Menampilkan posisi kas harian atau tagihan pekan terpilih. Operator dapat meminta rincian kas keluar atau umur tagihan.</td><td data-label="Kebutuhan">Paket kas dan belanja bertanggal. Untuk tagihan gunakan rentang minggu dan pemisahan jatuh tempo yang sudah dipakai veriFAT.</td><td data-label="Tahap"><span class="stage">Uji awal</span><small>Sedang</small></td></tr>
+            <tr class="awal"><th scope="row">Ringkasan laporan dan rincian<small>“Buka laba rugi triwulan lalu.”</small></th><td data-label="Keluaran">Menampilkan temuan utama, periode pembanding dan pilihan rincian. Pengguna yang berhak dapat membuka sumber resmi.</td><td data-label="Kebutuhan">Paket FP&amp;A atau ringkasan Q/FY, bukti akhir workbook dan izin distribusi. Penyebab selisih hanya ditampilkan jika ada temuan teraudit.</td><td data-label="Tahap"><span class="stage">Uji awal</span><small>Sedang</small></td></tr>
+            <tr class="awal"><th scope="row">Status data dan pemulihan<small>“Kenapa belum ada angkanya?”</small></th><td data-label="Keluaran">Menyebut bagian yang kurang, menampilkan <code>n.a.</code> untuk pembanding, dan menawarkan tanggal lain yang tersedia.</td><td data-label="Kebutuhan">Tanggal sumber, cakupan dan hasil pemeriksaan. Saat data tanggal yang diminta kosong, pengguna memilih sendiri jika ingin memakai tanggal lain.</td><td data-label="Tahap"><span class="stage">Uji awal</span><small>Sedang</small></td></tr>
+            <tr class="lanjut"><th scope="row">Catatan terkonfirmasi<small>“Nota ini perlu ditinjau.”</small></th><td data-label="Keluaran">Mengumpulkan pengamatan operator sebagai draf. Pengguna dapat membaca ulang, mengubah atau membatalkannya.</td><td data-label="Kebutuhan">Kategori, unit, periode dan ringkasan bebas data pribadi. Pemeriksaan bukti transaksi tetap dilakukan di alur keuangan.</td><td data-label="Tahap"><span class="stage">Lanjutan</span><small>Sedang</small></td></tr>
+            <tr class="lanjut"><th scope="row">Bantuan petugas<small>“Saya perlu bicara dengan tim.”</small></th><td data-label="Keluaran">Menyiapkan ringkasan persoalan agar pengguna tidak perlu menjelaskan dari awal. Status membedakan draf siap dan permintaan diterima.</td><td data-label="Kebutuhan">Draf bisa diuji lokal. Penerusan sungguhan membutuhkan antrean, petugas penanggung jawab dan tanda terima.</td><td data-label="Tahap"><span class="stage">Lanjutan</span><small>Sedang hingga tinggi</small></td></tr>
+            <tr class="uji" id="fitur-what-if"><th scope="row">Simulasi what-if per unit<small>“Kalau harga jual naik, berapa laba kita?”</small></th><td data-label="Keluaran">Bot menyebut asumsi dan menampilkan laba dasar, laba simulasi, serta selisih. Operator bisa mengubah satu asumsi pada giliran berikutnya. <a href="#contoh-what-if">Lihat contoh balasan</a></td><td data-label="Kebutuhan">Pilih unit dan periode. Kalkulator menerima perubahan harga jual, volume, HPP per unit, dan beban operasional. Tunjukkan bulan yang memakai proyeksi jika periode melewati batas data aktual.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Sedang</small></td></tr>
+            <tr class="uji"><th scope="row">Bandingkan harga dan volume<small>“Lebih besar mana labanya jika volume tetap atau turun?”</small></th><td data-label="Keluaran">Tampilkan laba bersih untuk dua kombinasi pilihan operator, satu per baris. Sebutkan perubahan harga dan volume pada masing-masing pilihan.</td><td data-label="Kebutuhan">Baca sel pada matriks sensitivitas dengan unit, periode dan asumsi biaya yang sama. Untuk pasangan di luar matriks, tawarkan simulasi tunggal.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Sedang</small></td></tr>
+            <tr class="uji"><th scope="row">Dampak piutang terlambat<small>“Kalau pelanggan telat bayar, kapan kas paling rendah?”</small></th><td data-label="Keluaran">Bandingkan saldo terendah dalam proyeksi 13 minggu. Sebutkan saldo dan minggu terjadinya untuk skenario dasar dan skenario pembayaran tertunda.</td><td data-label="Kebutuhan">Gunakan dua skenario dalam paket mingguan yang sama. Keterlambatan bawaan adalah 10 hari. Jika pengguna meminta durasi lain, sebutkan skenario yang tersedia.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Rendah</small></td></tr>
+            <tr class="uji"><th scope="row">Omzet untuk mencapai titik impas<small>“Berapa omzet yang perlu dicapai agar impas?”</small></th><td data-label="Keluaran">Berikan estimasi omzet impas unit, bulan dasar, dan struktur biaya yang dipakai. Jika data biayanya kurang, jelaskan bagian yang dibutuhkan.</td><td data-label="Kebutuhan">Baca evaluasi titik impas dari analisis bulan terakhir. Nominal memerlukan hasil yang tersedia dan rasio biaya aktual teramati.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Rendah</small></td></tr>
+            <tr class="uji"><th scope="row">Telusuri asal satu angka<small>“Angka laba tadi diambil dari mana?”</small></th><td data-label="Keluaran">Untuk angka resmi, tunjukkan pos, periode dan edisi laporan. Untuk angka simulasi, tunjukkan dasar dan asumsi yang menghasilkan nilai tersebut.</td><td data-label="Kebutuhan">Kaitkan angka yang dipilih dengan bukti pos atau sel yang cocok dan hak akses pengguna. Jika hanya tersedia tautan umum, nyatakan bahwa angka itu belum terverifikasi.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Sedang</small></td></tr>
+            <tr class="uji"><th scope="row">Pertanyaan dengan kata sendiri<small>“Uang keluar paling banyak buat apa?”</small></th><td data-label="Keluaran">Mengenali maksud dari beragam ungkapan dan menawarkan kategori yang bisa dijawab.</td><td data-label="Kebutuhan">Kumpulan ungkapan untuk diuji. Jika ambigu, bot meminta pilihan kas keluar atau belanja. Seluruh angka tetap diambil dari mesin veriFAT.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Tinggi</small></td></tr>
+            <tr class="uji"><th scope="row">Tombol dan daftar WhatsApp<small>Ketuk “Lihat rincian”.</small></th><td data-label="Keluaran">Mempercepat pemilihan topik pada perangkat yang dapat menampilkannya. Setiap tindakan punya padanan teks.</td><td data-label="Kebutuhan">GoWA v9.11.0 menandai fitur ini eksperimental untuk pengiriman langsung. Uji tampilan dan balasan di perangkat penerima.</td><td data-label="Tahap"><span class="stage">Eksperimen</span><small>Sedang, perlu perangkat</small></td></tr>
+          </tbody>
+        </table>
+        <article id="contoh-what-if" class="whatif-example" aria-labelledby="judul-what-if">
+          <div>
+            <p class="kicker">Contoh eksperimen what-if</p>
+            <h3 id="judul-what-if">Harga naik. Bagaimana kalau volume turun?</h3>
+            <p class="context">Contoh ini memakai buku uji Unit Alpha, dengan data aktual Januari sampai Maret 2026. Akses unit dan pilihan PDF sudah dikonfirmasi dalam sesi analisis. HPP per unit dan beban operasional mengikuti nilai dasar pada kedua skenario.</p>
+            <p class="source-note">Angka dalam rupiah berasal dari kalkulator unit veriFAT. <a href="../../../web/backend/finance.py">Perhitungan</a> · <a href="../../../web/backend/tests/conftest.py">Buku uji</a> · <a href="../../research/2026-12-05-eksperimen-bot-whatsapp.md">Riset eksperimen</a></p>
+          </div>
+          <div>
+            <div class="message user"><span class="role">Operator</span><p class="msg">Kalau harga jual naik 5% dan volume tetap, berapa laba bersih triwulan pertama?</p></div>
+            <div class="message"><span class="role">veriFAT</span><p class="msg">Simulasi Unit Alpha, triwulan I 2026
+Harga jual naik 5%.
+Volume tetap.
+Laba bersih dasar Rp135,00
+Laba bersih simulasi Rp149,85
+Selisih terhadap dasar +Rp14,85</p></div>
+            <details class="continue"><summary>Balas “Kalau volume turun 5%?”</summary>
+              <div class="message"><span class="role">veriFAT</span><p class="msg">Simulasi Unit Alpha, triwulan I 2026
+Harga jual tetap 5% di atas dasar.
+Volume turun 5% dari dasar.
+Laba bersih simulasi Rp139,66
+Selisih terhadap dasar +Rp4,66</p></div>
+            </details>
+          </div>
+        </article>
+        <p class="source-note">Dasar lima pilihan eksperimen dan ukuran keberhasilannya tersedia dalam <a href="../../research/2026-12-05-eksperimen-bot-whatsapp.md">catatan riset eksperimen</a>. Rujukan primer meliputi <a href="https://support.microsoft.com/en-us/excel/introduction-to-what-if-analysis">analisis skenario</a>, <a href="https://learn.microsoft.com/en-us/dynamics365/finance/cash-bank-management/cash-flow-forecasting#accounts-receivable">waktu penerimaan piutang</a>, <a href="https://legacy.sba.gov/business-guide/plan-your-business/calculate-your-startup-costs/break-even-point">titik impas</a>, dan <a href="https://www.w3.org/TR/prov-overview/">asal data</a>.</p>
+        <p class="source-note">Desain sapaan, pertanyaan, pemulihan dan alih ke petugas mengacu pada panduan percakapan. Kemampuan tombol diperiksa pada dokumentasi versi GoWA yang dipatok. <a href="https://developers.google.com/assistant/conversation-design/questions">Pertanyaan</a> · <a href="https://developers.google.com/assistant/conversation-design/errors">Pemulihan</a> · <a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/configure-generic-handoff">Bantuan petugas</a> · <a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/v9.11.0/docs/openapi.yaml#L4952-L4962">Pesan interaktif GoWA</a></p>
+      </div>
+    </section>
+    <section id="alur" class="section wash">
+      <div class="wrap">
+        <div class="section-head"><h2>Dari pertanyaan ke angka</h2><p>Diagram menunjukkan jalur kas, belanja, dan laporan resmi. Bot mencocokkan pertanyaan dengan sumber untuk unit dan periode yang boleh dilihat operator.</p></div>
+        <p class="scroll-tip">Geser diagram ke samping untuk mengikuti panah.</p>
+        <figure class="diagram-outer">
+          <div class="diagram-scroll" tabindex="0" role="region" aria-label="Diagram alur data, dapat digeser pada layar sempit">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="2026-12-05-bot-whatsapp-dua-arah-title 2026-12-05-bot-whatsapp-dua-arah-desc">
+              <title id="2026-12-05-bot-whatsapp-dua-arah-title">Dari pertanyaan operator ke jawaban veriFAT</title>
+              <desc id="2026-12-05-bot-whatsapp-dua-arah-desc">Permintaan yang sudah jelas bertemu paket keuangan yang sesuai pada pemeriksaan bukti dan akses, lalu menghasilkan ringkasan atau penjelasan tentang data yang kurang.</desc>
+              <defs>
+                <marker id="sumber-panah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#506962" stroke-width="1.5"/></marker>
+                <style>
+                  .lane-title { font: 650 18px Inter, "Segoe UI", sans-serif; fill: #426457; letter-spacing: 1.25px; }
+                  .node-title { font: 650 24px Inter, "Segoe UI", sans-serif; fill: #172d30; }
+                  .node-sub { font: 17px Inter, "Segoe UI", sans-serif; fill: #4f6668; }
+                  .node-strong { fill: #ffffff; } .node-pale { fill: #e0ede1; }
+                  .wire { fill: none; stroke: #506962; stroke-width: 2.4; marker-end: url(#sumber-panah); }
+                  .edge-text { font: 17px Inter, "Segoe UI", sans-serif; fill: #4f6668; }
+                </style>
+              </defs>
+              <path d="M0 0 H1280 V720 H0 Z" fill="#fffefa"/>
+              <path d="M0 226 H1280 V446 H0 Z" fill="#f2f4ed"/>
+              <path d="M0 226 H1280 M0 446 H1280" fill="none" stroke="#cbd4c8"/>
+              <text class="lane-title" x="44" y="53">PERCAKAPAN SIMULASI</text>
+              <text class="lane-title" x="44" y="273">SUMBER VERIFAT</text>
+              <text class="lane-title" x="44" y="501">BALASAN DI SIMULATOR</text>
+              <path class="wire" d="M361 141 H476"/>
+              <path class="wire" d="M797 141 H913"/>
+              <path class="wire" d="M1076 187 V306"/>
+              <path class="wire" d="M361 355 H476"/>
+              <path class="wire" d="M797 355 H913"/>
+              <path class="wire" d="M987 401 V465 H510 V549"/>
+              <path class="wire" d="M1120 401 V549"/>
+              <text class="edge-text" x="530" y="528">Sumber belum cukup</text>
+              <text class="edge-text" text-anchor="end" x="1100" y="528">Bukti sesuai</text>
+              <g>
+                <rect x="44" y="96" width="316" height="90" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="64" y="132">Pesan masuk GoWA</text>
+                <text class="node-sub" x="64" y="162">“Tagihan pekan ini”</text>
+              </g>
+              <g>
+                <rect x="480" y="96" width="316" height="90" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="500" y="132">Kenali pengirim</text>
+                <text class="node-sub" x="500" y="162">Akses unit dan chat asal</text>
+              </g>
+              <g>
+                <rect x="917" y="96" width="316" height="90" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="937" y="132">Perjelas permintaan</text>
+                <text class="node-sub" x="937" y="162">Topik, unit, periode</text>
+              </g>
+              <g>
+                <rect x="44" y="310" width="316" height="90" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="64" y="346">Masukan keuangan</text>
+                <text class="node-sub" x="64" y="376">Kas, belanja, buku besar DuckDB</text>
+              </g>
+              <g>
+                <rect x="480" y="310" width="316" height="90" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="500" y="346">Paket sesuai siklus</text>
+                <text class="node-sub" x="500" y="376">Operasional atau 05 - Reporting</text>
+              </g>
+              <g>
+                <rect x="917" y="310" width="316" height="90" rx="5" fill="#155b55" stroke="#155b55" stroke-width="2"/>
+                <text class="node-title node-strong" x="937" y="346">Periksa jawaban</text>
+                <text class="node-sub node-pale" x="937" y="376">Cakupan, bukti, izin dan PII</text>
+              </g>
+              <g>
+                <rect x="353" y="553" width="355" height="93" rx="5" fill="#fffefa" stroke="#6b8277" stroke-width="2" stroke-dasharray="6 4"/>
+                <text class="node-title" x="373" y="589">Status dan pilihan</text>
+                <text class="node-sub" x="373" y="620">Jelaskan data yang kurang</text>
+              </g>
+              <g>
+                <rect x="880" y="553" width="353" height="93" rx="5" fill="#e5eee5" stroke="#6b8277" stroke-width="2"/>
+                <text class="node-title" x="900" y="589">Ringkasan atau rincian</text>
+                <text class="node-sub" x="900" y="620">Nilai, periode dan asal data</text>
+              </g>
+            </svg>
+          </div>
+          <figcaption class="diagram-caption">Untuk pertanyaan “Tagihan pekan ini”, topik berasal dari kata “tagihan”, rentang minggu dari tanggal percakapan, dan unit dari hak akses yang sudah diperiksa. Jika ada beberapa unit, bot bertanya “Untuk unit mana?”</figcaption>
+        </figure>
+        <div class="data-notes">
+          <div><h3>Informasi yang dikumpulkan lewat chat</h3><p>Bot mengambil topik, unit yang dipilih dari daftar akses, periode dan pilihan rincian. Pada awal sesi laporan atau analisis, bot bertanya “Apakah Anda ingin mengekspor PDF secara lokal?” dan menyimpan jawaban “ya” atau “tidak” selama sesi. Untuk catatan lapangan, operator meninjau kategori, periode dan ringkasannya sebelum membuat draf.</p></div>
+          <div><h3>Angka yang dibaca dari veriFAT</h3><p>Kas dan belanja harian atau mingguan berasal dari paket operasional dengan tanggal tutup yang cocok. Untuk laporan berkala, buku besar tervalidasi dan histori aktual DuckDB mendasari kertas kerja <b>04 - Analyst</b>. Laporan privat <b>05 - Reporting</b> mengambil hasilnya lewat <code>IMPORTRANGE</code>. Bukti pemeriksaan akhir mengikat unit, periode, siklus dan workbook sebelum hasilnya diringkas.</p></div>
+          <div><h3>Jika izin atau bukti belum cukup</h3><p>Pengirim di luar daftar akses tidak mendapat rincian unit. Pemeriksaan informasi identitas pribadi (PII) memblokir teks yang memuat nomor rekening atau identitas mentah. Jika distribusi ditahan, bot cukup menjawab, “Laporan periode ini belum dapat dibagikan.” Jika buku sumber dan laporan tidak cocok, tim keuangan menuntaskan pemeriksaan lebih dulu.</p></div>
+          <div><h3>Jika pesan datang dua kali</h3><p>Rancangan mengenali ID pesan GoWA dalam chat dan perangkat yang sama, memeriksa pengirim, serta mengabaikan pantulan pesan bot. Bukti pengiriman satu arah yang sudah ada tetap mencatat status per penerima. Status <code>PENDING</code> memerlukan pengecekan hasil kirim sebelum tindakan berikutnya.</p></div>
+        </div>
+        <p class="rule-note"><strong>Jalur eksperimen what-if.</strong> Operator memilih unit, periode, dan asumsi. Bot memeriksa akses analisis unit lalu meminta hasil kalkulator veriFAT pada dasar periode tersebut. Balasan berlabel “Simulasi” memuat angka dasar, hasil skenario, dan selisih. Jika laba belum dapat dihitung, bot menyebut data yang kurang atau menawarkan pos yang tersedia. <a href="../../../web/backend/finance.py">Kalkulator unit</a></p>
+        <p class="source-note">Rujukan teknis untuk alur ini. <a href="../../../engine/whatsapp_outbound.py">Pembentuk ringkasan</a> · <a href="../../../engine/duckdb_loader.py">Pemuatan data</a> · <a href="../../../engine/reporting_release.py">Pemeriksaan laporan</a> · <a href="https://github.com/aldinokemal/go-whatsapp-web-multidevice/blob/v9.11.0/docs/webhook-payload.md#text-message">Peristiwa pesan GoWA</a></p>
+      </div>
+    </section>
+    <section id="siklus" class="section">
+      <div class="wrap">
+        <div class="section-head"><h2>Isi balasan per siklus</h2><p>Balasan pertama menyebut unit, periode dan hasil yang menjawab pertanyaan. Operator memilih rincian berikutnya. Untuk tiga siklus resmi, angka dan temuan mengacu pada edisi laporan yang sama.</p></div>
+        <table class="cycles">
+          <caption class="sr">Sumber, balasan pertama dan rincian untuk lima siklus</caption><colgroup><col><col><col><col></colgroup>
+          <thead><tr><th scope="col">Siklus</th><th scope="col">Sumber</th><th scope="col">Balasan pertama</th><th scope="col">Saat meminta rincian</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Harian</th><td data-label="Sumber">Paket kas atau belanja per tanggal <code>as_of</code>.</td><td data-label="Balasan">Kas masuk, kas keluar dan kas likuid, atau total belanja pada tanggal yang dipilih.</td><td data-label="Rincian">Pisahkan saldo bank dan kas tunai, belanja kontan dan tempo, atau perubahan harga beli.</td></tr>
+            <tr><th scope="row">Mingguan</th><td data-label="Sumber">Paket kas dan/atau belanja dengan tanggal awal dan akhir minggu.</td><td data-label="Balasan">Arus kas bersih atau tagihan jatuh tempo pekan itu. Tampilkan rentang tanggal.</td><td data-label="Rincian">Pisahkan tagihan aktif dan nota lama. Proyeksi 13 minggu menyebut skenario dasar atau penundaan piutang.</td></tr>
+            <tr><th scope="row">Bulanan</th><td data-label="Sumber">Paket FP&amp;A bulanan, kas dan belanja bila tersedia, serta bukti terbit.</td><td data-label="Balasan">Pendapatan atau laba bersih dan perubahan terhadap bulan sebelumnya (MoM). Berikan satu temuan teraudit jika tersedia.</td><td data-label="Rincian">Anggaran, proyeksi bila tersedia, neraca tiga akhir bulan, atau tren enam bulan aktual. Akses folder resmi sesuai hak pengguna.</td></tr>
+            <tr><th scope="row">Triwulanan</th><td data-label="Sumber">Paket ringkasan triwulan, pembanding aktual DuckDB dan bukti terbit.</td><td data-label="Balasan">Kinerja triwulan terpilih terhadap triwulan sebelumnya (QoQ), berikut posisi kas akhir triwulan.</td><td data-label="Rincian">Margin, neraca tiga akhir triwulan, tren empat kuartal, dan eliminasi antarentitas untuk grup bila relevan.</td></tr>
+            <tr><th scope="row">Tahunan</th><td data-label="Sumber">Paket ringkasan tahun penuh, histori aktual lintas tahun dan bukti terbit.</td><td data-label="Balasan">Pendapatan atau laba bersih tahun buku terhadap tahun sebelumnya, disertai sorotan yang dapat ditelusuri.</td><td data-label="Rincian">Neraca tiga akhir tahun, tren empat kuartal, ketahanan kas, atau cadangan pajak indikatif sesuai sumber.</td></tr>
+          </tbody>
+        </table>
+        <p class="rule-note">Lima laporan resmi tetap menjadi rujukan untuk Laba Rugi, Arus Kas, Proyeksi Kas, Neraca, dan Pajak. Perbandingan memakai aktual yang lengkap. Jika pembanding atau cakupan unit dalam grup belum lengkap, tampilkan <code>n.a.</code>. Status grup <code>blocked_mismatch</code> menahan laporan konsolidasi. Untuk distribusi direksi, periksa izin operasional dan bukti baca balik yang cocok sebelum menyertakan angka atau tautan privat.</p>
+        <p class="source-note">Aturan pembanding dan distribusi. <a href="../../../engine/period_comparison.py">Pembanding tiga siklus</a> · <a href="../../../agent/skills/fpa-reporting-core/references/whatsapp-outbound-guide.md">Panduan WhatsApp veriFAT</a> · <a href="../../../AGENTS.md">Piagam operasional</a></p>
+      </div>
+    </section>
+    <section id="rencana" class="section wash">
+      <div class="wrap">
+        <div class="section-head"><h2>Rencana uji</h2><p>Mulai dengan percakapan pribadi dan data contoh. Catat apakah operator menyelesaikan tugas, berapa kali bot harus bertanya, dan kapan operator memilih bantuan petugas.</p></div>
+        <ol class="roadmap">
+          <li><h3>Kenali pesan dan akses</h3><p>Putar ulang contoh peristiwa GoWA bertanda tangan. Pesan asing, pantulan bot, dan status pengiriman berhenti sebelum data keuangan dibaca.</p></li>
+          <li><h3>Uji bahasa percakapan</h3><p>Minta kas dengan periode yang kurang jelas, pindah unit, lalu batalkan draf. Bot perlu menanyakan informasi yang kurang satu per satu dan mengenali perubahan pilihan.</p></li>
+          <li><h3>Cocokkan setiap jawaban</h3><p>Uji kelima siklus dengan data lengkap, tertinggal, pembanding kosong, bukti terbit yang salah, dan distribusi tertahan. Cocokkan angka dengan sumber yang dirujuk.</p></li>
+          <li><h3>Uji dari awal sampai akhir</h3><p>Putar kembali pesan yang sama, sertakan catatan untuk petugas, dan periksa transkrip. Satu pesan hanya menghasilkan satu tindakan, dan status draf menjelaskan siapa yang masih perlu bertindak.</p></li>
+        </ol>
+        <p class="rule-note">Untuk WhatsApp sungguhan, rancangan memerlukan webhook masuk, pemeriksaan pengirim, dan pengiriman balasan ke chat asal melalui GoWA. Kontrak aktif mewajibkan kanal satu arah dan mematikan balasan otomatis. Penerapan langsung memerlukan keputusan ruang lingkup tersendiri. <a href="../../../contracts/whatsapp-outbound.schema.json">Kontrak aktif</a></p>
+        <p class="source-note">Rujukan untuk menilai usulan dan merencanakan uji. <a href="../../research/2026-12-05-fitur-bot-whatsapp.md">Riset fitur dasar</a> · <a href="../../research/2026-12-05-eksperimen-bot-whatsapp.md">Riset eksperimen</a> · <a href="2026-12-05-bot-whatsapp-dua-arah.md">Rencana teknis dan kriteria uji</a></p>
+      </div>
+    </section>
+  </main>
+  <footer class="foot"><div class="wrap"><strong>veriFAT</strong><div><a href="2026-12-05-bot-whatsapp-dua-arah.md">Rencana teknis</a><a href="../../research/2026-12-05-fitur-bot-whatsapp.md">Catatan riset</a></div></div></footer>
+</body>
+</html>

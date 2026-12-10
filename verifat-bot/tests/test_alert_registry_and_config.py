@@ -23,7 +23,7 @@ def test_load_default_alert_rules_succeeds() -> None:
     assert ruleset.rules["ap_due_urgent"].enabled is True
     assert ruleset.rules["ap_due_urgent"].schedule_wib == "08:00"
     assert ruleset.rules["cash_floor_warning"].params["floor_days"] == 14
-    assert ruleset.rules["spend_price_spike"].enabled is False
+    assert ruleset.rules["spend_price_spike"].enabled is True
     assert ruleset.rules["spend_price_spike"].params["threshold_pct"] == 5
 
 

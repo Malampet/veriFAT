@@ -2,7 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .business_examples import CASH, COMPANY, DAYS, SPEND, UNITS, check_amounts
+from .business_examples import CASH, COMPANY, SPEND, UNITS, check_amounts
 from .credit_purchases import payments_in_range, summarize_due_week, summarize_open_ap, summarize_purchases
 from .dialogue import NET_DEFINITION, Offer, Reply, TOPICS
 from .chat_words import UNIT_NAMES
@@ -48,10 +48,14 @@ def read(q, catalog, cadence, period):
     if cadence == "weekly":
         if date.fromisoformat(period).weekday() != 6:
             raise ValueError("Penutupan pekan berbeda.")
-        expected = "daily_transactions" if period == DAYS[-1] else "fact_cash_weekly"
-    elif cadence == "daily" and period in DAYS:
+        if data.get("source") not in ("daily_transactions", "fact_cash_weekly"):
+            raise ValueError("Asal data berbeda.")
+        expected = data["source"]
+    elif cadence == "daily":
+        date.fromisoformat(period)
         expected = "daily_transactions"
-    elif cadence == "spend_monthly" and period == "2026-11":
+    elif cadence == "spend_monthly":
+        date.fromisoformat(period + "-01")
         expected = "fact_spend_monthly"
     elif cadence == "monthly":
         expected = "monthly_reports"

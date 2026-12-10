@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Opsi 2: Editorial Executive Dossier (PROTOTYPE) - veriFAT Web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600;6..72,700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F4F6F9;
+      --surface: #FFFFFF;
+      --surface-alt: #EFF3F8;
+      --border: #DCE4EE;
+      --border-strong: #B8C7DA;
+      --ink: #0F172A;
+      --ink-muted: #475569;
+      --navy: #1E3A5F;
+      --navy-dark: #132844;
+      --blue: #2563EB;
+      --blue-soft: #EFF6FF;
+      --blue-border: #93C5FD;
+      --vs-pos: #0F6B43;
+      --vs-neg: #B42318;
+      --ok-bg: #ECFDF3;
+      --ok-ink: #0F6B43;
+      --ok-border: #86EFAC;
+      --warn-bg: #FEF3C7;
+      --warn-ink: #78350F;
+      --warn-border: #D97706;
+      --danger-bg: #FEF2F2;
+      --danger-ink: #B42318;
+      --danger-border: #FCA5A5;
+      --sim-bg: #EEF2FF;
+      --sim-ink: #3730A3;
+      --sim-border: #A5B4FC;
+      --rail-w: 256px;
+      --rail-mini: 74px;
+      --radius: 8px;
+      --radius-sm: 6px;
+      --font-serif: "Newsreader", Georgia, Cambria, serif;
+      --font-ui: "DM Sans", "Segoe UI", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 15.5px; background: var(--bg); color: var(--ink); font-family: var(--font-ui); line-height: 1.56; -webkit-text-size-adjust: 100%; }
+    body { margin: 0; min-height: 100dvh; }
+    a[href], button:not(:disabled), select:not(:disabled), input[type="checkbox"], input[type="radio"] { cursor: pointer; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button:disabled { cursor: not-allowed; opacity: 0.55; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+    .skip-link { position: absolute; left: -9999px; top: 8px; background: var(--navy); color: #FFFFFF; padding: 10px 14px; border-radius: var(--radius-sm); z-index: 200; text-decoration: none; }
+    .skip-link:focus { left: 16px; }
+
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tabnum { font-variant-numeric: tabular-nums; }
+    .vs-pos { color: var(--vs-pos); font-weight: 700; }
+    .vs-neg { color: var(--vs-neg); font-weight: 700; }
+    .val-na { color: var(--ink-muted); font-style: italic; }
+
+    .app-shell { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 100dvh; transition: grid-template-columns 200ms ease; }
+    .app-shell.is-collapsed { grid-template-columns: var(--rail-mini) minmax(0, 1fr); }
+
+    /* Light High-Contrast Editorial Rail */
+    aside.nav-rail { background: var(--surface); color: var(--ink); display: flex; flex-direction: column; border-right: 1px solid var(--border); position: sticky; top: 0; height: 100dvh; overflow-y: auto; z-index: 40; }
+    .rail-head { padding: 16px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); min-height: 68px; }
+    .rail-brand { display: flex; flex-direction: column; overflow: hidden; white-space: nowrap; }
+    .rail-brand strong { font-family: var(--font-serif); font-size: 1.38rem; font-weight: 700; color: var(--navy); line-height: 1.1; }
+    .rail-brand span { font-size: 0.72rem; color: var(--ink-muted); }
+    .rail-toggle { min-width: 44px; min-height: 44px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--bg); color: var(--navy); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .rail-toggle:hover { background: var(--surface-alt); }
+
+    .rail-group { padding: 16px 10px 6px; }
+    .rail-group-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); padding: 0 10px 8px; white-space: nowrap; overflow: hidden; }
+    .rail-btn { width: 100%; min-height: 44px; padding: 8px 12px; margin-bottom: 4px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); display: flex; align-items: center; gap: 10px; text-align: left; font-size: 0.88rem; font-weight: 500; position: relative; transition: background-color 150ms ease, color 150ms ease; }
+    .rail-btn:hover { background: var(--bg); color: var(--ink); }
+    .rail-btn[aria-selected="true"], .rail-btn[aria-pressed="true"] { background: var(--blue-soft); color: var(--navy); font-weight: 700; border-color: var(--blue-border); }
+    .rail-btn[aria-selected="true"]::before, .rail-btn[aria-pressed="true"]::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 3px; background: var(--navy); border-radius: 2px; }
+    .rail-ico { width: 22px; height: 22px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 0.76rem; font-weight: 700; color: var(--navy); }
+    .rail-txt { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rail-badge { font-size: 0.72rem; font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 4px; background: var(--surface-alt); color: var(--ink-muted); font-weight: 700; }
+    .rail-badge.is-alert { background: var(--warn-bg); color: var(--warn-ink); }
+
+    .app-shell.is-collapsed .rail-brand,
+    .app-shell.is-collapsed .rail-group-label,
+    .app-shell.is-collapsed .rail-txt,
+    .app-shell.is-collapsed .rail-badge,
+    .app-shell.is-collapsed .rail-back-txt { display: none; }
+    .app-shell.is-collapsed .rail-head { justify-content: center; }
+    .app-shell.is-collapsed .rail-btn { justify-content: center; padding: 8px; }
+
+    .rail-foot { margin-top: auto; padding: 14px 10px; border-top: 1px solid var(--border); }
+    .rail-back { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--navy); text-decoration: none; font-size: 0.84rem; font-weight: 600; background: var(--bg); }
+    .rail-back:hover { background: var(--surface-alt); }
+
+    .main-col { display: flex; flex-direction: column; min-width: 0; }
+    .proto-bar { background: var(--warn-bg); color: var(--warn-ink); border-bottom: 1px solid var(--warn-border); padding: 6px 24px; font-size: 0.82rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+    .proto-tag { display: inline-block; background: var(--warn-ink); color: #FFFFFF; font-weight: 700; font-size: 0.7rem; letter-spacing: 0.06em; padding: 2px 6px; border-radius: 3px; margin-right: 6px; }
+    .proto-link { color: var(--warn-ink); font-weight: 700; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+
+    header.ctx-bar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 28px; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 16px; position: sticky; top: 0; z-index: 30; }
+    .ctx-left { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; min-width: 0; }
+    .entity-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-weight: 700; font-size: 0.88rem; }
+    .entity-chip small { font-size: 0.7rem; color: var(--ink-muted); text-transform: uppercase; }
+
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .field label, .field-lbl { font-size: 0.75rem; font-weight: 600; color: var(--ink-muted); }
+    .field select, .field input[type="text"], .field input[type="number"], .field input[type="date"], .field textarea { min-height: 44px; padding: 7px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 0.88rem; width: 100%; }
+    .field textarea { min-height: 84px; resize: vertical; }
+
+    .seg-group { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    .seg-btn { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink-muted); font-weight: 600; font-size: 0.84rem; transition: background-color 150ms ease, color 150ms ease; }
+    .seg-btn:hover { background: var(--surface); color: var(--ink); }
+    .seg-btn[aria-pressed="true"], .seg-btn[aria-selected="true"] { background: var(--navy); border-color: var(--navy); color: #FFFFFF; }
+
+    .pdf-grp { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; background: var(--bg); }
+    .pdf-grp button { min-height: 44px; min-width: 56px; border: 0; background: transparent; color: var(--ink-muted); font-weight: 600; font-size: 0.84rem; }
+    .pdf-grp button[aria-pressed="true"] { background: var(--navy); color: #FFFFFF; }
+
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 4px; font-size: 0.74rem; font-weight: 700; border: 1px solid var(--border); background: var(--surface-alt); color: var(--ink); white-space: nowrap; }
+    .badge.is-ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-border); }
+    .badge.is-warn { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-border); }
+    .badge.is-danger { background: var(--danger-bg); color: var(--danger-ink); border-color: var(--danger-border); }
+    .badge.is-sim { background: var(--sim-bg); color: var(--sim-ink); border-color: var(--sim-border); }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 7px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font-weight: 600; font-size: 0.86rem; transition: background-color 150ms ease; }
+    .btn:hover:not(:disabled) { background: var(--surface-alt); }
+    .btn-primary { background: var(--navy); border-color: var(--navy); color: #FFFFFF; }
+    .btn-primary:hover:not(:disabled) { background: var(--navy-dark); }
+
+    /* Generous Editorial Whitespace */
+    main { flex: 1; padding: 28px 32px 52px; max-width: 1220px; width: 100%; min-width: 0; }
+    .page-head { margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.6rem, 2.6vw, 2.2rem); font-weight: 700; margin: 0 0 6px; line-height: 1.18; color: var(--ink); }
+    h2 { font-family: var(--font-serif); font-size: 1.24rem; font-weight: 600; margin: 0; color: var(--ink); line-height: 1.28; }
+    h3 { font-size: 0.94rem; font-weight: 700; margin: 0 0 6px; }
+    .subline { margin: 0; font-size: 0.88rem; color: var(--ink-muted); }
+
+    .toast { margin-bottom: 18px; padding: 12px 16px; border: 1px solid var(--blue-border); border-radius: var(--radius-sm); background: var(--blue-soft); color: var(--navy); font-size: 0.88rem; font-weight: 600; }
+    .toast:empty { display: none; }
+    .warn-box { padding: 12px 16px; border: 1px solid var(--warn-border); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-ink); font-size: 0.88rem; margin-bottom: 18px; }
+
+    .ws-enter { animation: dossierIn 200ms ease both; }
+    @keyframes dossierIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+    .dossier-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 26px; margin-bottom: 22px; min-width: 0; }
+    .dossier-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; }
+
+    .kpi-hero-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; margin-bottom: 16px; }
+    .kpi-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
+    .kpi-row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .kpi-sheet { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; min-width: 0; }
+    .kpi-sheet.is-lead { border-color: var(--navy); }
+    .kpi-lbl { font-size: 0.8rem; font-weight: 600; color: var(--ink-muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .kpi-num { font-family: var(--font-serif); font-size: clamp(1.38rem, 2.2vw, 1.9rem); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); line-height: 1.15; }
+    .kpi-sheet.is-lead .kpi-num { font-size: clamp(1.65rem, 2.8vw, 2.25rem); }
+    .kpi-foot { margin-top: 8px; font-size: 0.84rem; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+    .unit-summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .unit-summary-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 22px; }
+
+    .table-scroll { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+    thead th { background: var(--surface-alt); font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+    .sticky-col { position: sticky; left: 0; background: var(--surface); z-index: 1; border-right: 1px solid var(--border); }
+    thead .sticky-col { background: var(--surface-alt); z-index: 2; }
+    tr.is-total td, tr.is-total th { background: #F6F8FB; font-weight: 700; }
+    tr.is-total .sticky-col { background: #F6F8FB; }
+
+    .row-btn { background: none; border: 0; padding: 4px 0; min-height: 44px; width: 100%; text-align: left; display: flex; flex-direction: column; justify-content: center; font-weight: inherit; color: var(--ink); }
+    .row-btn:hover { color: var(--blue); text-decoration: underline; }
+    .row-hint { font-size: 0.76rem; color: var(--ink-muted); font-weight: 400; }
+
+    .chart-wrap { width: 100%; overflow-x: auto; }
+    .chart-svg { width: 100%; height: auto; display: block; }
+    .wf-bar { transition: opacity 160ms ease, transform 160ms ease; transform-box: fill-box; transform-origin: center bottom; }
+    .wf-bar:hover { opacity: 0.86; }
+    .wf-legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 10px; font-size: 0.8rem; color: var(--ink-muted); }
+    .wf-dot { width: 10px; height: 10px; display: inline-block; border-radius: 2px; margin-right: 5px; }
+    .chart-readout { margin-top: 12px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 0.85rem; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
+
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 16px; }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kv-item { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
+    .kv-item span { display: block; font-size: 0.74rem; color: var(--ink-muted); }
+    .kv-item strong { font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+
+    .cur-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .cur-card { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px 16px; background: var(--bg); }
+    .cur-card.is-picked { background: var(--surface); border-color: var(--navy); }
+    .cur-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; font-size: 0.88rem; }
+    .cur-check input { width: 19px; height: 19px; accent-color: var(--navy); flex-shrink: 0; }
+    .ev-tag { display: inline-block; margin-top: 6px; font-size: 0.75rem; padding: 2px 8px; border-radius: 4px; background: var(--blue-soft); color: var(--navy); border: 1px solid var(--blue-border); }
+    .dec-item { padding: 12px 0; border-top: 1px solid var(--border); }
+    .dec-item:first-of-type { border-top: 0; padding-top: 2px; }
+
+    .sim-sliders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 16px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 14px; }
+    .sim-sliders input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--navy); }
+    .empty-box { padding: 26px 16px; text-align: center; color: var(--ink-muted); }
+
+    /* Right Slide-Over Drawer for Editorial Dossier */
+    .drawer-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.36); z-index: 95; opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
+    .drawer-bg.is-open { opacity: 1; pointer-events: auto; }
+    .slide-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); background: var(--surface); border-left: 1px solid var(--border-strong); z-index: 105; display: flex; flex-direction: column; transform: translateX(102%); transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .slide-drawer.is-open { transform: translateX(0); }
+    .drawer-head { padding: 18px 22px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg); }
+    .drawer-body { padding: 22px; overflow-y: auto; flex: 1; }
+
+    .modal-box { position: fixed; inset: 24px; margin: auto; max-width: 900px; max-height: calc(100dvh - 48px); background: var(--surface); border: 1px solid var(--navy); border-radius: var(--radius); z-index: 120; display: flex; flex-direction: column; overflow: hidden; }
+    .modal-box[hidden] { display: none; }
+
+    .mobile-bottom-bar { display: none; position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border-strong); z-index: 80; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+    .mob-btn { min-height: 48px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); font-size: 0.74rem; font-weight: 700; padding: 4px; }
+    .mob-btn[aria-selected="true"], .mob-btn[aria-expanded="true"] { background: var(--navy); color: #FFFFFF; }
+
+    .mobile-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 82dvh; background: var(--surface); border-top: 2px solid var(--navy); border-radius: 12px 12px 0 0; z-index: 100; padding: 18px; overflow-y: auto; transform: translateY(105%); transition: transform 200ms ease; }
+    .mobile-sheet.is-open { transform: translateY(0); }
+
+    footer.foot { border-top: 1px solid var(--border); background: var(--surface); padding: 14px 28px; font-size: 0.82rem; color: var(--ink-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+
+    @media (max-width: 1120px) {
+      .kpi-hero-row, .grid-2, .cur-grid { grid-template-columns: 1fr; }
+      .kpi-row-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 920px) {
+      .app-shell { grid-template-columns: var(--rail-mini) minmax(0, 1fr); }
+      .app-shell .rail-brand, .app-shell .rail-group-label, .app-shell .rail-txt, .app-shell .rail-badge, .app-shell .rail-back-txt { display: none; }
+      .app-shell .rail-head { justify-content: center; }
+      .app-shell .rail-btn { justify-content: center; padding: 8px; }
+      main { padding: 20px 20px 44px; }
+      .unit-summary-grid, .kpi-row-3, .sim-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 720px) {
+      .app-shell, .app-shell.is-collapsed { grid-template-columns: 1fr; }
+      aside.nav-rail { display: none; }
+      header.ctx-bar { position: static; padding: 12px 14px; }
+      .proto-bar { padding: 6px 14px; }
+      main { padding: 16px 14px calc(92px + env(safe-area-inset-bottom)); }
+      .dossier-card { padding: 16px; }
+      .unit-summary-grid, .kpi-row-3, .kpi-row-4, .sim-sliders { grid-template-columns: 1fr; }
+      .slide-drawer { top: 10%; left: 0; right: 0; bottom: 0; width: 100vw; border-left: 0; border-top: 2px solid var(--navy); border-radius: 12px 12px 0 0; transform: translateY(102%); }
+      .slide-drawer.is-open { transform: translateY(0); }
+      .mobile-bottom-bar { display: grid; }
+      footer.foot { padding: 14px 14px calc(84px + env(safe-area-inset-bottom)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#konten-utama">Lompat ke konten utama</a>
+  <div id="app"></div>
+
+  <div class="drawer-bg" id="drawer-bg" aria-hidden="true"></div>
+  <aside class="slide-drawer" id="slide-drawer" role="dialog" aria-modal="true" aria-labelledby="dr-title" aria-hidden="true">
+    <div class="drawer-head">
+      <div><h2 id="dr-title" style="font-size:1.1rem;">Rincian</h2><span id="dr-sub" class="subline"></span></div>
+      <button type="button" class="btn" id="btn-close-drawer">Tutup</button>
+    </div>
+    <div class="drawer-body" id="dr-body"></div>
+  </aside>
+
+  <div class="modal-box" id="pdf-modal" role="dialog" aria-modal="true" aria-labelledby="pdf-m-title" hidden>
+    <div class="drawer-head">
+      <h2 id="pdf-m-title" style="font-size:1.1rem;">Pratinjau Cetak PDF A4 Landscape (PROTOTYPE)</h2>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-primary" id="btn-do-print">Cetak A4</button>
+        <button type="button" class="btn" id="btn-close-pdf">Tutup</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="pdf-m-body"></div>
+  </div>
+
+  <script>
+    (function () {
+      const MONTHS = ["Januari 2026","Februari 2026","Maret 2026","April 2026","Mei 2026","Juni 2026","Juli 2026","Agustus 2026","September 2026","Oktober 2026","November 2026","Desember 2026"];
+      const MSHORT = ["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+      const PERIOD_IDS = ["2026-12","2026-11","2026-10","2026-09","2026-08","2026-07","2026-06","2026-05","2026-04","2026-03","2026-02","2026-01"];
+      const SEAS = [0.88,0.86,0.92,0.94,0.96,0.98,0.95,0.97,0.99,1.01,1.03,1.00];
+
+      const UNITS = {
+        konsolidasi: { code:"GR", name:"Konsolidasi Grup", isGroup:true, cash:2038400000, floor:1190000000, runway:24, rev:4675000000, revB:4610000000, hppExt:2203800000, hppIc:0, hppB:2165000000, opex:1394500000, opexB:1425000000, dep:162000000, elim:145000000 },
+        unit_01: { code:"U1", name:"Unit 01 Kuliner dan Restoran", isGroup:false, cash:685400000, floor:420000000, runway:23, rev:1480000000, revB:1400000000, hppExt:546600000, hppIc:75000000, hppB:602000000, opex:512000000, opexB:525000000, dep:64000000, elim:0 },
+        unit_02: { code:"U2", name:"Unit 02 Perdagangan Ritel Modern", isGroup:false, cash:412800000, floor:460000000, runway:13, rev:2190000000, revB:2300000000, hppExt:1419200000, hppIc:70000000, hppB:1525000000, opex:498500000, opexB:490000000, dep:68000000, elim:0 },
+        unit_03: { code:"U3", name:"Unit 03 Jasa Konsultasi Korporasi", isGroup:false, cash:940200000, floor:310000000, runway:42, rev:1150000000, revB:1050000000, hppExt:322000000, hppIc:0, hppB:318000000, opex:445000000, opexB:465000000, dep:30000000, elim:0 }
+      };
+
+      const INVOICES = [
+        { id:"INV-2611-01", supplier:"PT Pangan Nusantara Sejahtera", unit:"unit_01", due:"28 Nov 2026", status:"Lewat Tempo", amount:148500000, priority:true, note:"Pengiriman bahan baku dapur pusat bulan November." },
+        { id:"INV-2611-08", supplier:"CV Distribusi Segar Mandiri", unit:"unit_02", due:"01 Des 2026", status:"Lewat Tempo", amount:234000000, priority:true, note:"Stok ritel gerai barat. Menunggu pencocokan retur 2 dus." },
+        { id:"INV-2611-12", supplier:"PT Logistik Dingin Raya", unit:"unit_02", due:"04 Des 2026", status:"Lewat Tempo", amount:96400000, priority:false, note:"Armada pengantaran dingin antar cabang." },
+        { id:"INV-2612-02", supplier:"PT Mitra Kemasan Lestari", unit:"unit_01", due:"05 Des 2026", status:"Lewat Tempo", amount:62800000, priority:false, note:"Kemasan siap saji gerai dan katering." },
+        { id:"INV-2612-05", supplier:"PT Teknologi Kasir Prima", unit:"unit_02", due:"11 Des 2026", status:"Jatuh Tempo 7 Hari", amount:84200000, priority:false, note:"Lisensi perangkat kasir ritel triwulan 4." },
+        { id:"INV-2612-09", supplier:"KAP Darmawan dan Rekan", unit:"unit_03", due:"12 Des 2026", status:"Jatuh Tempo 7 Hari", amount:115000000, priority:false, note:"Jasa tenaga ahli subkontrak proyek audit." },
+        { id:"INV-2612-14", supplier:"PT Utilitas Energi Gedung", unit:"unit_01", due:"18 Des 2026", status:"Terjadwal", amount:71600000, priority:false, note:"Tagihan listrik dan gas 6 gerai restoran." },
+        { id:"INV-2612-19", supplier:"PT Awan Data Korporat", unit:"unit_03", due:"22 Des 2026", status:"Terjadwal", amount:54000000, priority:false, note:"Langganan infrastruktur server lokal tahunan." }
+      ];
+
+      const FINDINGS = [
+        { id:"f1", picked:true, title:"Runway kas Unit 02 berada di bawah lantai kas 14 hari", finding:"Saldo kas Unit 02 turun ke Rp 412.800.000 (13 hari), lebih rendah 1 hari dari ambang aman 14 hari.", action:"Tahan pembelian stok lambat bergerak Rp 140.000.000 dan percepat penagihan piutang ritel.", owner:"Kepala Keuangan Unit 02 · 12 Des 2026", evidence:"BS-CASH" },
+        { id:"f2", picked:true, title:"Pendapatan Unit 01 dan Unit 03 melampaui anggaran", finding:"Unit 01 unggul +5,7% dari kanal katering, sedangkan Unit 03 unggul +9,5% dari termin proyek.", action:"Pertahankan alokasi modal kerja katering Unit 01 dan kunci termin kuartal I 2027.", owner:"Direktur Operasional Grup · 20 Des 2026", evidence:"GRP-4100" },
+        { id:"f3", picked:true, title:"Empat tagihan pemasok telah melewati tanggal jatuh tempo", finding:"Total Rp 541.700.000 melewati tempo, dengan porsi terbesar berada di Unit 02 sebesar Rp 330.400.000.", action:"Jadwalkan pelunasan bertahap pada 9 dan 14 Desember setelah rekonsiliasi retur.", owner:"Tim Perbendaharaan · 09 Des 2026", evidence:"AP-OVERDUE" },
+        { id:"f4", picked:false, title:"Beban operasional grup lebih hemat 2,1% dari anggaran", finding:"Penghematan berasal dari optimasi lembur dapur Unit 01 dan konsolidasi lisensi Unit 03.", action:"Jadikan rasio beban operasional baru sebagai acuan anggaran kuartal I 2027.", owner:"Analis FP&A Grup · 28 Des 2026", evidence:"GRP-6100" }
+      ];
+
+      const state = {
+        ws:"monitoring", unit:"konsolidasi", cycle:"quarterly", period:"2026-12", pdfPref:true,
+        railCollapsed:false, mobSheet:false, toast:"",
+        monStart:"2026-01-01", monEnd:"2026-12-31", monDateErr:"", cfMode:"weekly", cfIdx:7,
+        invStatus:"semua", invSearch:"", anSub:"Laba_Rugi", cmp:"BvA",
+        simP:0, simV:0, simO:0, tieIssue:false, repVer:2, repCh:"Ringkasan", wfIdx:0, trIdx:5,
+        corrections:{}, notes:{ "GRP-4100":"Peningkatan pendapatan Desember didorong paket katering akhir tahun Unit 01." },
+        lastTrigger:null
+      };
+
+      function fmtRp(v, signed) {
+        if (v === null || v === undefined || Number.isNaN(v)) return "n.a.";
+        if (Math.round(v) === 0) return "Rp 0";
+        const s = Math.round(Math.abs(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        return (v < 0 ? "-Rp " : (signed ? "+Rp " : "Rp ")) + s;
+      }
+      function fmtPct(v, signed) {
+        if (v === null || v === undefined || Number.isNaN(v)) return "n.a.";
+        const s = Math.abs(v).toFixed(1).replace(".", ",");
+        if (Math.abs(v) < 0.05) return "0,0%";
+        return (v < 0 ? "-" : (signed ? "+" : "")) + s + "%";
+      }
+      function fmtDateShort(iso) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+        return m ? (Number(m[3]) + " " + MSHORT[Number(m[2]) - 1] + " " + m[1]) : iso;
+      }
+      function periodOptionsForCycle(c) {
+        if (c === "monthly") return PERIOD_IDS.map(function (p) { return { value:p, label:MONTHS[Number(p.slice(5,7)) - 1] }; });
+        if (c === "quarterly") return [
+          { value:"2026-12", label:"Q4 2026 (Okt s.d. Des)" },
+          { value:"2026-09", label:"Q3 2026 (Jul s.d. Sep)" },
+          { value:"2026-06", label:"Q2 2026 (Apr s.d. Jun)" },
+          { value:"2026-03", label:"Q1 2026 (Jan s.d. Mar)" }
+        ];
+        return [{ value:"2026-12", label:"FY 2026 (Jan s.d. Des 2026)" }];
+      }
+      function snapPeriod(p, c) {
+        const opts = periodOptionsForCycle(c);
+        if (opts.some(function (o) { return o.value === p; })) return p;
+        const m = Number(p.slice(5, 7));
+        if (c === "quarterly") {
+          const t = "2026-" + String(Math.ceil(m / 3) * 3).padStart(2, "0");
+          return opts.some(function (o) { return o.value === t; }) ? t : opts[0].value;
+        }
+        return opts[0].value;
+      }
+      function cycleLabel(c) { return c === "monthly" ? "Bulanan" : (c === "quarterly" ? "Triwulanan" : "Tahunan"); }
+      function cyclePeriodLabel() {
+        const f = periodOptionsForCycle(state.cycle).find(function (o) { return o.value === state.period; });
+        return f ? f.label : state.period;
+      }
+      function metrics(uk) {
+        const key = uk || state.unit, b = UNITS[key], pIdx = Math.max(0, Math.min(11, Number(state.period.slice(5, 7)) - 1));
+        const s = SEAS[pIdx], mult = state.cycle === "annual" ? 12 : (state.cycle === "quarterly" ? 3 : 1);
+        const rev = Math.round(b.rev * s * mult) + (state.corrections[key + ":GRP-4100"] || 0), revB = Math.round(b.revB * s * mult);
+        const hppExt = Math.round(b.hppExt * s * mult) + (state.corrections[key + ":GRP-5100"] || 0), hppIc = Math.round(b.hppIc * s * mult);
+        const hppTot = hppExt + hppIc, hppB = Math.round(b.hppB * s * mult);
+        const opex = Math.round(b.opex * s * mult) + (state.corrections[key + ":GRP-6100"] || 0), opexB = Math.round(b.opexB * s * mult);
+        const dep = Math.round(b.dep * mult), gp = rev - hppTot, ebitda = gp - opex, ebit = ebitda - dep;
+        const tax = Math.max(0, Math.round(ebit * 0.22)), net = ebit - tax;
+        const ebitdaB = revB - hppB - opexB, taxB = Math.max(0, Math.round((ebitdaB - dep) * 0.22)), netB = ebitdaB - dep - taxB;
+        const cash = Math.round(b.cash * (0.94 + pIdx * 0.006)), runway = Math.max(8, Math.round((cash / b.floor) * 14));
+        return { pIdx, name:b.name, isGroup:b.isGroup, cash, floor:b.floor, runway, rev, revB, hppExt, hppIc, hppTot, hppB, gp, opex, opexB, ebitda, ebitdaB, dep, ebit, tax, taxB, net, netB, elim:Math.round(b.elim * mult) };
+      }
+
+      function openDrawer(title, sub, html, trigger) {
+        state.lastTrigger = trigger || document.activeElement;
+        document.getElementById("dr-title").textContent = title;
+        document.getElementById("dr-sub").textContent = sub;
+        document.getElementById("dr-body").innerHTML = html;
+        document.getElementById("drawer-bg").classList.add("is-open");
+        const dr = document.getElementById("slide-drawer");
+        dr.classList.add("is-open");
+        dr.setAttribute("aria-hidden", "false");
+        document.getElementById("btn-close-drawer").focus();
+      }
+      function closeDrawer() {
+        document.getElementById("drawer-bg").classList.remove("is-open");
+        const dr = document.getElementById("slide-drawer");
+        dr.classList.remove("is-open");
+        dr.setAttribute("aria-hidden", "true");
+        if (state.lastTrigger && typeof state.lastTrigger.focus === "function") state.lastTrigger.focus();
+      }
+
+      function openInvoiceDrawer(inv, btn) {
+        const html = '<div class="kv-grid"><div class="kv-item"><span>Faktur</span><strong>' + inv.id + '</strong></div><div class="kv-item"><span>Nominal</span><strong>' + fmtRp(inv.amount) + '</strong></div><div class="kv-item"><span>Jatuh Tempo</span><strong>' + inv.due + '</strong></div><div class="kv-item"><span>Status</span><strong>' + inv.status + '</strong></div></div>' +
+          '<p class="subline" style="margin-bottom:16px;">' + inv.note + '</p>' +
+          '<button type="button" class="btn btn-primary" style="width:100%;" id="dr-prio-btn">' + (inv.priority ? "Batalkan Prioritas Bayar" : "Tandai Prioritas Bayar") + '</button>';
+        openDrawer(inv.supplier, UNITS[inv.unit].name, html, btn);
+        document.getElementById("dr-prio-btn").addEventListener("click", function () {
+          inv.priority = !inv.priority;
+          state.toast = "Prioritas pembayaran " + inv.id + " diperbarui.";
+          render();
+          openInvoiceDrawer(inv, state.lastTrigger);
+        });
+      }
+
+      function openAccountDrawer(code, label, act, btn) {
+        const key = state.unit + ":" + code, adj = state.corrections[key] || 0, src = act - adj;
+        const editable = code === "GRP-4100" || code === "GRP-5100" || code === "GRP-6100";
+        const html = '<div class="kv-grid"><div class="kv-item"><span>Sumber DuckDB</span><strong>' + fmtRp(src) + '</strong></div><div class="kv-item"><span>Koreksi Resmi</span><strong>' + fmtRp(adj, true) + '</strong></div><div class="kv-item" style="grid-column:1 / -1;"><span>Saldo Efektif</span><strong>' + fmtRp(act) + '</strong></div></div>' +
+          (editable ? '<form id="dr-corr" style="display:flex; flex-direction:column; gap:10px; padding:14px; background:var(--bg); border:1px solid var(--border); border-radius:6px; margin-bottom:16px;"><h3 style="margin:0;">Usulkan Koreksi Resmi</h3><div class="field"><label for="dr-cval">Nilai Koreksi (Rp)</label><input id="dr-cval" type="number" step="1000000" value="' + adj + '"></div><div class="field"><label for="dr-crsn">Alasan dan Bukti</label><input id="dr-crsn" type="text" placeholder="Contoh: Jurnal penyesuaian #14"></div><button type="submit" class="btn btn-primary">Simpan Koreksi Resmi</button></form>' : '<p class="subline" style="margin-bottom:16px;">Pos subtotal dihitung otomatis dari akun penyusunnya.</p>') +
+          '<form id="dr-note" style="display:flex; flex-direction:column; gap:10px;"><div class="field"><label for="dr-ntxt">Catatan Akun Internal</label><textarea id="dr-ntxt">' + (state.notes[code] || "") + '</textarea></div><button type="submit" class="btn">Simpan Catatan Akun</button></form>';
+        openDrawer(label, UNITS[state.unit].name + " · " + code, html, btn);
+        document.getElementById("dr-corr")?.addEventListener("submit", function (e) {
+          e.preventDefault();
+          const v = Number(document.getElementById("dr-cval").value || 0), r = document.getElementById("dr-crsn").value.trim();
+          if (v !== 0 && !r) { state.toast = "Lengkapi alasan dan rujukan bukti sebelum menyimpan koreksi."; render(); return; }
+          state.corrections[key] = v; state.toast = "Koreksi resmi pada " + label + " diterapkan."; closeDrawer(); render();
+        });
+        document.getElementById("dr-note").addEventListener("submit", function (e) {
+          e.preventDefault();
+          state.notes[code] = document.getElementById("dr-ntxt").value.trim();
+          state.toast = "Catatan akun " + label + " tersimpan."; closeDrawer(); render();
+        });
+      }
+
+      function renderWaterfallSvg(m, vf) {
+        const rev = Math.round(m.rev * vf), hppExt = Math.round(m.hppExt * vf), hppIc = Math.round(m.hppIc * vf);
+        const opex = Math.round((m.opex + m.dep) * vf), tax = Math.round(m.tax * vf), net = rev - hppExt - hppIc - opex - tax;
+        const steps = [
+          { key:"GRP-4100", label:"Penjualan", val:rev, kind:"total" },
+          { key:"GRP-5100", label:"HPP Eksternal", val:-hppExt, kind:"delta" },
+          { key:"GRP-5900", label:"HPP Antarunit", val:-hppIc, kind:"delta" },
+          { key:"GRP-6100", label:"OpEx", val:-opex, kind:"delta" },
+          { key:"GRP-7100", label:"Pajak", val:-tax, kind:"delta" },
+          { key:"GRP-NI", label:"Laba Bersih", val:net, kind:"total" }
+        ];
+        let run = 0;
+        const comp = steps.map(function (st, idx) {
+          if (st.kind === "total") { run = st.val; return Object.assign({}, st, { idx, start:0, end:st.val }); }
+          const start = run, end = run + st.val; run = end;
+          return Object.assign({}, st, { idx, start, end });
+        });
+        const lvls = [0]; comp.forEach(function (c) { lvls.push(c.start, c.end); });
+        const maxV = Math.max.apply(null, lvls), minV = Math.min.apply(null, lvls), sp = Math.max(maxV - minV, 1);
+        const yMax = maxV + sp * 0.16, yMin = minV < 0 ? minV - sp * 0.16 : 0, totSp = Math.max(yMax - yMin, 1);
+        const w = 720, h = 248, pL = 58, pR = 16, pT = 24, pB = 42, pW = w - pL - pR, pH = h - pT - pB, slot = pW / comp.length, bW = Math.min(64, slot * 0.54);
+        const toY = function (v) { return pT + ((yMax - v) / totSp) * pH; };
+        const safeIdx = Math.min(Math.max(0, state.wfIdx), comp.length - 1);
+
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik waterfall 6 langkah aliran laba">';
+        [yMax * 0.85, yMax * 0.425, 0].forEach(function (tv) {
+          const gy = toY(tv), isZ = Math.abs(tv) < 0.001;
+          svg += '<line x1="' + pL + '" y1="' + gy.toFixed(1) + '" x2="' + (w - pR) + '" y2="' + gy.toFixed(1) + '" stroke="' + (isZ ? "#64748B" : "#E2E8F0") + '" stroke-width="' + (isZ ? "1.4" : "1") + '"' + (isZ ? ' stroke-dasharray="4 3"' : "") + '/>';
+          svg += '<text x="' + (pL - 8) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#475569">' + (isZ ? "0" : (Math.round(tv / 1e6) + " jt")) + '</text>';
+        });
+        for (let i = 0; i < comp.length - 1; i++) {
+          const x1 = pL + (i + 0.5) * slot + bW / 2, x2 = pL + (i + 1.5) * slot - bW / 2, cy = toY(comp[i].end);
+          svg += '<line class="wf-connector" x1="' + x1.toFixed(1) + '" y1="' + cy.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + cy.toFixed(1) + '" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="3 3"/>';
+        }
+        comp.forEach(function (st, idx) {
+          const cx = pL + (idx + 0.5) * slot, bx = cx - bW / 2, sel = idx === safeIdx;
+          const yT = toY(Math.max(st.start, st.end)), yB = toY(Math.min(st.start, st.end));
+          const isZ = st.kind === "delta" && Math.abs(st.val) < 0.5;
+          const bh = isZ ? 3 : Math.max(4, yB - yT), dy = isZ ? yT - 1.5 : yT;
+          let fill = "#1E3A5F";
+          if (st.kind === "total") fill = idx === 0 ? "#1E3A5F" : (st.val >= 0 ? "#0F6B43" : "#B42318");
+          else if (isZ) fill = "#64748B";
+          else fill = st.val < 0 ? "#B42318" : "#0F6B43";
+          const jt = Math.round(st.val / 1e6);
+          svg += '<g class="wf-bar" data-wf-idx="' + idx + '" style="cursor:pointer;"><rect x="' + bx.toFixed(1) + '" y="' + dy.toFixed(1) + '" width="' + bW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" stroke="' + (sel ? "#2563EB" : "none") + '" stroke-width="' + (sel ? "2.4" : "0") + '"/>';
+          svg += '<text x="' + cx.toFixed(1) + '" y="' + Math.max(14, dy - 7).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="' + (sel ? "700" : "600") + '" fill="#0F172A">' + ((st.kind === "delta" && jt > 0 ? "+" : "") + jt) + ' jt</text>';
+          svg += '<text x="' + cx.toFixed(1) + '" y="' + (h - 14) + '" text-anchor="middle" font-size="11" fill="#334155">' + st.label + '</text></g>';
+        });
+        svg += '</svg>';
+        const sel = comp[safeIdx], share = rev ? (Math.abs(sel.val) / Math.abs(rev)) * 100 : null;
+        return '<div class="wf-legend"><span><span class="wf-dot" style="background:#1E3A5F;"></span>Total</span><span><span class="wf-dot" style="background:#B42318;"></span>Menurunkan laba</span><span><span class="wf-dot" style="background:#0F6B43;"></span>Menaikkan laba / Laba bersih</span></div>' +
+          '<div class="chart-wrap">' + svg + '</div>' +
+          '<div class="chart-readout"><span><strong>' + sel.label + '</strong> (klik batang untuk rincian)</span><span>Nilai: <strong>' + fmtRp(sel.val, sel.kind === "delta") + '</strong></span><span>Porsi penjualan: <strong>' + fmtPct(share, false) + '</strong></span><span>Posisi berjalan: <strong>' + fmtRp(sel.end, false) + '</strong></span></div>';
+      }
+
+      function renderCashChart(m) {
+        const isD = state.cfMode === "daily", n = isD ? 14 : 8;
+        if (state.cfIdx >= n) state.cfIdx = n - 1;
+        const pts = [];
+        for (let i = 0; i < n; i++) {
+          const wv = Math.sin((i + m.pIdx) * 0.7) * 0.08 + (i / n) * 0.05;
+          const bal = Math.round(m.cash * (0.91 + wv));
+          const inc = Math.round((m.rev / (isD ? 28 : 4.2)) * (0.86 + ((i * 5) % 4) * 0.07));
+          const out = Math.round(inc * (0.87 + ((i * 3) % 4) * 0.05));
+          pts.push({ lbl: isD ? ("H-" + (n - 1 - i)) : ("P" + (i + 1)), full: (isD ? "Hari ke-" : "Pekan ke-") + (i + 1), bal, inc, out });
+        }
+        const maxV = Math.max(m.floor * 1.15, Math.max.apply(null, pts.map(function (p) { return p.bal; })) * 1.08);
+        const w = 780, h = 215, pL = 62, pR = 18, pT = 18, pB = 30, pW = w - pL - pR, pH = h - pT - pB, fY = pT + pH - (m.floor / maxV) * pH, bW = Math.floor((pW / n) * 0.56);
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik arus kas terhadap lantai 14 hari">';
+        [0, 0.5, 1].forEach(function (t) { const y = pT + pH - t * pH; svg += '<line x1="' + pL + '" y1="' + y.toFixed(1) + '" x2="' + (w - pR) + '" y2="' + y.toFixed(1) + '" stroke="#DCE4EE"/><text x="' + (pL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#475569">' + Math.round((maxV * t) / 1e6) + ' jt</text>'; });
+        pts.forEach(function (pt, idx) {
+          const cx = pL + (idx + 0.5) * (pW / n), bh = (pt.bal / maxV) * pH, by = pT + pH - bh, sel = idx === state.cfIdx;
+          svg += '<g data-cf-idx="' + idx + '" style="cursor:pointer;"><rect x="' + (cx - bW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bW + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (sel ? "#2563EB" : (pt.bal < m.floor ? "#D97706" : "#64748B")) + '"/><text x="' + cx.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle" font-size="11" font-weight="' + (sel ? "700" : "400") + '" fill="#0F172A">' + pt.lbl + '</text></g>';
+        });
+        svg += '<line x1="' + pL + '" y1="' + fY.toFixed(1) + '" x2="' + (w - pR) + '" y2="' + fY.toFixed(1) + '" stroke="#B42318" stroke-width="2" stroke-dasharray="5 4"/><text x="' + (w - pR) + '" y="' + (fY - 6).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="#B42318">Lantai 14 Hari (' + Math.round(m.floor / 1e6) + ' jt)</text></svg>';
+        const cur = pts[state.cfIdx], df = cur.bal - m.floor;
+        return '<div class="chart-wrap">' + svg + '</div><div class="chart-readout"><span><strong>' + cur.full + '</strong></span><span>Masuk: <strong>' + fmtRp(cur.inc) + '</strong></span><span>Keluar: <strong>' + fmtRp(cur.out) + '</strong></span><span>Saldo: <strong>' + fmtRp(cur.bal) + '</strong></span><span>Delta Lantai: <span class="' + (df >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtRp(df, true) + '</span></span></div>';
+      }
+
+      function renderTrendSvg(m, mode) {
+        const base = UNITS[state.unit], items = [];
+        for (let k = 5; k >= 0; k--) {
+          const mi = m.pIdx - k;
+          if (mi < 0) items.push({ lbl:"2025", a:null, b:null });
+          else {
+            const rv = Math.round((base.rev * SEAS[mi]) / 1e6);
+            const nt = Math.round(((base.rev - base.hppExt - base.hppIc - base.opex) * SEAS[mi] - base.dep) * 0.78 / 1e6);
+            const cfo = Math.round(((base.rev - base.hppExt - base.hppIc - base.opex) * SEAS[mi]) * 0.88 / 1e6);
+            items.push({ lbl:MSHORT[mi], a:mode === "pnl" ? rv : cfo, b:mode === "pnl" ? nt : (82 + (mi % 7)) });
+          }
+        }
+        const safe = Math.min(state.trIdx, items.length - 1), vals = items.filter(function (x) { return x.a !== null; }).map(function (x) { return x.a; });
+        const maxV = Math.max.apply(null, vals) * 1.15, w = 540, h = 210, pL = 40, pR = 14, pT = 20, pB = 32, pW = w - pL - pR, pH = h - pT - pB, sl = pW / items.length;
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik tren 6 bulan">';
+        items.forEach(function (it, idx) {
+          const cx = pL + (idx + 0.5) * sl, sel = idx === safe;
+          svg += '<g data-tr-idx="' + idx + '" style="cursor:pointer;">';
+          if (it.a === null) svg += '<text x="' + cx.toFixed(1) + '" y="105" text-anchor="middle" font-size="11" font-style="italic" fill="#475569">n.a.</text>';
+          else {
+            const h1 = (it.a / maxV) * pH, h2 = mode === "pnl" ? Math.max(4, (it.b / maxV) * pH) : Math.max(4, (it.b / 100) * pH);
+            svg += '<rect x="' + (cx - 14).toFixed(1) + '" y="' + (pT + pH - h1).toFixed(1) + '" width="12" height="' + h1.toFixed(1) + '" rx="2" fill="' + (sel ? "#2563EB" : "#64748B") + '"/>';
+            svg += '<rect x="' + (cx + 2).toFixed(1) + '" y="' + (pT + pH - h2).toFixed(1) + '" width="12" height="' + h2.toFixed(1) + '" rx="2" fill="' + (sel ? "#1E3A5F" : "#94A3B8") + '"/>';
+          }
+          svg += '<text x="' + cx.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle" font-size="11" font-weight="' + (sel ? "700" : "400") + '" fill="#0F172A">' + it.lbl + '</text></g>';
+        });
+        svg += '</svg>';
+        const pk = items[safe];
+        const info = pk.a === null ? '<span><strong>' + pk.lbl + '</strong>: Data belum tersedia (<span class="val-na">n.a.</span>)</span>' : '<span><strong>' + pk.lbl + ' 2026</strong></span><span>' + (mode === "pnl" ? "Pendapatan" : "CFO") + ': <strong>' + pk.a + ' jt</strong></span><span>' + (mode === "pnl" ? "Laba Bersih" : "Konversi Kas") + ': <strong>' + pk.b + (mode === "pnl" ? " jt" : "%") + '</strong></span>';
+        return '<div class="chart-wrap">' + svg + '</div><div class="chart-readout">' + info + '</div>';
+      }
+
+      function renderProjectionSvg(m) {
+        const labels = ["2027-01","2027-02","2027-03","2027-04","2027-05","2027-06"];
+        const vals = labels.map(function (_, i) { return Math.round(m.cash * (1.03 + i * 0.025)); });
+        const maxV = Math.max(m.floor * 1.15, Math.max.apply(null, vals) * 1.1);
+        const w = 660, h = 210, pL = 60, pR = 16, pT = 20, pB = 30, pW = w - pL - pR, pH = h - pT - pB, sl = pW / labels.length, bW = Math.min(52, sl * 0.52), fY = pT + pH - (m.floor / maxV) * pH;
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik proyeksi kas 6 bulan">';
+        labels.forEach(function (l, i) {
+          const cx = pL + (i + 0.5) * sl, bh = (vals[i] / maxV) * pH, by = pT + pH - bh;
+          svg += '<rect x="' + (cx - bW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bW + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + (vals[i] < m.floor ? "#D97706" : "#1E3A5F") + '"/><text x="' + cx.toFixed(1) + '" y="' + (by - 5).toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="#0F172A">' + Math.round(vals[i] / 1e6) + ' jt</text><text x="' + cx.toFixed(1) + '" y="' + (h - 9) + '" text-anchor="middle" font-size="10.5" fill="#475569">' + l + '</text>';
+        });
+        svg += '<line x1="' + pL + '" y1="' + fY.toFixed(1) + '" x2="' + (w - pR) + '" y2="' + fY.toFixed(1) + '" stroke="#B42318" stroke-width="2" stroke-dasharray="5 4"/></svg>';
+        return '<div class="chart-wrap">' + svg + '</div>';
+      }
+
+      function getFatRows(m) {
+        const cmp = state.cmp, isJan = m.pIdx === 0;
+        function c(act, bud, isCost, noYoY) {
+          if (cmp === "MoM" && isJan) return { ref:null, d:null, p:null };
+          if (cmp === "YoY" && noYoY) return { ref:null, d:null, p:null };
+          let ref = bud;
+          if (cmp === "FvA") ref = Math.round(bud * 1.015);
+          if (cmp === "MoM") ref = Math.round(act * 0.96);
+          if (cmp === "YoY") ref = Math.round(act * 0.91);
+          if (cmp === "YTD") ref = Math.round(bud * 1.01);
+          if (act === 0 && ref === 0) return { ref:0, d:0, p:0 };
+          const d = isCost ? (ref - act) : (act - ref);
+          const p = ref === 0 ? null : (d / Math.abs(ref)) * 100;
+          return { ref, d, p };
+        }
+        if (state.anSub === "Laba_Rugi") {
+          return [
+            { code:"GRP-4100", label:"Penjualan Usaha", act:m.rev, bud:m.revB, cost:false, tot:true, noY:false },
+            { code:"GRP-5100", label:"HPP Eksternal", act:m.hppExt, bud:Math.round(m.hppB * 0.9), cost:true, tot:false, noY:false },
+            { code:"GRP-5900", label:"HPP Antarunit (Kanal 2026)", act:m.hppIc, bud:m.hppIc, cost:true, tot:false, noY:true },
+            { code:"GRP-GP", label:"Laba Kotor", act:m.gp, bud:m.revB - m.hppB, cost:false, tot:true, noY:false },
+            { code:"GRP-6100", label:"Beban Operasional (OpEx)", act:m.opex, bud:m.opexB, cost:true, tot:false, noY:false },
+            { code:"GRP-INT", label:"Beban Bunga Pinjaman", act:0, bud:0, cost:true, tot:false, noY:false },
+            { code:"GRP-7100", label:"Estimasi Pajak", act:m.tax, bud:m.taxB, cost:true, tot:false, noY:false },
+            { code:"GRP-NI", label:"Laba Bersih", act:m.net, bud:m.netB, cost:false, tot:true, noY:false }
+          ].map(function (r) { return Object.assign({}, r, c(r.act, r.bud, r.cost, r.noY)); });
+        }
+        if (state.anSub === "Arus_Kas") {
+          const cfo = Math.round(m.ebitda * 0.88), cfi = -Math.round(m.dep * 1.45);
+          return [
+            { code:"CF-CFO", label:"Arus Kas Operasi (CFO)", act:cfo, bud:Math.round(m.ebitdaB * 0.86), cost:false, tot:false, noY:false },
+            { code:"CF-CFI", label:"Arus Kas Investasi (CFI)", act:cfi, bud:Math.round(cfi * 0.92), cost:false, tot:false, noY:false },
+            { code:"CF-CFF", label:"Arus Kas Pendanaan (CFF)", act:0, bud:0, cost:false, tot:false, noY:false },
+            { code:"CF-END", label:"Saldo Kas Akhir", act:m.cash, bud:Math.round(m.cash * 0.96), cost:false, tot:true, noY:false }
+          ].map(function (r) { return Object.assign({}, r, c(r.act, r.bud, r.cost, r.noY)); });
+        }
+        if (state.anSub === "Proyeksi_Kas") {
+          const i30 = Math.round(m.rev * 0.94), o30 = Math.round((m.hppTot + m.opex) * 0.91);
+          return [
+            { code:"CP-OPEN", label:"Saldo Kas Awal", act:m.cash, bud:m.floor, cost:false, tot:false, noY:true },
+            { code:"CP-IN", label:"Proyeksi Penerimaan", act:i30, bud:Math.round(i30 * 0.97), cost:false, tot:false, noY:true },
+            { code:"CP-OUT", label:"Proyeksi Pengeluaran", act:o30, bud:Math.round(o30 * 1.02), cost:true, tot:false, noY:true },
+            { code:"CP-CLOSE", label:"Proyeksi Kas Akhir", act:m.cash + i30 - o30, bud:m.floor, cost:false, tot:true, noY:true }
+          ].map(function (r) { return Object.assign({}, r, c(r.act, r.bud, r.cost, r.noY)); });
+        }
+        const ppn = Math.round(m.rev * 0.032), p21 = Math.round(m.opex * 0.045);
+        return [
+          { code:"TX-PPH", label:"Estimasi PPh Badan", act:m.tax, bud:m.taxB, cost:true, tot:false, noY:false, spt:"Tercatat internal" },
+          { code:"TX-PPN", label:"PPN Neto", act:ppn, bud:Math.round(ppn * 0.98), cost:true, tot:false, noY:false, spt:"Tercatat internal" },
+          { code:"TX-21", label:"PPh Pasal 21", act:p21, bud:Math.round(p21 * 1.01), cost:true, tot:false, noY:false, spt:"Tercatat internal" },
+          { code:"TX-TTC", label:"Total Cadangan Kas Pajak", act:m.tax + ppn + p21, bud:m.taxB + Math.round(ppn * 0.98) + Math.round(p21 * 1.01), cost:true, tot:true, noY:false, spt:"Cadangan internal" }
+        ].map(function (r) { return Object.assign({}, r, c(r.act, r.bud, r.cost, r.noY)); });
+      }
+
+      function renderMonitoring(m) {
+        const scoped = INVOICES.filter(function (i) { return state.unit === "konsolidasi" || i.unit === state.unit; });
+        const totalAP = scoped.reduce(function (a, b) { return a + b.amount; }, 0);
+        const over = scoped.filter(function (i) { return i.status === "Lewat Tempo"; });
+        const overSum = over.reduce(function (a, b) { return a + b.amount; }, 0);
+        const d7 = scoped.filter(function (i) { return i.status === "Jatuh Tempo 7 Hari"; });
+        const d7Sum = d7.reduce(function (a, b) { return a + b.amount; }, 0);
+        const dFloor = m.cash - m.floor;
+        const filtered = scoped.filter(function (i) {
+          if (state.invStatus !== "semua" && i.status !== state.invStatus) return false;
+          if (state.invSearch.trim()) { const q = state.invSearch.trim().toLowerCase(); if (!i.supplier.toLowerCase().includes(q) && !i.id.toLowerCase().includes(q)) return false; }
+          return true;
+        });
+        const presets = [
+          { label:"7 Hari", s:"2026-12-25", e:"2026-12-31" },
+          { label:"30 Hari", s:"2026-12-02", e:"2026-12-31" },
+          { label:"Q4 2026", s:"2026-10-01", e:"2026-12-31" },
+          { label:"Setahun 2026", s:"2026-01-01", e:"2026-12-31" }
+        ];
+        const unitReadOnly = state.unit === "konsolidasi"
+          ? '<div class="unit-summary-grid" aria-label="Ringkasan likuiditas unit bisnis">' + ["unit_01","unit_02","unit_03"].map(function (uk) { const um = metrics(uk); return '<div class="unit-summary-card"><div style="display:flex; justify-content:space-between; align-items:center; font-weight:700; font-size:0.86rem;"><span>' + um.name + '</span><span class="badge ' + (um.runway < 14 ? "is-danger" : "is-ok") + '">' + um.runway + ' hari</span></div><div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--ink-muted);"><span>Kas: <strong class="tabnum">' + fmtRp(um.cash) + '</strong></span><span>Lantai: ' + Math.round(um.floor / 1e6) + ' jt</span></div></div>'; }).join("") + '</div>' : "";
+
+        return unitReadOnly +
+          '<div class="kpi-hero-row">' +
+            '<div class="kpi-sheet is-lead"><div class="kpi-lbl"><span>Total Kas Likuid</span><span class="badge ' + (m.runway < 14 ? "is-danger" : "is-ok") + '">Runway ' + m.runway + ' hari</span></div><div class="kpi-num">' + fmtRp(m.cash) + '</div><div class="kpi-foot">Lantai Kas 14 Hari: <strong>' + fmtRp(m.floor) + '</strong> · Delta Lantai: <span class="' + (dFloor >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtRp(dFloor, true) + '</span></div></div>' +
+            '<div class="kpi-sheet"><div class="kpi-lbl"><span>Tagihan Belum Dibayar</span><span class="badge">' + scoped.length + ' faktur</span></div><div class="kpi-num">' + fmtRp(totalAP) + '</div><div class="kpi-foot">Lewat Tempo: <strong>' + fmtRp(overSum) + '</strong> (' + over.length + ' faktur) · 7 Hari: <strong>' + fmtRp(d7Sum) + '</strong></div></div>' +
+          '</div>' +
+          '<article class="dossier-card">' +
+            '<div class="dossier-head"><h2>Apakah saldo kas tetap berada di atas lantai kas 14 hari?</h2><div class="seg-group"><button type="button" class="seg-btn" id="btn-cf-weekly" aria-pressed="' + (state.cfMode === "weekly") + '">Mingguan</button><button type="button" class="seg-btn" id="btn-cf-daily" aria-pressed="' + (state.cfMode === "daily") + '">Harian</button></div></div>' +
+            '<div class="seg-group" role="group" aria-label="Preset rentang tanggal" style="margin-bottom:12px;">' + presets.map(function (p) { return '<button type="button" class="seg-btn" data-preset-s="' + p.s + '" data-preset-e="' + p.e + '" aria-pressed="' + (state.monStart === p.s && state.monEnd === p.e) + '">' + p.label + '</button>'; }).join("") + '</div>' +
+            (state.monDateErr ? '<div class="warn-box" role="alert">' + state.monDateErr + '</div>' : '') +
+            '<form id="frm-mon-date" class="filter-bar"><div class="field"><label for="mon-start">Tanggal Awal (2026)</label><input id="mon-start" type="date" min="2026-01-01" max="2026-12-31" value="' + state.monStart + '"></div><div class="field"><label for="mon-end">Tanggal Akhir (2026)</label><input id="mon-end" type="date" min="2026-01-01" max="2026-12-31" value="' + state.monEnd + '"></div><button type="submit" class="btn btn-primary">Terapkan</button></form>' +
+            renderCashChart(m) +
+          '</article>' +
+          '<article class="dossier-card">' +
+            '<div class="dossier-head"><div><h2>Tagihan Belum Dibayar per Pemasok</h2><p class="subline">Klik nama pemasok untuk membuka laci rincian faktur di sisi kanan.</p></div><span class="badge">' + filtered.length + ' faktur</span></div>' +
+            '<div class="filter-bar"><div class="field"><label for="flt-inv-st">Status Tempo</label><select id="flt-inv-st"><option value="semua" ' + (state.invStatus === "semua" ? "selected" : "") + '>Semua Status</option><option value="Lewat Tempo" ' + (state.invStatus === "Lewat Tempo" ? "selected" : "") + '>Lewat Tempo</option><option value="Jatuh Tempo 7 Hari" ' + (state.invStatus === "Jatuh Tempo 7 Hari" ? "selected" : "") + '>Jatuh Tempo 7 Hari</option><option value="Terjadwal" ' + (state.invStatus === "Terjadwal" ? "selected" : "") + '>Terjadwal</option></select></div><div class="field" style="flex:1; min-width:200px;"><label for="flt-inv-q">Cari Pemasok</label><input id="flt-inv-q" type="text" value="' + state.invSearch + '" placeholder="Nama pemasok atau nomor faktur..."></div></div>' +
+            (filtered.length === 0 ? '<div class="empty-box"><p>Tidak ada faktur sesuai filter saat ini.</p><button type="button" class="btn btn-primary" id="btn-rst-inv">Atur Ulang Filter</button></div>' :
+              '<div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Pemasok</th><th scope="col">Unit Bisnis</th><th scope="col">Jatuh Tempo</th><th scope="col">Status</th><th scope="col" class="num">Nominal (Rp)</th></tr></thead><tbody>' +
+              filtered.map(function (i) { const cls = i.status === "Lewat Tempo" ? "is-danger" : (i.status === "Jatuh Tempo 7 Hari" ? "is-warn" : "is-ok"); return '<tr><td class="sticky-col"><button type="button" class="row-btn" data-open-inv="' + i.id + '"><span>' + i.supplier + (i.priority ? " (Prioritas)" : "") + '</span><span class="row-hint">' + i.id + ' · Buka laci rincian</span></button></td><td>' + UNITS[i.unit].name + '</td><td style="white-space:nowrap;">' + i.due + '</td><td><span class="badge ' + cls + '">' + i.status + '</span></td><td class="num">' + fmtRp(i.amount) + '</td></tr>'; }).join("") + '</tbody></table></div>') +
+          '</article>';
+      }
+
+      function renderAnalyst(m) {
+        const subTabs = [
+          { k:"Laba_Rugi", l:"Laba Rugi" }, { k:"Arus_Kas", l:"Arus Kas" }, { k:"Proyeksi_Kas", l:"Proyeksi Kas" },
+          { k:"Neraca", l:"Neraca 3 Periode" }, { k:"Pajak", l:"Pajak" }, { k:"Simulasi", l:"Simulasi What-If" }, { k:"TieOut", l:"Pemeriksaan 6 Tie-Out" }
+        ];
+        let body = "";
+        if (state.anSub === "Simulasi") {
+          const sRev = Math.round(m.rev * (1 + state.simP / 100) * (1 + state.simV / 100));
+          const sHpp = Math.round(m.hppTot * (1 + state.simV / 100));
+          const sOpex = Math.round(m.opex * (1 - state.simO / 100));
+          const sNet = Math.round((sRev - sHpp - sOpex - m.dep) * 0.78);
+          const sRows = [{ l:"Penjualan (Simulasi)", b:m.rev, a:sRev, c:false }, { l:"Total HPP (Simulasi)", b:m.hppTot, a:sHpp, c:true }, { l:"Beban Operasional (Simulasi)", b:m.opex, a:sOpex, c:true }, { l:"Laba Bersih (Simulasi)", b:m.net, a:sNet, c:false, t:true }];
+          body = '<article class="dossier-card"><div class="dossier-head"><div><h2>Simulasi What-If Operasional</h2><p class="subline">Perhitungan terisolasi dan tidak mengubah buku besar resmi.</p></div><span class="badge is-sim">Simulasi</span></div>' +
+            '<div class="sim-sliders"><div class="field"><label for="sim-p">Harga Jual: <strong>' + (state.simP > 0 ? "+" : "") + state.simP + '%</strong></label><input id="sim-p" type="range" min="-15" max="15" value="' + state.simP + '"></div><div class="field"><label for="sim-v">Volume: <strong>' + (state.simV > 0 ? "+" : "") + state.simV + '%</strong></label><input id="sim-v" type="range" min="-20" max="20" value="' + state.simV + '"></div><div class="field"><label for="sim-o">Efisiensi OpEx: <strong>' + (state.simO > 0 ? "+" : "") + state.simO + '%</strong></label><input id="sim-o" type="range" min="-10" max="15" value="' + state.simO + '"></div></div>' +
+            '<div style="margin-bottom:12px;"><button type="button" class="btn" id="btn-sim-rst">Atur Ulang ke 0%</button></div>' +
+            '<div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Pos (Simulasi)</th><th scope="col" class="num">Aktual</th><th scope="col" class="num">Skenario</th><th scope="col" class="num">Delta (Rp)</th></tr></thead><tbody>' +
+            sRows.map(function (r) { const d = r.c ? (r.b - r.a) : (r.a - r.b); return '<tr class="' + (r.t ? "is-total" : "") + '"><th scope="row" class="sticky-col">' + r.l + '</th><td class="num">' + fmtRp(r.b) + '</td><td class="num">' + fmtRp(r.a) + '</td><td class="num ' + (d > 0 ? "vs-pos" : (d < 0 ? "vs-neg" : "")) + '">' + fmtRp(d, true) + '</td></tr>'; }).join("") + '</tbody></table></div></article>';
+        } else if (state.anSub === "TieOut") {
+          const mis = state.tieIssue ? 12500000 : 0;
+          const checks = [{ n:"1. Kas Akhir Neraca vs Arus Kas", l:m.cash, r:m.cash }, { n:"2. Laba Bersih LR vs Ekuitas Neraca", l:m.net, r:m.net }, { n:"3. Total Aset vs Liabilitas dan Ekuitas", l:Math.round(m.cash * 4.2), r:Math.round(m.cash * 4.2) }, { n:"4. Arus Kas Operasi vs Rekonsiliasi EBITDA", l:Math.round(m.ebitda * 0.88), r:Math.round(m.ebitda * 0.88) }, { n:"5. Eliminasi Transaksi Antar-Unit Grup", l:m.elim, r:m.elim - mis }, { n:"6. Cadangan Pajak Internal vs Utang Pajak", l:m.tax, r:m.tax }];
+          body = '<article class="dossier-card"><div class="dossier-head"><div><h2>Pemeriksaan 6 Tie-Out Kertas Kerja</h2><p class="subline">Seluruh enam titik uji harus bernilai selisih Rp 0 (COCOK).</p></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="btn" id="btn-tie-sim">' + (state.tieIssue ? "Pulihkan 6/6" : "Uji Selisih") + '</button><button type="button" class="btn btn-primary" id="btn-tie-run">Verifikasi Ulang</button></div></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Titik Pemeriksaan</th><th scope="col" class="num">Sisi Kiri</th><th scope="col" class="num">Sisi Kanan</th><th scope="col" class="num">Delta</th><th scope="col">Status</th></tr></thead><tbody>' +
+            checks.map(function (c) { const d = c.l - c.r; return '<tr><th scope="row" class="sticky-col">' + c.n + '</th><td class="num">' + fmtRp(c.l) + '</td><td class="num">' + fmtRp(c.r) + '</td><td class="num ' + (d === 0 ? "" : "vs-neg") + '">' + fmtRp(d) + '</td><td><span class="badge ' + (d === 0 ? "is-ok" : "is-danger") + '">' + (d === 0 ? "COCOK" : "BELUM COCOK") + '</span></td></tr>'; }).join("") + '</tbody></table></div></article>';
+        } else if (state.anSub === "Neraca") {
+          const p2 = m.pIdx >= 2 ? MSHORT[m.pIdx - 2] + " 2026" : "M-2 (2025)", p1 = m.pIdx >= 1 ? MSHORT[m.pIdx - 1] + " 2026" : "M-1 (2025)", p0 = MSHORT[m.pIdx] + " 2026";
+          const rows = [
+            { code:"BS-CASH", label:"Kas dan Setara Kas", v2:m.pIdx < 2 ? null : Math.round(m.cash * 0.91), v1:m.pIdx < 1 ? null : Math.round(m.cash * 0.96), v0:m.cash },
+            { code:"BS-ADV", label:"Uang Muka Ekspansi Gerai (Pos Baru)", v2:null, v1:0, v0:125000000 },
+            { code:"BS-DEBT", label:"Pinjaman Bank Jangka Pendek", v2:0, v1:0, v0:0 },
+            { code:"BS-TA", label:"Total Aset", v2:m.pIdx < 2 ? null : Math.round(m.cash * 4.0), v1:m.pIdx < 1 ? null : Math.round(m.cash * 4.1), v0:Math.round(m.cash * 4.2), tot:true }
+          ];
+          body = '<article class="dossier-card"><div class="dossier-head"><div><h2>Neraca Komparatif 3 Periode</h2><p class="subline">Lebar penuh. Klik baris akun untuk membuka laci rincian dan koreksi di kanan.</p></div></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Pos Neraca</th><th scope="col" class="num">' + p2 + '</th><th scope="col" class="num">' + p1 + '</th><th scope="col" class="num">' + p0 + '</th></tr></thead><tbody>' +
+            rows.map(function (r) { return '<tr class="' + (r.tot ? "is-total" : "") + '"><th scope="row" class="sticky-col"><button type="button" class="row-btn" data-open-acc="' + r.code + '" data-open-lbl="' + r.label + '" data-open-act="' + r.v0 + '"><span>' + r.label + '</span><span class="row-hint">' + r.code + ' · Buka laci rincian</span></button></th><td class="num ' + (r.v2 === null ? "val-na" : "") + '">' + fmtRp(r.v2) + '</td><td class="num ' + (r.v1 === null ? "val-na" : "") + '">' + fmtRp(r.v1) + '</td><td class="num">' + fmtRp(r.v0) + '</td></tr>'; }).join("") + '</tbody></table></div></article>';
+        } else {
+          const rows = getFatRows(m);
+          const hdrMap = { BvA:["Anggaran","BvA","BvA (%)"], FvA:["Prakiraan","FvA","FvA (%)"], MoM:["Periode Lalu","MoM","MoM (%)"], YoY:["Tahun Lalu","YoY","YoY (%)"], YTD:["Acuan YTD","YTD","YTD (%)"] };
+          const h = hdrMap[state.cmp], isPajak = state.anSub === "Pajak";
+          body = '<article class="dossier-card"><div class="dossier-head"><div><h2>' + state.anSub.replace("_", " ") + ' (5 FAT)</h2><p class="subline">Tabel selebar kanvas. Klik baris akun untuk membuka laci rincian koreksi dan catatan.</p></div><div class="seg-group">' +
+            ["BvA","FvA","MoM","YoY","YTD"].map(function (k) { return '<button type="button" class="seg-btn" data-cmp="' + k + '" aria-pressed="' + (state.cmp === k) + '">' + k + '</button>'; }).join("") +
+            '</div></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Pos Akun</th><th scope="col" class="num">Aktual</th><th scope="col" class="num">' + h[0] + '</th><th scope="col" class="num">' + h[1] + '</th><th scope="col" class="num">' + h[2] + '</th>' + (isPajak ? '<th scope="col">Status SPT</th>' : '') + '</tr></thead><tbody>' +
+            rows.map(function (r) {
+              const dCls = r.d === null ? "val-na" : (r.d > 0 ? "vs-pos" : (r.d < 0 ? "vs-neg" : ""));
+              const pCls = r.p === null ? "val-na" : (r.p > 0 ? "vs-pos" : (r.p < 0 ? "vs-neg" : ""));
+              return '<tr class="' + (r.tot ? "is-total" : "") + '"><th scope="row" class="sticky-col"><button type="button" class="row-btn" data-open-acc="' + r.code + '" data-open-lbl="' + r.label + '" data-open-act="' + r.act + '"><span>' + r.label + '</span><span class="row-hint">' + r.code + ' · Buka laci rincian</span></button></th><td class="num">' + fmtRp(r.act) + '</td><td class="num ' + (r.ref === null ? "val-na" : "") + '">' + fmtRp(r.ref) + '</td><td class="num ' + dCls + '">' + fmtRp(r.d, true) + '</td><td class="num ' + pCls + '">' + fmtPct(r.p, true) + '</td>' + (isPajak ? '<td><span class="badge">' + (r.spt || "n.a.") + '</span></td>' : '') + '</tr>';
+            }).join("") + '</tbody></table></div></article>';
+        }
+        const pickedCount = FINDINGS.filter(function (f) { return f.picked; }).length;
+        const curHtml = '<article class="dossier-card"><div class="dossier-head"><div><h2>Kurasi Kandidat Temuan Direksi (1 sampai 3)</h2><p class="subline">Tersinkronisasi langsung ke Laporan Resmi.</p></div><span class="badge is-ok">' + pickedCount + ' dari 4 dipilih</span></div><div class="cur-grid">' +
+          FINDINGS.map(function (f) { return '<div class="cur-card ' + (f.picked ? "is-picked" : "") + '"><label class="cur-check"><input type="checkbox" data-fid="' + f.id + '" ' + (f.picked ? "checked" : "") + '><span>' + f.title + '</span></label><p class="subline">' + f.finding + '</p><span class="ev-tag">' + f.evidence + '</span></div>'; }).join("") + '</div></article>';
+        return '<div class="seg-group" role="tablist" aria-label="Sub-tab Ruang Analis" style="margin-bottom:18px;">' + subTabs.map(function (t) { return '<button type="button" role="tab" class="seg-btn" data-an-sub="' + t.k + '" aria-selected="' + (state.anSub === t.k) + '">' + t.l + '</button>'; }).join("") + '</div>' + body + curHtml;
+      }
+
+      function renderFindingsTwoCol() {
+        const picked = FINDINGS.filter(function (f) { return f.picked; });
+        return '<div class="grid-2"><article class="dossier-card" style="margin:0;"><div class="dossier-head"><h2>Temuan utama</h2></div>' +
+          picked.map(function (f) { return '<div class="dec-item"><h3>' + f.title + '</h3><p class="subline">' + f.finding + '</p><span class="ev-tag">Bukti: ' + f.evidence + '</span></div>'; }).join("") +
+          '</article><article class="dossier-card" style="margin:0;"><div class="dossier-head"><h2>Rekomendasi tindakan</h2></div>' +
+          picked.map(function (f) { return '<div class="dec-item"><h3>' + f.owner + '</h3><p class="subline">' + f.action + '</p></div>'; }).join("") + '</article></div>';
+      }
+
+      function renderReporting(m) {
+        const v1 = state.repVer === 1, vf = v1 ? 0.985 : 1, rev = Math.round(m.rev * vf), ebit = Math.round(m.ebit * vf), net = Math.round(m.net * vf);
+        const chapters = [{ k:"Ringkasan", l:"1. Ringkasan Laporan" }, { k:"Laba_Rugi", l:"2. Laporan Laba Rugi" }, { k:"Arus_Kas", l:"3. Laporan Arus Kas" }, { k:"Neraca", l:"4. Laporan Neraca" }, { k:"Proyeksi_Kas", l:"5. Proyeksi Kas" }, { k:"Pajak", l:"6. Laporan Pajak" }];
+        let chHtml = "";
+        if (state.repCh === "Ringkasan") {
+          const grpTbl = m.isGroup ? '<article class="dossier-card"><div class="dossier-head"><h2>Kontribusi Unit Bisnis dan Eliminasi Grup</h2><span class="badge">Konsolidasi Grup</span></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Entitas</th><th scope="col" class="num">Pendapatan</th><th scope="col" class="num">Laba Bersih</th><th scope="col" class="num">Kas Akhir</th></tr></thead><tbody>' +
+            ["unit_01","unit_02","unit_03"].map(function (uk) { const um = metrics(uk); return '<tr><th scope="row" class="sticky-col">' + um.name + '</th><td class="num">' + fmtRp(um.rev) + '</td><td class="num">' + fmtRp(um.net) + '</td><td class="num">' + fmtRp(um.cash) + '</td></tr>'; }).join("") +
+            '<tr><th scope="row" class="sticky-col">Eliminasi Antar-Unit</th><td class="num">' + fmtRp(-m.elim) + '</td><td class="num">Rp 0</td><td class="num">Rp 0</td></tr><tr class="is-total"><th scope="row" class="sticky-col">Konsolidasi Grup</th><td class="num">' + fmtRp(m.rev) + '</td><td class="num">' + fmtRp(m.net) + '</td><td class="num">' + fmtRp(m.cash) + '</td></tr></tbody></table></div></article>' : "";
+          chHtml = '<div class="kpi-row-4"><div class="kpi-sheet is-lead"><div class="kpi-lbl"><span>Pendapatan Usaha</span></div><div class="kpi-num">' + fmtRp(rev) + '</div><div class="kpi-foot">BvA: <span class="' + (rev >= m.revB ? "vs-pos" : "vs-neg") + '">' + fmtRp(rev - m.revB, true) + '</span></div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Laba Bersih</span></div><div class="kpi-num">' + fmtRp(net) + '</div><div class="kpi-foot">Margin ' + fmtPct((net / rev) * 100, false) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Kas Akhir</span></div><div class="kpi-num">' + fmtRp(m.cash) + '</div><div class="kpi-foot">Runway ' + m.runway + ' hari</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Tie-Out</span><span class="badge ' + (state.tieIssue ? "is-danger" : "is-ok") + '">' + (state.tieIssue ? "5/6" : "6/6 COCOK") + '</span></div><div class="kpi-num">' + (state.tieIssue ? "Tertahan" : "Siap") + '</div></div></div>' + grpTbl + renderFindingsTwoCol();
+        } else if (state.repCh === "Laba_Rugi") {
+          chHtml = '<div class="kpi-row-3"><div class="kpi-sheet"><div class="kpi-lbl"><span>Penjualan</span></div><div class="kpi-num">' + fmtRp(rev) + '</div><div class="kpi-foot">BvA: <span class="' + (rev >= m.revB ? "vs-pos" : "vs-neg") + '">' + fmtRp(rev - m.revB, true) + '</span></div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Laba Usaha (EBIT)</span></div><div class="kpi-num">' + fmtRp(ebit) + '</div><div class="kpi-foot">Margin ' + fmtPct((ebit / rev) * 100, false) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Margin Laba Bersih</span></div><div class="kpi-num">' + fmtPct((net / rev) * 100, false) + '</div><div class="kpi-foot">Laba Bersih ' + fmtRp(net) + '</div></div></div>' +
+            '<article class="dossier-card"><div class="dossier-head"><h2>Bagaimana penjualan mengalir menjadi laba bersih? (Waterfall 6 Langkah Lebar Penuh)</h2></div>' + renderWaterfallSvg(m, vf) + '</article>' +
+            '<article class="dossier-card"><div class="dossier-head"><h2>Bagaimana tren pendapatan dan laba bersih 6 bulan terakhir?</h2></div>' + renderTrendSvg(m, "pnl") + '</article>' + renderFindingsTwoCol();
+        } else if (state.repCh === "Arus_Kas") {
+          const cfo = Math.round(m.ebitda * 0.88), cfi = -Math.round(m.dep * 1.45);
+          chHtml = '<div class="kpi-row-4"><div class="kpi-sheet"><div class="kpi-lbl"><span>Arus Kas Operasi</span></div><div class="kpi-num">' + fmtRp(cfo) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Arus Kas Investasi</span></div><div class="kpi-num">' + fmtRp(cfi) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Arus Kas Pendanaan</span></div><div class="kpi-num">Rp 0</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Saldo Kas Akhir</span></div><div class="kpi-num">' + fmtRp(m.cash) + '</div></div></div><article class="dossier-card"><div class="dossier-head"><h2>Bagaimana tren arus kas operasi dan konversi kas?</h2></div>' + renderTrendSvg(m, "cfo") + '</article>' + renderFindingsTwoCol();
+        } else if (state.repCh === "Neraca") {
+          const ta = Math.round(m.cash * 4.2);
+          chHtml = '<div class="kpi-row-3"><div class="kpi-sheet"><div class="kpi-lbl"><span>Total Aset</span></div><div class="kpi-num">' + fmtRp(ta) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Liabilitas dan Ekuitas</span></div><div class="kpi-num">' + fmtRp(ta) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Keseimbangan</span><span class="badge is-ok">COCOK</span></div><div class="kpi-num">Rp 0</div></div></div><article class="dossier-card"><div class="dossier-head"><h2>Neraca Komparatif 3 Periode</h2></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Pos Neraca</th><th scope="col" class="num">Okt 2026</th><th scope="col" class="num">Nov 2026</th><th scope="col" class="num">Des 2026</th></tr></thead><tbody><tr><th scope="row" class="sticky-col">Kas dan Setara Kas</th><td class="num">' + fmtRp(Math.round(m.cash * 0.91)) + '</td><td class="num">' + fmtRp(Math.round(m.cash * 0.96)) + '</td><td class="num">' + fmtRp(m.cash) + '</td></tr><tr><th scope="row" class="sticky-col">Uang Muka Ekspansi Gerai</th><td class="num val-na">n.a.</td><td class="num">Rp 0</td><td class="num">Rp 125.000.000</td></tr><tr class="is-total"><th scope="row" class="sticky-col">Total Aset</th><td class="num">' + fmtRp(Math.round(ta * 0.95)) + '</td><td class="num">' + fmtRp(Math.round(ta * 0.98)) + '</td><td class="num">' + fmtRp(ta) + '</td></tr></tbody></table></div></article>' + renderFindingsTwoCol();
+        } else if (state.repCh === "Proyeksi_Kas") {
+          chHtml = '<div class="kpi-row-3"><div class="kpi-sheet"><div class="kpi-lbl"><span>Proyeksi Kas Bulan +1</span></div><div class="kpi-num">' + fmtRp(Math.round(m.cash * 1.03)) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Lantai Kas 14 Hari</span></div><div class="kpi-num">' + fmtRp(m.floor) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Penyangga Lantai</span></div><div class="kpi-num">' + fmtRp(Math.round(m.cash * 1.03) - m.floor) + '</div></div></div><article class="dossier-card"><div class="dossier-head"><h2>Apakah proyeksi kas 6 bulan tetap di atas lantai 14 hari?</h2></div>' + renderProjectionSvg(m) + '</article>' + renderFindingsTwoCol();
+        } else {
+          const ppn = Math.round(m.rev * 0.032), p21 = Math.round(m.opex * 0.045);
+          chHtml = '<div class="kpi-row-3"><div class="kpi-sheet"><div class="kpi-lbl"><span>Total Cadangan Pajak</span></div><div class="kpi-num">' + fmtRp(m.tax + ppn + p21) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>Estimasi PPh Badan</span></div><div class="kpi-num">' + fmtRp(m.tax) + '</div></div><div class="kpi-sheet"><div class="kpi-lbl"><span>PPN Neto</span></div><div class="kpi-num">' + fmtRp(ppn) + '</div></div></div><article class="dossier-card"><div class="dossier-head"><h2>Estimasi Pajak dan Status SPT Internal</h2><span class="badge">Tanpa Pelaporan SPT Otomatis</span></div><div class="table-scroll"><table><thead><tr><th scope="col" class="sticky-col">Jenis Pajak</th><th scope="col" class="num">Estimasi (Rp)</th><th scope="col">Status SPT</th></tr></thead><tbody><tr><th scope="row" class="sticky-col">PPh Badan</th><td class="num">' + fmtRp(m.tax) + '</td><td><span class="badge is-ok">Tercatat internal</span></td></tr><tr><th scope="row" class="sticky-col">PPN Neto</th><td class="num">' + fmtRp(ppn) + '</td><td><span class="badge is-ok">Tercatat internal</span></td></tr><tr><th scope="row" class="sticky-col">PPh Pasal 21</th><td class="num">' + fmtRp(p21) + '</td><td><span class="badge is-ok">Tercatat internal</span></td></tr></tbody></table></div></article>' + renderFindingsTwoCol();
+        }
+
+        return '<div class="dossier-card" style="padding:14px 18px;"><div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;"><div class="seg-group"><button type="button" class="seg-btn" id="btn-v2" aria-pressed="' + (!v1) + '">Versi 2 (Mutakhir)</button><button type="button" class="seg-btn" id="btn-v1" aria-pressed="' + v1 + '">Versi 1 (Perlu ditinjau ulang)</button></div><div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><span class="badge ' + (state.pdfPref ? "is-ok" : "is-warn") + '">PDF: ' + (state.pdfPref ? "Aktif (Ya)" : "Nonaktif (Tidak)") + '</span><button type="button" class="btn btn-primary" id="btn-open-pdf" ' + (!state.pdfPref ? "disabled" : "") + '>Pratinjau Cetak PDF A4</button></div></div></div>' +
+          (v1 ? '<div class="warn-box" role="alert"><strong>Perlu ditinjau ulang:</strong> Data sumber atau koreksi resmi telah diperbarui setelah Versi 1 terbit. Gunakan Versi 2 untuk keputusan rapat direksi.</div>' : '') +
+          (!state.pdfPref ? '<div class="warn-box">Preferensi PDF disetel <strong>Tidak</strong>. Ubah ke <strong>Ya</strong> di bilah atas untuk membuka pratinjau cetak A4.</div>' : '') +
+          '<nav class="seg-group" role="tablist" aria-label="Daftar 6 bab Laporan Resmi" style="margin-bottom:18px;">' + chapters.map(function (c) { return '<button type="button" role="tab" class="seg-btn" data-rep-ch="' + c.k + '" aria-selected="' + (state.repCh === c.k) + '">' + c.l + '</button>'; }).join("") + '</nav>' + chHtml;
+      }
+
+      function render() {
+        const m = metrics(), isMon = state.ws === "monitoring";
+        const cycles = m.isGroup ? ["quarterly", "annual"] : ["monthly", "quarterly", "annual"];
+        if (cycles.indexOf(state.cycle) < 0) { state.cycle = cycles[0]; state.period = snapPeriod(state.period, state.cycle); }
+        const pOpts = periodOptionsForCycle(state.cycle);
+
+        const ctxControls = isMon
+          ? '<div class="entity-chip"><span>' + m.name + '</span><small>' + (m.isGroup ? "Grup" : "Unit") + '</small></div>'
+          : '<div class="entity-chip"><span>' + m.name + '</span><small>' + (m.isGroup ? "Grup" : "Unit") + '</small></div>' +
+            '<div class="field"><span class="field-lbl" id="lbl-cyc">Siklus</span><div class="seg-group" role="group" aria-labelledby="lbl-cyc">' + cycles.map(function (c) { return '<button type="button" class="seg-btn" data-ctx-cycle="' + c + '" aria-pressed="' + (state.cycle === c) + '">' + cycleLabel(c) + '</button>'; }).join("") + '</div></div>' +
+            '<div class="field"><label for="ctx-period">Periode</label><select id="ctx-period">' + pOpts.map(function (o) { return '<option value="' + o.value + '" ' + (o.value === state.period ? "selected" : "") + '>' + o.label + '</option>'; }).join("") + '</select></div>' +
+            '<div class="field"><span class="field-lbl" id="lbl-pdf">Preferensi PDF</span><div class="pdf-grp" role="group" aria-labelledby="lbl-pdf"><button type="button" id="btn-pdf-ya" aria-pressed="' + state.pdfPref + '">Ya</button><button type="button" id="btn-pdf-tidak" aria-pressed="' + (!state.pdfPref) + '">Tidak</button></div></div>';
+
+        const rightBadge = isMon ? '<span class="badge tabnum">' + fmtDateShort(state.monStart) + ' s.d. ' + fmtDateShort(state.monEnd) + '</span>' : '<span class="badge ' + (state.tieIssue ? "is-danger" : "is-ok") + '">' + (state.tieIssue ? "Tie-out 5/6" : "Tie-out 6/6 Cocok") + '</span>';
+        const titles = { monitoring:"Ikhtisar Likuiditas dan Tagihan", analyst:"Ruang Analis 5 Laporan FAT", reporting:"Laporan Resmi Direksi (" + (state.repVer === 2 ? "Versi 2" : "Versi 1") + ")" };
+        const subline = isMon ? m.name + " · Rentang " + fmtDateShort(state.monStart) + " s.d. " + fmtDateShort(state.monEnd) + " · Data Contoh (Prototype)" : m.name + " · " + cyclePeriodLabel() + " · Siklus " + cycleLabel(state.cycle) + " · Data Contoh (Prototype)";
+        const content = isMon ? renderMonitoring(m) : (state.ws === "analyst" ? renderAnalyst(m) : renderReporting(m));
+
+        document.getElementById("app").innerHTML =
+          '<div class="app-shell ' + (state.railCollapsed ? "is-collapsed" : "") + '">' +
+            '<aside class="nav-rail" id="app-rail" aria-label="Navigasi utama">' +
+              '<div class="rail-head"><div class="rail-brand"><strong>veriFAT</strong><span>Editorial Dossier</span></div>' +
+                '<button type="button" class="rail-toggle" id="btn-rail-toggle" aria-expanded="' + (!state.railCollapsed) + '" aria-controls="app-rail" aria-label="Ciutkan atau lebarkan rel navigasi">' +
+                  '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="' + (state.railCollapsed ? "M7.5 5L12.5 10L7.5 15" : "M12.5 5L7.5 10L12.5 15") + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+                '</button></div>' +
+              '<nav class="rail-group" role="tablist" aria-label="Ruang kerja"><div class="rail-group-label">Ruang Kerja</div>' +
+                '<button type="button" role="tab" class="rail-btn" data-ws="monitoring" aria-selected="' + (state.ws === "monitoring") + '" title="Monitoring Harian"><span class="rail-ico" aria-hidden="true">I</span><span class="rail-txt">Monitoring Harian</span></button>' +
+                '<button type="button" role="tab" class="rail-btn" data-ws="analyst" aria-selected="' + (state.ws === "analyst") + '" title="Ruang Analis"><span class="rail-ico" aria-hidden="true">II</span><span class="rail-txt">Ruang Analis</span></button>' +
+                '<button type="button" role="tab" class="rail-btn" data-ws="reporting" aria-selected="' + (state.ws === "reporting") + '" title="Laporan Resmi"><span class="rail-ico" aria-hidden="true">III</span><span class="rail-txt">Laporan Resmi</span></button>' +
+              '</nav>' +
+              '<div class="rail-group" role="group" aria-label="Cakupan entitas"><div class="rail-group-label">Cakupan Entitas</div>' +
+                Object.keys(UNITS).map(function (uk) { const u = UNITS[uk]; return '<button type="button" class="rail-btn" data-rail-unit="' + uk + '" aria-pressed="' + (state.unit === uk) + '" title="' + u.name + '"><span class="rail-ico" aria-hidden="true">' + u.code + '</span><span class="rail-txt">' + u.name + '</span><span class="rail-badge ' + (u.runway < 14 ? "is-alert" : "") + '">' + u.runway + 'h</span></button>'; }).join("") +
+              '</div>' +
+              '<div class="rail-foot"><a class="rail-back" href="index.html"><span aria-hidden="true">&lt;</span><span class="rail-back-txt">Galeri 5 Opsi</span></a></div>' +
+            '</aside>' +
+            '<div class="main-col">' +
+              '<div class="proto-bar" role="region" aria-label="Status prototype"><div><span class="proto-tag">PROTOTYPE</span><span>Opsi 2: Editorial Executive Dossier (Newsreader + DM Sans) · <strong>Data Contoh (Prototype)</strong></span></div><a class="proto-link" href="index.html">Kembali ke Galeri 5 Opsi</a></div>' +
+              '<header class="ctx-bar"><div class="ctx-left">' + ctxControls + '</div><div>' + rightBadge + '</div></header>' +
+              '<main id="konten-utama" tabindex="-1"><div class="page-head"><h1>' + titles[state.ws] + '</h1><p class="subline">' + subline + '</p></div><div class="toast" role="status" aria-live="polite">' + state.toast + '</div><div class="ws-enter">' + content + '</div></main>' +
+              '<footer class="foot"><span>PROTOTYPE · Opsi 2 Editorial Executive Dossier · Data Contoh (Prototype)</span><span>Laci rincian geser kanan · Warna hijau/merah khusus kolom versus</span></footer>' +
+            '</div>' +
+          '</div>' +
+          '<nav class="mobile-bottom-bar" aria-label="Navigasi ponsel"><button type="button" class="mob-btn" data-ws="monitoring" aria-selected="' + (state.ws === "monitoring") + '">Monitoring</button><button type="button" class="mob-btn" data-ws="analyst" aria-selected="' + (state.ws === "analyst") + '">Analis</button><button type="button" class="mob-btn" data-ws="reporting" aria-selected="' + (state.ws === "reporting") + '">Laporan</button><button type="button" class="mob-btn" id="btn-mob-sheet" aria-expanded="' + state.mobSheet + '" aria-controls="mobile-unit-sheet">Menu Unit</button></nav>' +
+          '<div class="mobile-sheet ' + (state.mobSheet ? "is-open" : "") + '" id="mobile-unit-sheet" role="dialog" aria-modal="true" aria-labelledby="mob-t"><div class="dossier-head"><h2 id="mob-t">Pilih Entitas Bisnis</h2><button type="button" class="btn" id="btn-close-sheet">Tutup</button></div><div style="display:flex; flex-direction:column; gap:8px;">' +
+            Object.keys(UNITS).map(function (uk) { const u = UNITS[uk]; return '<button type="button" class="btn ' + (state.unit === uk ? "btn-primary" : "") + '" style="justify-content:space-between; width:100%;" data-mob-unit="' + uk + '"><span>' + u.name + '</span><span>' + u.runway + ' hari</span></button>'; }).join("") + '</div></div>';
+
+        bindEvents();
+      }
+
+      function bindEvents() {
+        document.getElementById("btn-rail-toggle")?.addEventListener("click", function () { state.railCollapsed = !state.railCollapsed; render(); });
+        document.querySelectorAll("[data-ws]").forEach(function (b) { b.addEventListener("click", function () { state.ws = b.getAttribute("data-ws"); state.toast = ""; render(); }); });
+        document.querySelectorAll("[data-rail-unit], [data-mob-unit]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            state.unit = b.getAttribute("data-rail-unit") || b.getAttribute("data-mob-unit");
+            state.mobSheet = false;
+            const u = UNITS[state.unit];
+            if (u.isGroup && state.cycle === "monthly") state.cycle = "quarterly";
+            state.period = snapPeriod(state.period, state.cycle);
+            state.toast = "Cakupan dialihkan ke " + u.name + "."; render();
+          });
+        });
+        document.querySelectorAll("[data-ctx-cycle]").forEach(function (b) { b.addEventListener("click", function () { state.cycle = b.getAttribute("data-ctx-cycle"); state.period = snapPeriod(state.period, state.cycle); render(); }); });
+        document.getElementById("ctx-period")?.addEventListener("change", function (e) { state.period = e.target.value; render(); });
+        document.getElementById("btn-pdf-ya")?.addEventListener("click", function () { state.pdfPref = true; render(); });
+        document.getElementById("btn-pdf-tidak")?.addEventListener("click", function () { state.pdfPref = false; render(); });
+        document.getElementById("btn-mob-sheet")?.addEventListener("click", function () { state.mobSheet = !state.mobSheet; render(); });
+        document.getElementById("btn-close-sheet")?.addEventListener("click", function () { state.mobSheet = false; render(); });
+
+        document.getElementById("btn-cf-weekly")?.addEventListener("click", function () { state.cfMode = "weekly"; state.cfIdx = 7; render(); });
+        document.getElementById("btn-cf-daily")?.addEventListener("click", function () { state.cfMode = "daily"; state.cfIdx = 13; render(); });
+        document.querySelectorAll("[data-cf-idx]").forEach(function (g) { g.addEventListener("click", function () { state.cfIdx = Number(g.getAttribute("data-cf-idx")); render(); }); });
+        document.querySelectorAll("[data-preset-s]").forEach(function (b) { b.addEventListener("click", function () { state.monDateErr = ""; state.monStart = b.getAttribute("data-preset-s"); state.monEnd = b.getAttribute("data-preset-e"); render(); }); });
+        document.getElementById("frm-mon-date")?.addEventListener("submit", function (e) {
+          e.preventDefault();
+          const s = document.getElementById("mon-start").value, en = document.getElementById("mon-end").value;
+          if (s > en) { state.monDateErr = "Tanggal awal tidak boleh melebihi tanggal akhir."; render(); return; }
+          state.monDateErr = ""; state.monStart = s; state.monEnd = en; render();
+        });
+        document.getElementById("flt-inv-st")?.addEventListener("change", function (e) { state.invStatus = e.target.value; render(); });
+        document.getElementById("flt-inv-q")?.addEventListener("input", function (e) { state.invSearch = e.target.value; render(); });
+        document.getElementById("btn-rst-inv")?.addEventListener("click", function () { state.invStatus = "semua"; state.invSearch = ""; render(); });
+        document.querySelectorAll("[data-open-inv]").forEach(function (b) { b.addEventListener("click", function () { const inv = INVOICES.find(function (i) { return i.id === b.getAttribute("data-open-inv"); }); if (inv) openInvoiceDrawer(inv, b); }); });
+
+        document.querySelectorAll("[data-an-sub]").forEach(function (b) { b.addEventListener("click", function () { state.anSub = b.getAttribute("data-an-sub"); render(); }); });
+        document.querySelectorAll("[data-cmp]").forEach(function (b) { b.addEventListener("click", function () { state.cmp = b.getAttribute("data-cmp"); render(); }); });
+        document.querySelectorAll("[data-open-acc]").forEach(function (b) { b.addEventListener("click", function () { openAccountDrawer(b.getAttribute("data-open-acc"), b.getAttribute("data-open-lbl"), Number(b.getAttribute("data-open-act")), b); }); });
+        ["sim-p","sim-v","sim-o"].forEach(function (id) {
+          document.getElementById(id)?.addEventListener("input", function (e) {
+            if (id === "sim-p") state.simP = Number(e.target.value);
+            if (id === "sim-v") state.simV = Number(e.target.value);
+            if (id === "sim-o") state.simO = Number(e.target.value);
+            render();
+          });
+        });
+        document.getElementById("btn-sim-rst")?.addEventListener("click", function () { state.simP = 0; state.simV = 0; state.simO = 0; render(); });
+        document.getElementById("btn-tie-sim")?.addEventListener("click", function () { state.tieIssue = !state.tieIssue; render(); });
+        document.getElementById("btn-tie-run")?.addEventListener("click", function () { state.tieIssue = false; state.toast = "Pemeriksaan ulang 6 tie-out selesai: COCOK."; render(); });
+        document.querySelectorAll("[data-fid]").forEach(function (cb) {
+          cb.addEventListener("change", function () {
+            const it = FINDINGS.find(function (f) { return f.id === cb.getAttribute("data-fid"); });
+            const n = FINDINGS.filter(function (f) { return f.picked; }).length;
+            if (cb.checked && n >= 3) { state.toast = "Maksimal 3 temuan untuk Laporan Resmi."; render(); return; }
+            if (!cb.checked && n <= 1) { state.toast = "Minimal 1 temuan wajib dipilih."; render(); return; }
+            it.picked = cb.checked; render();
+          });
+        });
+
+        document.getElementById("btn-v2")?.addEventListener("click", function () { state.repVer = 2; render(); });
+        document.getElementById("btn-v1")?.addEventListener("click", function () { state.repVer = 1; render(); });
+        document.querySelectorAll("[data-rep-ch]").forEach(function (b) { b.addEventListener("click", function () { state.repCh = b.getAttribute("data-rep-ch"); render(); }); });
+        document.querySelectorAll("[data-wf-idx]").forEach(function (g) { g.addEventListener("click", function () { state.wfIdx = Number(g.getAttribute("data-wf-idx")); render(); }); });
+        document.querySelectorAll("[data-tr-idx]").forEach(function (g) { g.addEventListener("click", function () { state.trIdx = Number(g.getAttribute("data-tr-idx")); render(); }); });
+        document.getElementById("btn-open-pdf")?.addEventListener("click", function () {
+          if (!state.pdfPref) return;
+          const m = metrics();
+          document.getElementById("pdf-m-body").innerHTML = '<div style="border:1px solid var(--border); padding:20px; background:#FFFFFF;"><div style="display:flex; justify-content:space-between; border-bottom:2px solid #1E3A5F; padding-bottom:8px; margin-bottom:12px;"><div><strong style="font-family:Newsreader,serif; font-size:1.2rem;">veriFAT · Laporan Resmi (' + (state.repVer === 2 ? "Versi 2" : "Versi 1") + ')</strong><div class="subline">' + m.name + ' · ' + cyclePeriodLabel() + '</div></div><span class="proto-tag">PROTOTYPE A4</span></div><p class="subline">Mencakup 6 bab lengkap: Ringkasan, Laba Rugi, Arus Kas, Neraca, Proyeksi Kas, dan Pajak (Data Contoh Prototype).</p></div>';
+          document.getElementById("pdf-modal").hidden = false;
+          document.getElementById("btn-close-pdf").focus();
+        });
+      }
+
+      document.getElementById("btn-close-drawer").addEventListener("click", closeDrawer);
+      document.getElementById("drawer-bg").addEventListener("click", closeDrawer);
+      document.getElementById("btn-close-pdf").addEventListener("click", function () { document.getElementById("pdf-modal").hidden = true; });
+      document.getElementById("btn-do-print").addEventListener("click", function () { window.print(); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          if (!document.getElementById("pdf-modal").hidden) document.getElementById("pdf-modal").hidden = true;
+          else if (document.getElementById("slide-drawer").classList.contains("is-open")) closeDrawer();
+          else if (state.mobSheet) { state.mobSheet = false; render(); }
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Galeri 5 Opsi Revamp UI/UX (PROTOTYPE) - veriFAT Web</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;600;700&family=JetBrains+Mono:wght@500;600&family=Manrope:wght@600;700;800&family=Newsreader:opsz,wght@6..72,600;6..72,700&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;600;700&family=Sora:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F4F6F9;
+      --surface: #FFFFFF;
+      --surface-alt: #EBF0F6;
+      --border: #CBD5E1;
+      --border-soft: #DCE4EE;
+      --ink: #0F172A;
+      --ink-muted: #475569;
+      --navy: #1E3A5F;
+      --navy-dark: #132844;
+      --blue: #2563EB;
+      --blue-soft: #EFF6FF;
+      --warn-bg: #FEF3C7;
+      --warn-ink: #78350F;
+      --warn-border: #D97706;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --font-ui: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      font-size: 15px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      line-height: 1.55;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    a[href], button { cursor: pointer; font: inherit; }
+    :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--navy);
+      color: #FFFFFF;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      z-index: 200;
+      text-decoration: none;
+    }
+    .skip-link:focus { left: 16px; }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      width: 100%;
+      padding: 0 22px;
+    }
+
+    .proto-bar {
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-bottom: 1px solid var(--warn-border);
+      padding: 9px 0;
+      font-size: 0.85rem;
+    }
+
+    .proto-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    .proto-tag {
+      display: inline-block;
+      background: var(--warn-ink);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      margin-right: 8px;
+    }
+
+    header.hero-head {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 26px 0 22px;
+    }
+
+    .head-flex {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px 28px;
+    }
+
+    .brand-kicker {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--navy);
+      margin: 0 0 6px;
+    }
+
+    h1 {
+      font-size: clamp(1.55rem, 2.8vw, 2.2rem);
+      font-weight: 700;
+      line-height: 1.2;
+      margin: 0 0 8px;
+      color: var(--ink);
+    }
+
+    .lead {
+      margin: 0;
+      max-width: 72ch;
+      color: var(--ink-muted);
+      font-size: 0.94rem;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .mode-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 16px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.86rem;
+      transition: background-color 160ms ease, color 160ms ease;
+    }
+
+    .mode-btn[aria-pressed="true"] {
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+
+    .palette-lock {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-family: "IBM Plex Mono", Consolas, monospace;
+      color: var(--ink);
+    }
+
+    .chip {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      border: 1px solid rgba(15, 23, 42, 0.2);
+      flex-shrink: 0;
+    }
+
+    main {
+      flex: 1;
+      padding: 26px 0 46px;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .cards-grid[hidden], .matrix-wrap[hidden] { display: none; }
+
+    .opt-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-width: 0;
+      transition: transform 180ms ease, border-color 180ms ease;
+    }
+
+    .opt-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--navy);
+    }
+
+    .opt-top {
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      background: #FAFBFD;
+    }
+
+    .opt-top.is-dark {
+      background: var(--navy-dark);
+      color: #FFFFFF;
+    }
+
+    .opt-top.is-dark .opt-num,
+    .opt-top.is-dark .opt-sub {
+      color: #CBD5E1;
+    }
+
+    .opt-num {
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+
+    .opt-name {
+      font-size: 1.25rem;
+      margin: 0 0 6px;
+      line-height: 1.25;
+    }
+
+    .opt-sub {
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+    }
+
+    .font-sample {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      color: var(--ink);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .font-sample .sample-num {
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .mini-layout {
+      margin-top: 12px;
+      height: 68px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      overflow: hidden;
+    }
+
+    .ml-rail-dark { width: 34px; background: #1E3A5F; padding: 6px 5px; display: flex; flex-direction: column; gap: 4px; }
+    .ml-rail-dark span { height: 4px; background: rgba(255,255,255,0.6); border-radius: 1px; }
+    .ml-rail-light { width: 38px; background: #FFFFFF; border-right: 1px solid #CBD5E1; padding: 6px 5px; display: flex; flex-direction: column; gap: 4px; }
+    .ml-rail-light span { height: 4px; background: #CBD5E1; border-radius: 1px; }
+    .ml-rail-light span:first-child { background: #1E3A5F; border-left: 3px solid #2563EB; }
+    .ml-body { flex: 1; padding: 6px; display: flex; flex-direction: column; gap: 5px; }
+    .ml-bar-dark { height: 14px; background: #132844; border-radius: 2px; }
+    .ml-bar-light { height: 14px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 2px; }
+    .ml-split { flex: 1; display: grid; grid-template-columns: 1.8fr 1fr; gap: 5px; }
+    .ml-split span, .ml-full { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 2px; }
+    .ml-full { flex: 1; }
+    .ml-book { flex: 1; display: grid; grid-template-columns: 0.65fr 1.8fr; gap: 5px; }
+    .ml-book span { background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 2px; }
+    .ml-book span:first-child { background: #EBF0F6; }
+
+    .opt-body {
+      padding: 16px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+
+    .spec-ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+    }
+
+    .spec-ul strong {
+      display: block;
+      color: var(--ink);
+      font-size: 0.8rem;
+      margin-bottom: 1px;
+    }
+
+    .opt-cta-wrap {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .open-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--navy);
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: background-color 150ms ease;
+    }
+
+    .open-btn:hover { background: var(--navy-dark); }
+
+    .matrix-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .table-scroll { width: 100%; overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
+      font-size: 0.86rem;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    thead th {
+      background: var(--surface-alt);
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    tbody th {
+      background: #FAFBFD;
+      font-weight: 700;
+      width: 185px;
+    }
+
+    .tbl-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 5px;
+      background: var(--navy);
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+
+    .baseline-note {
+      margin-top: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+    }
+
+    .baseline-note h2 {
+      font-size: 1rem;
+      margin: 0 0 8px;
+    }
+
+    .baseline-list {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 24px;
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 14px 0;
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+    }
+
+    .foot-flex {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    @media (max-width: 1120px) {
+      .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 720px) {
+      .container { padding: 0 14px; }
+      header.hero-head { padding: 18px 0; }
+      main { padding: 18px 0 34px; }
+      .cards-grid, .baseline-list { grid-template-columns: 1fr; }
+      .mode-switch { width: 100%; }
+      .mode-btn { flex: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+      .opt-card:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#konten-utama">Lompat ke daftar opsi revamp</a>
+
+  <div class="proto-bar" role="region" aria-label="Status prototype">
+    <div class="container proto-row">
+      <div>
+        <span class="proto-tag">PROTOTYPE</span>
+        <span>Eksplorasi 5 opsi revamp UI/UX veriFAT Web berbasis palet Kokpit Operasional. Seluruh angka menggunakan <strong>Data Contoh (Prototype)</strong>.</span>
+      </div>
+      <span>induk_group_01 · Januari sampai Desember 2026</span>
+    </div>
+  </div>
+
+  <header class="hero-head">
+    <div class="container">
+      <div class="head-flex">
+        <div>
+          <p class="brand-kicker">veriFAT Web · Galeri Revamp Prototype</p>
+          <h1>Perbandingan Lima Arah Kontras, Tata Letak, dan Tipografi</h1>
+          <p class="lead">Kelima opsi di bawah ini mempertahankan keluarga warna batu tulis dan biru kelasi yang sama, tetapi merombak arsitektur ruang kerja, tingkat kontras permukaan, serta pasangan huruf. Seluruh opsi memuat tiga ruang kerja interaktif penuh, enam bab Laporan Resmi, dan grafik Waterfall 6 langkah.</p>
+        </div>
+        <div class="mode-switch" role="group" aria-label="Pilih tampilan perbandingan">
+          <button type="button" class="mode-btn" id="btn-cards" aria-pressed="true">Kartu Galeri</button>
+          <button type="button" class="mode-btn" id="btn-matrix" aria-pressed="false">Tabel Matriks</button>
+        </div>
+      </div>
+
+      <div class="palette-lock" aria-label="Palet warna bersama">
+        <span>Palet bersama:</span>
+        <span class="swatch"><span class="chip" style="background:#F4F6F9;"></span>#F4F6F9</span>
+        <span class="swatch"><span class="chip" style="background:#FFFFFF;"></span>#FFFFFF</span>
+        <span class="swatch"><span class="chip" style="background:#0F172A;"></span>#0F172A</span>
+        <span class="swatch"><span class="chip" style="background:#1E3A5F;"></span>#1E3A5F</span>
+        <span class="swatch"><span class="chip" style="background:#2563EB;"></span>#2563EB</span>
+        <span class="swatch"><span class="chip" style="background:#0F6B43;"></span>#0F6B43 (versus)</span>
+        <span class="swatch"><span class="chip" style="background:#B42318;"></span>#B42318 (versus)</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="konten-utama">
+    <div class="container">
+      <section id="sec-cards" class="cards-grid" aria-label="Lima opsi revamp UI/UX">
+        <article class="opt-card">
+          <div class="opt-top">
+            <div class="opt-num">Opsi 01</div>
+            <h2 class="opt-name" style="font-family:'Plus Jakarta Sans',sans-serif; font-weight:700;">Swiss Precision Ledger</h2>
+            <p class="opt-sub">Grid garis presisi 1 px kontras tegas, rel kiri biru kelasi gelap, angka monospace murni.</p>
+            <div class="font-sample">
+              <span style="font-family:'Plus Jakarta Sans',sans-serif; font-weight:600;">Plus Jakarta Sans</span>
+              <span class="sample-num" style="font-family:'IBM Plex Mono',monospace;">Rp 4.675.000.000</span>
+            </div>
+            <div class="mini-layout" aria-hidden="true">
+              <div class="ml-rail-dark"><span></span><span></span><span></span></div>
+              <div class="ml-body">
+                <div class="ml-bar-light"></div>
+                <div class="ml-split"><span></span><span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="opt-body">
+            <ul class="spec-ul">
+              <li><strong>Pasangan Huruf</strong>Plus Jakarta Sans (UI dan judul) + IBM Plex Mono (seluruh nominal dan kode akun).</li>
+              <li><strong>Kontras dan Tata Letak</strong>Batas garis 1 px #CBD5E1 tanpa bayangan, rel kiri gelap dapat diciutkan, KPI asimetris 1 hero + 3 ringkas, tabel berdampingan dengan inspektor menyatu.</li>
+            </ul>
+            <div class="opt-cta-wrap">
+              <a class="open-btn" href="opsi-1-swiss-ledger.html">Buka Opsi 1: Swiss Precision Ledger</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-top">
+            <div class="opt-num">Opsi 02</div>
+            <h2 class="opt-name" style="font-family:'Newsreader',Georgia,serif; font-weight:700;">Editorial Executive Dossier</h2>
+            <p class="opt-sub">Ruang napas lega, rel kiri terang beraksen pita biru 3 px, laci inspektor geser dari kanan.</p>
+            <div class="font-sample">
+              <span style="font-family:'Newsreader',Georgia,serif; font-weight:600; font-size:1rem;">Newsreader</span>
+              <span class="sample-num" style="font-family:'DM Sans',sans-serif;">Rp 4.675.000.000</span>
+            </div>
+            <div class="mini-layout" aria-hidden="true">
+              <div class="ml-rail-light"><span></span><span></span><span></span></div>
+              <div class="ml-body">
+                <div class="ml-bar-light"></div>
+                <div class="ml-full"></div>
+              </div>
+            </div>
+          </div>
+          <div class="opt-body">
+            <ul class="spec-ul">
+              <li><strong>Pasangan Huruf</strong>Newsreader (judul laporan dan angka KPI eksekutif) + DM Sans (tabel, formulir, navigasi).</li>
+              <li><strong>Kontras dan Tata Letak</strong>Rel kiri putih kontras tajam dengan penanda pita kiri 3 px, tabel 5 FAT dan grafik Waterfall tampil selebar penuh, inspektor membuka sebagai laci geser kanan.</li>
+            </ul>
+            <div class="opt-cta-wrap">
+              <a class="open-btn" href="opsi-2-editorial-dossier.html">Buka Opsi 2: Editorial Executive Dossier</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-top is-dark">
+            <div class="opt-num">Opsi 03</div>
+            <h2 class="opt-name" style="font-family:'IBM Plex Sans',sans-serif; font-weight:700;">High-Contrast Analytical Terminal</h2>
+            <p class="opt-sub">Bilah atas jangkar biru kelasi pekat #132844, kepadatan tinggi, split-view permanen 65/35.</p>
+            <div class="font-sample">
+              <span style="font-family:'IBM Plex Sans',sans-serif; font-weight:600;">IBM Plex Sans</span>
+              <span class="sample-num" style="font-family:'JetBrains Mono',monospace;">+Rp 80.000.000</span>
+            </div>
+            <div class="mini-layout" aria-hidden="true">
+              <div class="ml-body">
+                <div class="ml-bar-dark"></div>
+                <div class="ml-split"><span></span><span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="opt-body">
+            <ul class="spec-ul">
+              <li><strong>Pasangan Huruf</strong>IBM Plex Sans (UI dan label analitik) + JetBrains Mono (nominal, persen, selisih versus).</li>
+              <li><strong>Kontras dan Tata Letak</strong>Navbar atas gelap pekat memuat ruang kerja sekaligus pemilih unit tunggal, zebra striping halus pada tabel, dan split-view 65%/35% permanen.</li>
+            </ul>
+            <div class="opt-cta-wrap">
+              <a class="open-btn" href="opsi-3-analytical-terminal.html">Buka Opsi 3: Analytical Terminal</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-top">
+            <div class="opt-num">Opsi 04</div>
+            <h2 class="opt-name" style="font-family:'Manrope',sans-serif; font-weight:800;">Structured Command Workspace</h2>
+            <p class="opt-sub">Rel kiri dua zona berstatus kas nyata, command strip atas, dan daftar isi 6 bab vertikal.</p>
+            <div class="font-sample">
+              <span style="font-family:'Manrope',sans-serif; font-weight:700;">Manrope</span>
+              <span class="sample-num" style="font-family:'Source Sans 3',sans-serif;">Rp 2.038.400.000</span>
+            </div>
+            <div class="mini-layout" aria-hidden="true">
+              <div class="ml-rail-dark"><span></span><span></span><span></span></div>
+              <div class="ml-body">
+                <div class="ml-bar-light"></div>
+                <div class="ml-book"><span></span><span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="opt-body">
+            <ul class="spec-ul">
+              <li><strong>Pasangan Huruf</strong>Manrope (judul dan KPI geometris) + Source Sans 3 (tabel dan bacaan narasi temuan).</li>
+              <li><strong>Kontras dan Tata Letak</strong>Rel kiri dua zona (Ruang Kerja + Cakupan Entitas berindikator kas), command strip kontekstual di atas, dan Ruang 3 memakai daftar isi 6 bab vertikal di sisi kiri dokumen.</li>
+            </ul>
+            <div class="opt-cta-wrap">
+              <a class="open-btn" href="opsi-4-command-workspace.html">Buka Opsi 4: Command Workspace</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="opt-card">
+          <div class="opt-top">
+            <div class="opt-num">Opsi 05</div>
+            <h2 class="opt-name" style="font-family:'Sora',sans-serif; font-weight:700;">Minimalist Focus Canvas</h2>
+            <p class="opt-sub">Navbar atas tunggal tanpa rel samping desktop, blok tonal #EDF2F7 vs #FFFFFF, kanvas 100% lapang.</p>
+            <div class="font-sample">
+              <span style="font-family:'Sora',sans-serif; font-weight:600;">Sora</span>
+              <span class="sample-num" style="font-family:'Public Sans',sans-serif;">Rp 220.272.000</span>
+            </div>
+            <div class="mini-layout" aria-hidden="true">
+              <div class="ml-body">
+                <div class="ml-bar-light"></div>
+                <div class="ml-full"></div>
+              </div>
+            </div>
+          </div>
+          <div class="opt-body">
+            <ul class="spec-ul">
+              <li><strong>Pasangan Huruf</strong>Sora (judul modern terstruktur) + Public Sans (UI dan tabel berstandar keterbacaan tinggi).</li>
+              <li><strong>Kontras dan Tata Letak</strong>Tanpa rel samping di desktop (unit dipilih lewat tombol unit di navbar atas), pemisahan seksi berbasis blok tonal lembut, dan laci inspektor geser dari kanan.</li>
+            </ul>
+            <div class="opt-cta-wrap">
+              <a class="open-btn" href="opsi-5-focus-canvas.html">Buka Opsi 5: Minimalist Focus Canvas</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section id="sec-matrix" class="matrix-wrap" aria-label="Tabel matriks perbandingan lima opsi revamp" hidden>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Dimensi</th>
+                <th scope="col">Opsi 1: Swiss Ledger</th>
+                <th scope="col">Opsi 2: Editorial Dossier</th>
+                <th scope="col">Opsi 3: Analytical Terminal</th>
+                <th scope="col">Opsi 4: Command Workspace</th>
+                <th scope="col">Opsi 5: Focus Canvas</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Pasangan Font</th>
+                <td>Plus Jakarta Sans + IBM Plex Mono</td>
+                <td>Newsreader + DM Sans</td>
+                <td>IBM Plex Sans + JetBrains Mono</td>
+                <td>Manrope + Source Sans 3</td>
+                <td>Sora + Public Sans</td>
+              </tr>
+              <tr>
+                <th scope="row">Struktur Navigasi</th>
+                <td>Rel kiri gelap #1E3A5F dapat diciutkan</td>
+                <td>Rel kiri putih terang berpita aktif 3 px</td>
+                <td>Navbar atas gelap #132844 (tanpa rel kiri)</td>
+                <td>Rel kiri dua zona berstatus kas nyata</td>
+                <td>Navbar atas tunggal terang (kanvas 100%)</td>
+              </tr>
+              <tr>
+                <th scope="row">Pola Inspektor</th>
+                <td>Dock kanan menyatu berbatas 1 px</td>
+                <td>Laci geser kanan (slide-over drawer)</td>
+                <td>Split-view permanen 65% / 35%</td>
+                <td>Dock kanan + daftar isi 6 bab vertikal di Ruang 3</td>
+                <td>Laci geser kanan (slide-over drawer)</td>
+              </tr>
+              <tr>
+                <th scope="row">Karakter Kontras</th>
+                <td>Garis tipis 1 px tegas, kepadatan tinggi</td>
+                <td>Ruang napas lega, lembaran dossier halus</td>
+                <td>Jangkar atas pekat, zebra striping tabel</td>
+                <td>Komando terstruktur ala buku laporan direksi</td>
+                <td>Blok tonal #EDF2F7 vs #FFFFFF minim garis</td>
+              </tr>
+              <tr>
+                <th scope="row">Tautan Langsung</th>
+                <td><a class="tbl-link" href="opsi-1-swiss-ledger.html">Buka Opsi 1</a></td>
+                <td><a class="tbl-link" href="opsi-2-editorial-dossier.html">Buka Opsi 2</a></td>
+                <td><a class="tbl-link" href="opsi-3-analytical-terminal.html">Buka Opsi 3</a></td>
+                <td><a class="tbl-link" href="opsi-4-command-workspace.html">Buka Opsi 4</a></td>
+                <td><a class="tbl-link" href="opsi-5-focus-canvas.html">Buka Opsi 5</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="baseline-note" aria-label="Fitur standar yang hadir di seluruh opsi">
+        <h2>Fitur Wajib yang Konsisten pada Seluruh Lima Opsi Revamp</h2>
+        <ul class="baseline-list">
+          <li>Pemilih unit tunggal hanya di navbar (rel kiri atau bilah atas) tanpa dropdown duplikat di bilah konteks.</li>
+          <li>Kontrol waktu kontekstual: preset cepat dan tanggal bebas di Ruang 1; segmen Siklus, Periode adaptif, dan PDF hanya di Ruang 2 dan 3.</li>
+          <li>Ruang 3 memuat 6 bab lengkap termasuk SVG Waterfall 6 langkah dengan garis penghubung dan interaksi klik batang.</li>
+          <li>Pewarnaan hijau dan merah hanya pada kolom pembanding versus; nilai kosong tampil "n.a." dibedakan dari "Rp 0".</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="container foot-flex">
+      <span>PROTOTYPE · Galeri Revamp 5 Opsi · Data Contoh (Prototype)</span>
+      <span>veriFAT Web · induk_group_01</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const btnCards = document.getElementById("btn-cards");
+      const btnMatrix = document.getElementById("btn-matrix");
+      const secCards = document.getElementById("sec-cards");
+      const secMatrix = document.getElementById("sec-matrix");
+      function setMode(m) {
+        const isC = m === "cards";
+        btnCards.setAttribute("aria-pressed", String(isC));
+        btnMatrix.setAttribute("aria-pressed", String(!isC));
+        secCards.hidden = !isC;
+        secMatrix.hidden = isC;
+      }
+      btnCards.addEventListener("click", function () { setMode("cards"); });
+      btnMatrix.addEventListener("click", function () { setMode("matrix"); });
+    })();
+  </script>
+</body>
+</html>

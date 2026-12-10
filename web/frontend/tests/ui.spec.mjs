@@ -1,0 +1,1325 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+const DIST = path.join(ROOT, "dist");
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  process.env.VERIFAT_TEST_BROWSER,
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+].filter(Boolean);
+
+function findBrowser() {
+  for (const p of CHROME_CANDIDATES) {
+    if (p && fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+function buildMockFixtures() {
+  const columns = [
+    { key: "value", label: "Aktual", is_versus: false },
+    { key: "prior", label: "Periode Lalu", is_versus: false },
+    { key: "budget", label: "Anggaran", is_versus: false },
+    { key: "forecast", label: "Prakiraan", is_versus: false },
+    { key: "prior_year", label: "Tahun Lalu", is_versus: false },
+    { key: "delta", label: "BvA", is_versus: true },
+    { key: "bva_pct", label: "BvA (%)", is_versus: true },
+    { key: "fva", label: "FvA", is_versus: true },
+    { key: "fva_pct", label: "FvA (%)", is_versus: true },
+    { key: "period_delta", label: "Delta Periode", is_versus: true },
+    { key: "period_delta_pct", label: "Delta Periode (%)", is_versus: true },
+    { key: "yoy", label: "YoY", is_versus: true },
+    { key: "yoy_pct", label: "YoY (%)", is_versus: true },
+    { key: "ytd_actual", label: "YTD Aktual", is_versus: false },
+    { key: "ytd_budget", label: "YTD Anggaran", is_versus: false },
+    { key: "ytd_bva", label: "YTD BvA", is_versus: true },
+    { key: "ytd_yoy_pct", label: "YTD YoY (%)", is_versus: true },
+  ];
+
+  const report = {
+    ready: true,
+    status: "ready",
+    checks: [
+      { label: "Kas akhir neraca dan arus kas", left_idr: "685400000.00", right_idr: "685400000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+      { label: "Aset sama dengan liabilitas dan ekuitas", left_idr: "2400000000.00", right_idr: "2400000000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+      { label: "Laba bersih ke saldo laba", left_idr: "220272000.00", right_idr: "220272000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+      { label: "Arus kas operasi ke EBITDA", left_idr: "305000000.00", right_idr: "305000000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+      { label: "Kontribusi pajak internal", left_idr: "110500000.00", right_idr: "110500000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+      { label: "Kas awal dan kas akhir bulan lalu", left_idr: "610000000.00", right_idr: "610000000.00", diff_idr: "0.00", passed: true, entity_id: "unit_01", period_id: "2026-12" },
+    ],
+    sections: [
+      {
+        key: "Laba_Rugi",
+        title: "Laba Rugi",
+        columns,
+        rows: [
+          { key: "GRP-4100", label: "Pendapatan usaha", unit: "IDR", value: "1480000000.00", budget: "1400000000.00", delta: "80000000.00", bva_pct: "5.71", prior: "1420000000.00", period_delta: "60000000.00", period_delta_pct: "4.23", prior_year: null, yoy: null, yoy_pct: null, ytd_actual: "16200000000.00", ytd_budget: "15800000000.00", ytd_bva: "400000000.00", ytd_yoy_pct: "8.20" },
+          { key: "GRP-5100", label: "HPP Eksternal", unit: "IDR", higher_is_better: false, value: "580000000.00", budget: "560000000.00", delta: "20000000.00", bva_pct: "3.57" },
+          { key: "GRP-5900", label: "HPP Antarunit", unit: "IDR", higher_is_better: false, value: "41600000.00", budget: "42000000.00", delta: "-400000.00", bva_pct: "-0.95" },
+          { key: "GRP-GP", label: "Laba kotor", unit: "IDR", value: "858400000.00", budget: "798000000.00", delta: "60400000.00", bva_pct: "7.57" },
+          { key: "GRP-6100", label: "Beban operasional (OpEx)", unit: "IDR", higher_is_better: false, value: "576000000.00", budget: "533000000.00", delta: "43000000.00", bva_pct: "8.07" },
+          { key: "GRP-EBIT", label: "Laba usaha (EBIT)", unit: "IDR", value: "282400000.00", budget: "265000000.00", delta: "17400000.00", bva_pct: "6.57" },
+          { key: "GRP-INT", label: "Beban bunga pinjaman", unit: "IDR", value: "0.00", budget: "0.00", delta: "0.00", bva_pct: "0.00", prior_year: null, yoy: null, yoy_pct: null },
+          { key: "GRP-7100", label: "Estimasi pajak", unit: "IDR", higher_is_better: false, value: "62128000.00", budget: "58300000.00", delta: "3828000.00", bva_pct: "6.57" },
+          { key: "GRP-NI", label: "Laba bersih", unit: "IDR", value: "220272000.00", budget: "206700000.00", delta: "13572000.00", bva_pct: "6.57" },
+          { key: "GRP-NM", label: "Margin laba bersih", unit: "%", value: "14.88", budget: "14.76", delta: "0.12", bva_pct: "0.12", bva_pct_unit: "poin persentase" },
+        ],
+      },
+      {
+        key: "Arus_Kas",
+        title: "Arus Kas",
+        columns,
+        rows: [
+          { key: "CF-IN", label: "Penerimaan kas dari pelanggan", unit: "IDR", value: "1450000000.00", budget: "1380000000.00", delta: "70000000.00", bva_pct: "5.07" },
+          { key: "CF-HPP", label: "Pembayaran ke pemasok dan HPP", unit: "IDR", higher_is_better: false, value: "-590000000.00", budget: "-570000000.00", delta: "-20000000.00", bva_pct: "3.51" },
+          { key: "CF-OPEX", label: "Pembayaran beban operasional", unit: "IDR", higher_is_better: false, value: "-495000000.00", budget: "-470000000.00", delta: "-25000000.00", bva_pct: "5.32" },
+          { key: "CF-TAXWC", label: "Pembayaran pajak dan modal kerja", unit: "IDR", higher_is_better: false, value: "-60000000.00", budget: "-60000000.00", delta: "0.00", bva_pct: "0.00" },
+          { key: "CF-CFO", label: "Arus kas bersih operasi (CFO)", unit: "IDR", value: "305000000.00", budget: "280000000.00", delta: "25000000.00", bva_pct: "8.93" },
+          { key: "CF-CFI", label: "Aktivitas investasi (CapEx)", unit: "IDR", value: "-85000000.00", budget: "-90000000.00", delta: "5000000.00", bva_pct: "5.56" },
+          { key: "CF-CFF", label: "Aktivitas pendanaan", unit: "IDR", value: "0.00", budget: "0.00", delta: "0.00", bva_pct: "0.00" },
+          { key: "CF-FCF", label: "Arus kas bebas (FCF)", unit: "IDR", value: "220000000.00", budget: "190000000.00", delta: "30000000.00", bva_pct: "15.79" },
+          { key: "CF-NET", label: "Kenaikan / (penurunan) bersih kas", unit: "IDR", value: "220000000.00", budget: "190000000.00", delta: "30000000.00", bva_pct: "15.79" },
+          { key: "CF-BEGIN", label: "Saldo kas awal periode", unit: "IDR", value: "465400000.00", budget: "450000000.00", delta: "15400000.00", bva_pct: "3.42" },
+          { key: "CF-END", label: "Saldo kas akhir periode", unit: "IDR", value: "685400000.00", budget: "640000000.00", delta: "45400000.00", bva_pct: "7.09" },
+          { key: "CF-CONV", label: "Rasio konversi kas", unit: "%", value: "108.00", budget: "105.00", delta: "3.00", bva_pct: "3.00", bva_pct_unit: "poin persentase" },
+          { key: "CF-RUN", label: "Ketahanan kas harian", unit: "hari", value: "23.0", budget: "20.0", delta: "3.0", bva_pct: "15.00" },
+        ],
+      },
+      {
+        key: "Proyeksi_Kas",
+        title: "Proyeksi Kas",
+        period_ids: ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"],
+        columns: [
+          { key: "value", label: "Bulan +1", is_versus: false },
+          { key: "budget", label: "Anggaran", is_versus: false },
+          { key: "delta", label: "BvA", is_versus: true },
+          { key: "fof_series", label: "FoF", is_versus: true },
+        ],
+        rows: [
+          { key: "CP-OPEN", label: "Saldo kas awal proyeksi", unit: "IDR", value: null, budget: "685400000.00", delta: "0.00", series: ["685400000.00", "720000000.00", "745000000.00", "760000000.00", "785000000.00", "1389011113.00"], fof_series: ["0.00"] },
+          { key: "CP-IN", label: "Penerimaan kas proyeksi", unit: "IDR", value: null, budget: "1500000000.00", delta: "20000000.00", series: ["1520000000.00", "1550000000.00", "1580000000.00", "1610000000.00", "1640000000.00", "1690000000.00"], fof_series: ["20000000.00"] },
+          { key: "CP-OUT", label: "Pengeluaran kas proyeksi", unit: "IDR", higher_is_better: false, value: null, budget: "-1485400000.00", delta: "0.00", series: ["-1485400000.00", "-1525000000.00", "-1565000000.00", "-1585000000.00", "-1615000000.00", "-1640000000.00"], fof_series: ["-5000000.00"] },
+          { key: "CP-NET", label: "Arus kas bersih proyeksi", unit: "IDR", value: null, budget: "14600000.00", delta: "20000000.00", series: ["34600000.00", "25000000.00", "15000000.00", "25000000.00", "25000000.00", "50000000.00"], fof_series: ["15000000.00"] },
+          { key: "CP-END", label: "Proyeksi kas akhir", unit: "IDR", value: null, budget: "690000000.00", delta: "30000000.00", series: ["720000000.00", "745000000.00", "760000000.00", "785000000.00", "1389011113.00", "1439011113.00"], fof_series: ["15000000.00"] },
+          { key: "CP-FLR", label: "Lantai kas minimum 14H", unit: "IDR", value: null, budget: "420000000.00", delta: "0.00", series: ["420000000.00", "420000000.00", "425000000.00", "425000000.00", "430000000.00", "430000000.00"], fof_series: ["0.00"] },
+          { key: "CP-BUF", label: "Buffer di atas batas minimum 14H", unit: "IDR", value: null, budget: "270000000.00", delta: "30000000.00", series: ["300000000.00", "325000000.00", "335000000.00", "360000000.00", "959011113.00", "1009011113.00"], fof_series: ["15000000.00"] },
+        ],
+      },
+      {
+        key: "Neraca",
+        title: "Neraca",
+        columns,
+        rows: [
+          { key: "BS-CASH", label: "Kas dan setara kas", unit: "IDR", value: "685400000.00", budget: "640000000.00", delta: "45400000.00", bva_pct: "7.09" },
+          { key: "BS-TA", label: "Total aset", unit: "IDR", value: "2400000000.00", budget: "2350000000.00", delta: "50000000.00", bva_pct: "2.13" },
+          { key: "BS-TLE", label: "Total liabilitas dan ekuitas", unit: "IDR", value: "2400000000.00", budget: "2350000000.00", delta: "50000000.00", bva_pct: "2.13" },
+        ],
+      },
+      {
+        key: "Pajak",
+        title: "Pajak",
+        columns,
+        rows: [
+          { key: "TX-TTC", label: "Total kontribusi pajak", unit: "IDR", value: "110500000.00", budget: "108000000.00", delta: "-2500000.00", bva_pct: "-2.31" },
+          { key: "TX-PPH", label: "Estimasi PPh badan", unit: "IDR", value: "62128000.00", budget: "60000000.00", delta: "-2128000.00", bva_pct: "-3.55" },
+          { key: "TX-PPN-NET", label: "PPN neto", unit: "IDR", value: "48372000.00", budget: "48000000.00", delta: "-372000.00", bva_pct: "-0.78" },
+          { key: "PAID-PPH_BADAN", label: "Setoran PPh badan", unit: "IDR", value: "62128000.00", filing_status: "Tercatat internal" },
+        ],
+      },
+    ],
+    comparison: {
+      flow_prior_label: "November 2026",
+      flow_prior_short: "MoM",
+      neraca_3p: {
+        labels: ["2026-10", "2026-11", "2026-12"],
+        rows: {
+          "GRP-1110": [null, "610000000.00", "685400000.00"],
+          "GRP-1000": ["2280000000.00", "2340000000.00", "2400000000.00"],
+          "GRP-2300": ["2280000000.00", "2340000000.00", "2400000000.00"],
+        },
+      },
+      trend_series: {
+        title_suffix: "6 Bulan Aktual",
+        labels: ["Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
+        rev_jt: [1320, null, 1380, 1410, 1420, 1480],
+        ni_jt: [185, null, 195, 205, 210, 220.3],
+        ebitda_margin: [21.5, null, 22.1, 22.8, 23.0, 23.4],
+        cfo_jt: [240, null, 260, 275, 290, 305],
+        conv_pct: [82, null, 85, 86, 87, 88],
+      },
+    },
+    analyst_tables: [
+      { title: "Modal kerja dan belanja modal", columns: ["Unit", "Pos", "Aktual"], rows: [["Unit 01", "Piutang", "320000000.00"]] },
+    ],
+    simulation_inputs: { kind: "unit", scopes: ["2026-12", "YTD"], default_scope: "2026-12" },
+  };
+
+  const draft = {
+    notes: "",
+    row_notes: {},
+    findings: {
+      Laba_Rugi: [
+        { selected: true, priority: "Tinggi", topic: "Pendapatan melampaui anggaran", finding: "Pendapatan usaha mencapai Rp 1.480.000.000 atau unggul Rp 80.000.000 dari anggaran bulanan.", recommendation: "Pertahankan alokasi kapasitas katering akhir tahun pada kuartal pertama 2027.", pic_target: "Manajer Operasi · 20 Des", evidence: "GRP-4100" },
+        { selected: false, priority: "Pantau", topic: "Beban bunga nol", finding: "Tidak terdapat beban bunga pinjaman pada periode Desember 2026.", recommendation: "Pertahankan pembiayaan operasional dari kas internal.", pic_target: "Tim Kas · 31 Des", evidence: "GRP-INT" },
+        { selected: false, priority: "Pantau", topic: "Margin terjaga", finding: "Margin laba bersih tercatat sebesar 14,88% sesuai target.", recommendation: "Evaluasi biaya bahan baku secara berkala tiap bulan.", pic_target: "Tim Pengadaan · 15 Jan", evidence: "GRP-NPM" },
+        { selected: false, priority: "Pantau", topic: "Laba usaha meningkat", finding: "Laba usaha mencapai Rp 282.400.000 pada bulan Desember.", recommendation: "Pertahankan pengendalian lembur operasional di seluruh gerai.", pic_target: "Kepala Gerai · 15 Jan", evidence: "GRP-EBIT" },
+      ],
+    },
+    corrections: [],
+    simulation: {},
+  };
+
+  const state = {
+    revision: 0,
+    conflictNextDraft: false,
+    idempotencyHeaders: [],
+    session: {
+      user_id: "u1",
+      username: "analis_uji",
+      full_name: "Analis Uji",
+      company_id: "induk_group_01",
+      permissions: ["read", "edit", "approve", "run", "publish"],
+      scopes: [
+        { company_id: "induk_group_01", entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", is_group: false, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02", "2026-01"] },
+        { company_id: "induk_group_01", entity_id: "induk_group_01", entity_name: "Konsolidasi Grup", is_group: true, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-09", "2026-06", "2026-03"] },
+      ],
+    },
+    overview: {
+      company_id: "induk_group_01",
+      entity_id: "unit_01",
+      entity_name: "Unit 01 Kuliner dan Restoran",
+      is_group: false,
+      as_of: "2026-12-31",
+      start_date: "2026-01-01",
+      end_date: "2026-12-31",
+      summary: {
+        liquid_cash_idr: "685400000.00",
+        cash_floor_14d_idr: "420000000.00",
+        buffer_above_floor_idr: "265400000.00",
+        peak_daily_burn_idr: "30000000.00",
+        runway_days: "23.0",
+        cash_band: "green",
+        period_cash_in_idr: "1480000000.00",
+        period_cash_out_idr: "1175000000.00",
+        period_net_cash_idr: "305000000.00",
+      },
+      units: [
+        { entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", liquid_cash_idr: "685400000.00", cash_floor_14d_idr: "420000000.00", runway_days: "23.0", cash_band: "green" },
+        { entity_id: "unit_02", entity_name: "Unit 02 Perdagangan Ritel Modern", liquid_cash_idr: "412800000.00", cash_floor_14d_idr: "460000000.00", runway_days: "13.0", cash_band: "red" },
+      ],
+      weekly_series: [
+        { week_start_date: "2026-12-15", week_end_date: "2026-12-21", period_id: "2026-12", opening_balance: "640000000.00", cash_in: "360000000.00", cash_out: "330000000.00", net_cash: "30000000.00", closing_balance: "670000000.00", peak_daily_burn: "30000000.00", runway_days: "22.3" },
+        { week_start_date: "2026-12-22", week_end_date: "2026-12-28", period_id: "2026-12", opening_balance: "670000000.00", cash_in: "380000000.00", cash_out: "364600000.00", net_cash: "15400000.00", closing_balance: "685400000.00", peak_daily_burn: "30000000.00", runway_days: "23.0" },
+      ],
+      daily_series: [
+        { date: "2026-12-30", opening_balance: "675000000.00", cash_in: "52000000.00", cash_out: "46000000.00", net_cash: "6000000.00", closing_balance: "681000000.00" },
+        { date: "2026-12-31", opening_balance: "681000000.00", cash_in: "54400000.00", cash_out: "50000000.00", net_cash: "4400000.00", closing_balance: "685400000.00" },
+      ],
+    },
+    payables: {
+      company_id: "induk_group_01",
+      entity_id: "unit_01",
+      entity_name: "Unit 01 Kuliner dan Restoran",
+      is_group: false,
+      as_of: "2026-12-31",
+      status_filter: "all",
+      search_query: "",
+      summary: {
+        total_open_idr: "211300000.00",
+        total_open_count: 2,
+        overdue_idr: "148500000.00",
+        overdue_count: 1,
+        due_7d_idr: "62800000.00",
+        due_7d_count: 1,
+        paid_idr: "0.00",
+        paid_count: 0,
+        ledger_open_ap_idr: "211300000.00",
+        ledger_overdue_ap_idr: "148500000.00",
+      },
+      monthly_spend_ap: [],
+      invoices: [
+        { invoice_id: "INV-01", entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", purchase_date: "2026-11-10", supplier_name: "PT Pangan Nusantara", item_category: "Bahan Baku", item_name: "Beras dan Minyak", amount_idr: "148500000.00", term_days: 30, due_date: "2026-12-10", status: "open", aging_bucket: "overdue", days_overdue: 21, paid_date: null },
+        { invoice_id: "INV-02", entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", purchase_date: "2026-12-06", supplier_name: "PT Kemasan Lestari", item_category: "Kemasan", item_name: "Kotak Katering", amount_idr: "62800000.00", term_days: 30, due_date: "2027-01-05", status: "open", aging_bucket: "due_7d", days_overdue: 0, paid_date: null },
+      ],
+    },
+    work: {
+      revision: 0,
+      source_stamp: "stamp-01",
+      draft,
+      report,
+      ledger: [{ account: "KAS", party: "unit_01", label: "Kas Operasional", source: "685400000.00", effective: "685400000.00" }],
+      adjustments: [],
+      publications: [{ id: "pub-v1", version: 1, verified_at: "2026-12-28T10:00:00Z", needs_review: true }],
+      dependencies: [],
+      latest_runs: [{ id: "run-01", revision: 0, ready: true, pdf: true, issues: [] }],
+    },
+    publicationV1: {
+      id: "pub-v1",
+      version: 1,
+      verified_at: "2026-12-28T10:00:00Z",
+      needs_review: true,
+      pdf: true,
+      kpis: [
+        { key: "GRP-4100", label: "Pendapatan usaha", value: "1480000000.00", unit: "IDR", delta: "80000000.00", delta_pct: "5.71", is_versus_delta: true },
+        { key: "GRP-NI", label: "Laba bersih", value: "220272000.00", unit: "IDR", delta: "13572000.00", delta_pct: "6.57", is_versus_delta: true },
+        { key: "CF-END", label: "Kas akhir", value: "685400000.00", unit: "IDR", delta: "45400000.00", delta_pct: "7.09", is_versus_delta: true },
+        { key: "BS-TA", label: "Total aset", value: "2400000000.00", unit: "IDR", delta: "50000000.00", delta_pct: "2.13", is_versus_delta: true },
+      ],
+      profit_flow: [
+        { key: "GRP-4100", label: "Penjualan", value: "1480000000.00", kind: "total" },
+        { key: "GRP-5100", label: "HPP Eksternal", value: "-580000000.00", kind: "delta" },
+        { key: "GRP-5900", label: "HPP Antarunit", value: "-41600000.00", kind: "delta" },
+        { key: "GRP-6100", label: "OpEx", value: "-576000000.00", kind: "delta" },
+        { key: "GRP-7100", label: "Pajak", value: "-62128000.00", kind: "delta" },
+        { key: "GRP-NI", label: "Laba Bersih", value: "220272000.00", kind: "total" },
+      ],
+      report,
+      draft,
+      receipt: { status: "MATCHED" },
+    },
+  };
+  return state;
+}
+
+class CDP {
+  constructor(url) {
+    this.url = url;
+    this.id = 0;
+    this.pending = new Map();
+    this.events = [];
+  }
+  async connect() {
+    this.ws = new WebSocket(this.url);
+    await new Promise((res, rej) => {
+      this.ws.addEventListener("open", res);
+      this.ws.addEventListener("error", rej);
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && this.pending.has(m.id)) {
+        const { res, rej } = this.pending.get(m.id);
+        this.pending.delete(m.id);
+        if (m.error) rej(new Error(m.error.message));
+        else res(m.result);
+      } else if (m.method) {
+        this.events.push(m);
+      }
+    });
+  }
+  send(method, params = {}) {
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async evalJS(body) {
+    const r = await this.send("Runtime.evaluate", {
+      expression: `(async () => { ${body} })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (r.exceptionDetails) {
+      throw new Error(r.exceptionDetails.text + " " + JSON.stringify(r.exceptionDetails.exception));
+    }
+    return r.result?.value;
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+async function waitPort(port) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/list`);
+      if (r.ok) return await r.json();
+    } catch {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error("Chrome CDP port failed to open");
+}
+
+function countPdfPages(base64Pdf) {
+  const txt = Buffer.from(base64Pdf, "base64").toString("latin1");
+  const matches = txt.match(/\/Type\s*\/Page\b/g);
+  return matches ? matches.length : 0;
+}
+
+function collectFiles(dir, exts) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectFiles(full, exts));
+    else if (exts.some((e) => entry.name.endsWith(e))) out.push(full);
+  }
+  return out;
+}
+
+test("higiene bahasa dan anti-slop kode produksi (nol em/en dash, nol emoji, nol label PROTOTYPE)", () => {
+  const files = [path.join(ROOT, "index.html"), ...collectFiles(path.join(ROOT, "src"), [".ts", ".css"])];
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  for (const f of files) {
+    const txt = fs.readFileSync(f, "utf8");
+    assert.equal(txt.includes("\u2014"), false, `${f} mengandung em-dash`);
+    assert.equal(txt.includes("\u2013"), false, `${f} mengandung en-dash`);
+    assert.equal(emojiRe.test(txt), false, `${f} mengandung emoji`);
+    assert.equal(txt.includes("PROTOTYPE"), false, `${f} masih mengandung teks PROTOTYPE`);
+  }
+});
+
+test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 6 bab Reporting, konflik 409, versus, PDF", async () => {
+  const chromePath = findBrowser();
+  assert.ok(chromePath, "Peramban Chrome/Edge tidak ditemukan");
+  assert.ok(fs.existsSync(path.join(DIST, "index.html")), "dist/index.html belum dibangun");
+
+  const fx = buildMockFixtures();
+  const server = http.createServer(async (req, res) => {
+    const urlObj = new URL(req.url, "http://127.0.0.1");
+    const pathname = urlObj.pathname;
+
+    if (pathname.startsWith("/api/v1/")) {
+      let bodyStr = "";
+      for await (const chunk of req) bodyStr += chunk;
+      const body = bodyStr ? JSON.parse(bodyStr) : null;
+      const reply = (status, data) => {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(data));
+      };
+
+      if (pathname === "/api/v1/auth/login" && req.method === "POST") {
+        if (body?.password === "salah123") return reply(401, { detail: "Nama pengguna atau kata sandi salah." });
+        return reply(200, { access_token: "tok-uji", token_type: "bearer", expires_at: "2026-12-31T23:59:59Z", session: fx.session });
+      }
+      if (req.headers.authorization !== "Bearer tok-uji") {
+        return reply(401, { detail: "Token tidak sah." });
+      }
+      if (pathname === "/api/v1/auth/logout") return reply(200, { revoked: true });
+      if (pathname.endsWith("/overview")) return reply(200, fx.overview);
+      if (pathname.endsWith("/payables")) {
+        const search = (urlObj.searchParams.get("search") || "").toLowerCase();
+        const filtered = fx.payables.invoices.filter((i) => !search || i.supplier_name.toLowerCase().includes(search));
+        return reply(200, { ...fx.payables, search_query: search, invoices: filtered });
+      }
+      if (/\/work\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        if (pathname.includes("/induk_group_01/induk_group_01/")) {
+          return reply(200, {
+            ...fx.work,
+            report: {
+              ...fx.work.report,
+              group_matrix: [
+                { key: "unit_01", label: "Unit 01 Kuliner dan Restoran", kind: "unit", revenue: "1480000000.00", revenue_share_pct: "35.00", net_income: "220272000.00", net_margin_pct: "14.88", ending_cash: "685400000.00" },
+                { key: "unit_02", label: "Unit 02 Perdagangan Ritel Modern", kind: "unit", revenue: "1800000000.00", revenue_share_pct: "42.55", net_income: "180000000.00", net_margin_pct: "10.00", ending_cash: "412800000.00" },
+                { key: "unit_03", label: "Unit 03 Jasa Konsultasi", kind: "unit", revenue: "950000000.00", revenue_share_pct: "22.45", net_income: "190000000.00", net_margin_pct: "20.00", ending_cash: "520000000.00" },
+                { key: "eliminasi", label: "Eliminasi Antarunit", kind: "elimination", revenue: "-160000000.00", revenue_share_pct: null, net_income: "0.00", net_margin_pct: null, ending_cash: "0.00" },
+                { key: "total", label: "Total Konsolidasi", kind: "total", revenue: "4070000000.00", revenue_share_pct: "100.00", net_income: "590272000.00", net_margin_pct: "14.50", ending_cash: "1618200000.00" },
+              ],
+            },
+          });
+        }
+        return reply(200, fx.work);
+      }
+      if (pathname.endsWith("/draft") && req.method === "PUT") {
+        if (fx.conflictNextDraft) {
+          fx.conflictNextDraft = false;
+          return reply(409, { detail: "Draf telah berubah di sesi lain." });
+        }
+        fx.work.draft = body.draft;
+        fx.work.revision += 1;
+        return reply(200, { revision: fx.work.revision });
+      }
+      if (pathname.endsWith("/simulate") && req.method === "POST") {
+        return reply(200, {
+          label: "Simulasi",
+          is_simulation: true,
+          kind: "unit",
+          scope: body.assumptions.scope,
+          rows: [{ key: "GRP-4100", label: "Pendapatan (Simulasi)", unit: "IDR", baseline: "1480000000.00", adjusted: "1628000000.00", delta: "148000000.00", delta_pct: "10.00" }],
+          sensitivity: { harga_pct: [0, 10], volume_pct: [0, 5], net_income_idr: [["220272000.00", "235000000.00"], ["290000000.00", "310000000.00"]] },
+        });
+      }
+      if (pathname.endsWith("/analyze-findings") && req.method === "POST") {
+        const sec = body?.section || "Laba_Rugi";
+        return reply(200, {
+          findings: {
+            [sec]: [
+              { selected: true, priority: "Tinggi", topic: "Analisis otomatis pendapatan unggul", finding: "Pendapatan usaha melampaui anggaran bulanan sebesar 5,71% pada Desember 2026.", recommendation: "Pertahankan bauran produk dengan margin tertinggi pada kuartal berikutnya.", pic_target: "Kepala Operasi | 15 Jan", evidence: "GRP-4100" },
+              { selected: true, priority: "Sedang", topic: "Pengendalian HPP Eksternal", finding: "HPP Eksternal naik 3,57% di atas anggaran sehingga perlu peninjauan kontrak pemasok.", recommendation: "Negosiasikan ulang harga bahan baku utama untuk periode 2027.", pic_target: "Tim Pengadaan | 20 Jan", evidence: "GRP-5100" },
+              { selected: false, priority: "Pantau", topic: "Efisiensi HPP Antarunit", finding: "HPP Antarunit lebih rendah 0,95% dari anggaran yang ditetapkan.", recommendation: "Pertahankan jadwal pasokan antarunit saat ini.", pic_target: "Tim Logistik | 25 Jan", evidence: "GRP-5900" },
+              { selected: false, priority: "Pantau", topic: "Margin bersih terjaga", finding: "Margin laba bersih tercatat sebesar 14,88% atau unggul 0,12 pp dari target.", recommendation: "Lanjutkan pengendalian beban operasional bulanan.", pic_target: "Tim Keuangan | 31 Jan", evidence: "GRP-NM" },
+            ],
+          },
+          generated_sections: [sec],
+          source: "mock-analyst",
+        });
+      }
+      if (pathname.endsWith("/runs") && req.method === "POST") {
+        fx.idempotencyHeaders.push(req.headers["idempotency-key"]);
+        return reply(200, { id: "run-02", revision: fx.work.revision, ready: true, pdf: body.pdf, issues: [], report: fx.work.report });
+      }
+      if (pathname.includes("/publications/pub-v1")) {
+        return reply(200, fx.publicationV1);
+      }
+      return reply(404, { detail: "Rute uji tidak ditemukan." });
+    }
+
+    const rel = pathname === "/" ? "index.html" : pathname.slice(1);
+    const filePath = path.join(DIST, rel);
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      res.writeHead(404).end();
+      return;
+    }
+    const ct = filePath.endsWith(".js")
+      ? "application/javascript"
+      : filePath.endsWith(".css")
+        ? "text/css"
+        : "text/html";
+    res.writeHead(200, { "Content-Type": ct });
+    res.end(fs.readFileSync(filePath));
+  });
+
+  await new Promise((res) => server.listen(0, "127.0.0.1", res));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const cdpPort = 9450 + Math.floor(Math.random() * 400);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "vf-ui-test-"));
+  const proc = spawn(
+    chromePath,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      `--remote-debugging-port=${cdpPort}`,
+      `--user-data-dir=${userDataDir}`,
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+
+  try {
+    const targets = await waitPort(cdpPort);
+    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+    const cdp = new CDP(pageTarget.webSocketDebuggerUrl);
+    await cdp.connect();
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+
+    const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    const checkLayout = async () =>
+      cdp.evalJS(`
+        const overflow = document.documentElement.scrollWidth - window.innerWidth;
+        const small = [];
+        for (const el of document.querySelectorAll("button, a[href], select, input[type='text'], input[type='password'], input[type='number'], input[type='date']")) {
+          const st = getComputedStyle(el);
+          if (st.display === "none" || st.visibility === "hidden" || el.offsetParent === null) continue;
+          if (el.classList.contains("skip-link")) continue;
+          if (el.classList.contains("kpi-back-icon-btn") || el.classList.contains("kpi-back-opt")) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (r.height < 43.5 || r.width < 43.5) {
+            small.push({ tag: el.tagName, id: el.id, text: (el.innerText || "").slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) });
+          }
+        }
+        return { overflow, small, h1: document.querySelectorAll("h1").length };
+      `);
+
+    // 1. Desktop 1440x900: Login flow + full 3 workspaces + 6 chapters + 409 conflict + versus coloring + PDF gate
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.send("Page.navigate", { url: origin });
+    await waitMs(350);
+
+    // Wrong password -> 401
+    await cdp.evalJS(`
+      document.getElementById("inp-username").value = "analis_uji";
+      document.getElementById("inp-password").value = "salah123";
+      document.getElementById("btn-login-submit").click();
+    `);
+    await waitMs(250);
+    const loginErr = await cdp.evalJS(`return document.body.innerText.includes("kata sandi salah");`);
+    assert.equal(loginErr, true, "Galat login 401 harus tampil");
+
+    // Valid login
+    await cdp.evalJS(`
+      document.getElementById("inp-username").value = "analis_uji";
+      document.getElementById("inp-password").value = "rahasia123";
+      document.getElementById("btn-login-submit").click();
+    `);
+    await waitMs(450);
+
+    const storageClean = await cdp.evalJS(`return localStorage.length === 0 && sessionStorage.length === 0;`);
+    assert.equal(storageClean, true, "Token tidak boleh disimpan di localStorage/sessionStorage");
+
+    // Verify Monitoring (Ruang 1): Opsi B 60:40, diksi batas aman kas 14 hari, kartu KPI persen saja tanpa nominal delta kedua
+    const monOk = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      const noSidebar = document.querySelector("aside.nav-rail") === null;
+      const noEntityDropdown = document.getElementById("ctx-entity") === null;
+      const noCycleInMon = document.querySelector("[data-ctx-cycle]") === null && document.getElementById("ctx-period") === null && document.getElementById("btn-pdf-ya") === null;
+      const hasUnitPopoverBtn = Boolean(document.getElementById("btn-unit-popover"));
+      const noUnitButtonInPulse = document.querySelector("[data-mon-unit]") === null && document.querySelectorAll(".unit-pulse-card").length === 2;
+      const kpiFoots = Array.from(document.querySelectorAll(".kpi-foot")).map((el) => el.innerText);
+      const kpiPctOnly = kpiFoots.length === 4 && kpiFoots.every((f) => f.includes("%") && !f.includes("Rp "));
+      const noRepetitiveHint = !txt.includes("Buka rincian") && !txt.includes("Buka laci rincian");
+      const heroRect = document.querySelector(".kpi-hero-card")?.getBoundingClientRect();
+      const stackRect = document.querySelector(".kpi-compact-stack")?.getBoundingClientRect();
+      const split6040Ok = Boolean(heroRect && stackRect && heroRect.width > stackRect.width * 1.35);
+      const heroNumColor = getComputedStyle(document.querySelector(".kpi-hero-num")).color;
+      const heroFootColor = getComputedStyle(document.querySelector(".kpi-hero-foot")).color;
+      const compactValColor = getComputedStyle(document.querySelector(".kpi-compact-val")).color;
+      const contrastOk = heroNumColor === "rgb(255, 255, 255)" && heroFootColor === "rgb(226, 232, 240)" && compactValColor === "rgb(15, 23, 42)";
+      const dictionClean = txt.includes("di atas batas aman kas") && txt.includes("Tren Saldo Kas Mingguan") && !txt.includes("lantai 14 hari") && !txt.includes("Bagaimana ");
+      return {
+        contentOk: txt.includes("Rp 685.400.000") && txt.includes("PT Pangan Nusantara") && Boolean(document.querySelector("svg.chart-svg")),
+        noSidebar,
+        noEntityDropdown,
+        noCycleInMon,
+        hasUnitPopoverBtn,
+        noUnitButtonInPulse,
+        kpiPctOnly,
+        noRepetitiveHint,
+        split6040Ok,
+        contrastOk,
+        dictionClean
+      };
+    `);
+    assert.deepEqual(monOk, { contentOk: true, noSidebar: true, noEntityDropdown: true, noCycleInMon: true, hasUnitPopoverBtn: true, noUnitButtonInPulse: true, kpiPctOnly: true, noRepetitiveHint: true, split6040Ok: true, contrastOk: true, dictionClean: true });
+
+    // Uji Kartu KPI Interaktif Hibrida: 3D flip rotateX in-place kiri (Opsi B Rel Ikon Kanan, tinggi penuh, nol judul, 1 kolom lega), nol ikon tukar, popover + swap kanan, zero badge wrap 3 viewport, persistensi localStorage & reset
+    const heroFlipCheck = await cdp.evalJS(`
+      const noSwapIcons = document.querySelectorAll(".kpi-swap-pill, .kpi-swap-ico-wrap, .kpi-swap-ico").length === 0;
+      const noBackTitleText = !document.body.innerHTML.includes("Pilih Metrik Utama") && document.querySelector(".kpi-back-head") === null;
+      const cssHasRotateX = Array.from(document.styleSheets).some((ss) => {
+        try {
+          return Array.from(ss.cssRules).some((r) => r.cssText.includes("rotateX(180deg)"));
+        } catch {
+          return false;
+        }
+      });
+      const sceneBefore = document.querySelector(".hero-flip-scene");
+      const innerBefore = document.querySelector("[data-kpi-hero-inner]");
+      const heightBefore = Math.round(sceneBefore.getBoundingClientRect().height);
+      document.querySelector('[data-kpi-slot="0"]').click();
+      const heightAfter = Math.round(sceneBefore.getBoundingClientRect().height);
+      const backFace = document.querySelector(".kpi-hero-back");
+      const backGrid = document.querySelector("[data-kpi-back-grid]");
+      const backRail = document.querySelector(".kpi-back-rail");
+      const closeIconBtn = backRail?.querySelector('[data-kpi-close="hero"].kpi-back-icon-btn');
+      const resetIconBtn = backRail?.querySelector('[data-kpi-reset="hero"].kpi-back-icon-btn');
+      const railOk = Boolean(backRail && closeIconBtn && resetIconBtn) &&
+                     Math.round(closeIconBtn.getBoundingClientRect().width) === 26 &&
+                     Math.round(closeIconBtn.getBoundingClientRect().height) === 26;
+      const gridFullHeight = backGrid.getBoundingClientRect().height >= backFace.getBoundingClientRect().height - 20;
+      const backCols = getComputedStyle(backGrid).gridTemplateColumns.trim().split(/\\s+/).length;
+      const firstBackOpt = document.querySelector(".kpi-back-opt");
+      const backOptRow = getComputedStyle(firstBackOpt).flexDirection === "row" && firstBackOpt.getBoundingClientRect().height >= 35.5;
+      const flippedSameDom = document.querySelector(".hero-flip-scene") === sceneBefore &&
+                             document.querySelector("[data-kpi-hero-inner]") === innerBefore &&
+                             innerBefore.classList.contains("is-flipped");
+      document.querySelector('[data-kpi-back-pick="cash_floor"]').click();
+      const unflippedSameDom = document.querySelector(".hero-flip-scene") === sceneBefore &&
+                               document.querySelector("[data-kpi-hero-inner]") === innerBefore &&
+                               !innerBefore.classList.contains("is-flipped");
+      const newHeroTitle = document.querySelector(".kpi-hero-title")?.innerText || "";
+      const savedRaw = localStorage.getItem("verifat_kpi_slots_v1") || "";
+      // Kembalikan ke bawaan lewat tombol ikon Bawaan di rel kanan belakang
+      document.querySelector('[data-kpi-slot="0"]').click();
+      document.querySelector('[data-kpi-reset="hero"]').click();
+      const restoredTitle = document.querySelector(".kpi-hero-title")?.innerText || "";
+      return {
+        noSwapIcons,
+        noBackTitleText,
+        cssHasRotateX,
+        railOk,
+        gridFullHeight,
+        sameHeightOnFlip: Math.abs(heightAfter - heightBefore) <= 1,
+        backSingleColRow: backCols === 1 && backOptRow,
+        flippedSameDom,
+        unflippedSameDom,
+        newHeroIsFloor: newHeroTitle.includes("Batas Aman Kas 14 Hari"),
+        savedInStorage: savedRaw.includes("cash_floor"),
+        restoredHeroIsLiquid: restoredTitle.includes("Total Kas Likuid"),
+      };
+    `);
+    assert.deepEqual(heroFlipCheck, {
+      noSwapIcons: true,
+      noBackTitleText: true,
+      cssHasRotateX: true,
+      railOk: true,
+      gridFullHeight: true,
+      sameHeightOnFlip: true,
+      backSingleColRow: true,
+      flippedSameDom: true,
+      unflippedSameDom: true,
+      newHeroIsFloor: true,
+      savedInStorage: true,
+      restoredHeroIsLiquid: true,
+    });
+
+    // Uji popover kartu kanan: pilih Total Kas Likuid -> swap otomatis dengan kartu kiri -> lencana "Aman (41 hari)" wajib 1 baris di 1440, 768, 390
+    const swapPopCheck = await cdp.evalJS(`
+      document.querySelector('[data-kpi-slot="1"]').click();
+      const popVisible = Boolean(document.querySelector(".kpi-popover"));
+      document.querySelector('[data-kpi-pop-pick="liquid_cash"]').click();
+      const popClosed = document.querySelector(".kpi-popover") === null;
+      const heroNow = document.querySelector(".kpi-hero-title")?.innerText || "";
+      const slot1Text = document.querySelector('[data-kpi-slot="1"]')?.innerText || "";
+      return {
+        popVisible,
+        popClosed,
+        swappedToHero: heroNow.includes("Tagihan Belum Dibayar"),
+        swappedToCompact: slot1Text.includes("Total Kas Likuid") && slot1Text.includes("Aman (23 hari)"),
+      };
+    `);
+    assert.deepEqual(swapPopCheck, {
+      popVisible: true,
+      popClosed: true,
+      swappedToHero: true,
+      swappedToCompact: true,
+    });
+
+    for (const vpCheck of [
+      { name: "1440", width: 1440, height: 900, mobile: false },
+      { name: "768", width: 768, height: 1024, mobile: false },
+      { name: "390", width: 390, height: 844, mobile: true },
+    ]) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: vpCheck.width, height: vpCheck.height, deviceScaleFactor: 1, mobile: vpCheck.mobile });
+      await waitMs(100);
+      const badgeLineCheck = await cdp.evalJS(`
+        const row = document.querySelector('[data-kpi-slot="1"]');
+        const titleEl = row.querySelector(".kpi-compact-title");
+        const badgeEl = row.querySelector(".kpi-compact-badge");
+        const tRect = titleEl.getBoundingClientRect();
+        const bRect = badgeEl.getBoundingClientRect();
+        const overflow = document.documentElement.scrollWidth - window.innerWidth;
+        return {
+          sameLine: Math.abs(bRect.top - tRect.top) < 8 && Math.abs(bRect.bottom - tRect.bottom) < 8,
+          noOverflow: overflow <= 0,
+          badgeText: badgeEl.innerText.trim(),
+        };
+      `);
+      assert.deepEqual(
+        badgeLineCheck,
+        { sameLine: true, noOverflow: true, badgeText: "Aman (23 hari)" },
+        `Lencana Total Kas Likuid di kartu kanan wajib tetap 1 baris sejajar judul pada ${vpCheck.name}px`,
+      );
+    }
+
+    // Kembalikan ukuran desktop 1440 dan uji persistensi localStorage setelah muat ulang halaman
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.send("Page.reload", { ignoreCache: false });
+    await waitMs(350);
+    await cdp.evalJS(`
+      document.getElementById("inp-username").value = "analis_uji";
+      document.getElementById("inp-password").value = "rahasia123";
+      document.getElementById("btn-login-submit").click();
+    `);
+    await waitMs(450);
+    const persistedAfterReload = await cdp.evalJS(`
+      const heroTitle = document.querySelector(".kpi-hero-title")?.innerText || "";
+      const slot1Title = document.querySelector('[data-kpi-slot="1"] .kpi-compact-title')?.innerText || "";
+      // Reset kembali ke bawaan melalui popover kartu kanan
+      document.querySelector('[data-kpi-slot="1"]').click();
+      document.querySelector('[data-kpi-reset="pop"]').click();
+      const resetHero = document.querySelector(".kpi-hero-title")?.innerText || "";
+      return {
+        persistedHero: heroTitle.includes("Tagihan Belum Dibayar"),
+        persistedSlot1: slot1Title.includes("Total Kas Likuid"),
+        resetOk: resetHero.includes("Total Kas Likuid") && localStorage.getItem("verifat_kpi_slots_v1") === null,
+      };
+    `);
+    assert.deepEqual(persistedAfterReload, { persistedHero: true, persistedSlot1: true, resetOk: true });
+
+    // Uji laci inspeksi geser kanan faktur (buka saat klik faktur & tutup via Escape)
+    const monDrawerOk = await cdp.evalJS(`
+      document.querySelector('[data-inv-id="INV-01"]').click();
+      const opened = document.getElementById("mon-drawer").classList.contains("is-open") &&
+                     document.getElementById("mon-drawer").innerText.includes("PT Pangan Nusantara");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const closed = !document.getElementById("mon-drawer").classList.contains("is-open");
+      return opened && closed;
+    `);
+    assert.equal(monDrawerOk, true, "Laci inspeksi faktur geser kanan harus terbuka saat baris diklik dan tertutup dengan Escape");
+
+    // Preset tanggal cepat (Q4 2026) & validasi tanggal terbalik (start > end)
+    await cdp.evalJS(`document.querySelector('[data-date-preset="q4"]').click();`);
+    await waitMs(250);
+    const presetApplied = await cdp.evalJS(`
+      return document.getElementById("mon-start").value === "2026-10-01" &&
+             document.getElementById("mon-end").value === "2026-12-31" &&
+             document.querySelector('[data-date-preset="q4"]').getAttribute("aria-pressed") === "true";
+    `);
+    assert.equal(presetApplied, true, "Preset tanggal Q4 2026 harus memperbarui input tanggal dan aria-pressed");
+
+    await cdp.evalJS(`
+      document.getElementById("mon-start").value = "2026-12-31";
+      document.getElementById("mon-end").value = "2026-01-01";
+      document.querySelector('#form-date-range button[type="submit"]').click();
+    `);
+    await waitMs(120);
+    const dateErrVisible = await cdp.evalJS(`return document.body.innerText.includes("Tanggal awal tidak boleh melebihi tanggal akhir");`);
+    assert.equal(dateErrVisible, true, "Validasi tanggal awal > tanggal akhir harus menampilkan pesan galat");
+    await cdp.evalJS(`document.querySelector('[data-date-preset="fy"]').click();`);
+    await waitMs(200);
+
+    // Uji popover pemilih unit tunggal di navbar atas (buka -> aria-expanded=true -> tutup dengan Escape)
+    const popoverOk = await cdp.evalJS(`
+      const btn = document.getElementById("btn-unit-popover");
+      btn.click();
+      const opened = document.getElementById("btn-unit-popover").getAttribute("aria-expanded") === "true" &&
+                     document.getElementById("unit-popover-menu").classList.contains("is-open");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const closed = document.getElementById("btn-unit-popover").getAttribute("aria-expanded") === "false" &&
+                     !document.getElementById("unit-popover-menu").classList.contains("is-open");
+      return opened && closed;
+    `);
+    assert.equal(popoverOk, true, "Popover pemilih unit di navbar atas harus terbuka dan tertutup dengan Escape");
+
+    // Verify Ruang 2 (Analyst): kontrol Siklus bersegmen + opsi periode adaptif (Triwulanan -> Q1-Q4, Tahunan -> FY)
+    await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
+    await waitMs(400);
+
+    const cycleAdaptCheck = await cdp.evalJS(`
+      const noEntitySelect = document.getElementById("ctx-entity") === null;
+      const per = document.getElementById("ctx-period");
+      per.value = "2026-11";
+      per.dispatchEvent(new Event("change"));
+      return noEntitySelect;
+    `);
+    assert.equal(cycleAdaptCheck, true, "#ctx-entity tidak boleh ada di Ruang 2");
+    await waitMs(250);
+
+    await cdp.evalJS(`document.querySelector('[data-ctx-cycle="quarterly"]').click();`);
+    await waitMs(300);
+    const qCheck = await cdp.evalJS(`
+      const opts = Array.from(document.getElementById("ctx-period").options).map(o => ({ v: o.value, t: o.text }));
+      return { selected: document.getElementById("ctx-period").value, count: opts.length, firstLabel: opts[0]?.t, sub: document.querySelector(".title-bar .subline").innerText };
+    `);
+    assert.equal(qCheck.selected, "2026-12", "2026-11 harus snap otomatis ke Q4 2026 (2026-12)");
+    assert.equal(qCheck.count, 4, "Siklus Triwulanan hanya menampilkan 4 kuartal (Q1-Q4 2026)");
+    assert.ok(qCheck.firstLabel.includes("Q4 2026"), "Label periode Triwulanan harus Q4 2026");
+    assert.ok(qCheck.sub.includes("Q4 2026"), "Subjudul halaman harus memakai label Q4 2026");
+
+    await cdp.evalJS(`document.querySelector('[data-ctx-cycle="annual"]').click();`);
+    await waitMs(300);
+    const fyCheck = await cdp.evalJS(`
+      const opts = Array.from(document.getElementById("ctx-period").options).map(o => ({ v: o.value, t: o.text }));
+      return { count: opts.length, label: opts[0]?.t, sub: document.querySelector(".title-bar .subline").innerText };
+    `);
+    assert.equal(fyCheck.count, 1, "Siklus Tahunan hanya menampilkan 1 opsi tahun buku");
+    assert.ok(fyCheck.label.includes("FY 2026"), "Label periode Tahunan harus FY 2026");
+    assert.ok(fyCheck.sub.includes("FY 2026"), "Subjudul halaman harus memakai label FY 2026");
+
+    // Kembali ke Bulanan 2026-12 untuk verifikasi tabel Analis
+    await cdp.evalJS(`document.querySelector('[data-ctx-cycle="monthly"]').click();`);
+    await waitMs(300);
+
+    const analystChecks = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      const noPdfInHeader = document.getElementById("btn-pdf-ya") === null && document.getElementById("btn-pdf-tidak") === null;
+      const hasRp0 = txt.includes("Rp 0");
+      document.querySelector('[data-cmp="YoY"]').click();
+      const hasNa = document.querySelector("main").innerText.includes("n.a.");
+      document.querySelector('[data-cmp="BvA"]').click();
+
+      // Verifikasi kolom Aktual & Anggaran (kolom 1 & 2) TIDAK memakai kelas vs-pos / vs-neg
+      const rows = Array.from(document.querySelectorAll("tbody tr"));
+      const revCells = Array.from(rows[0].querySelectorAll("td"));
+      const nonVersusClean = !revCells[0].classList.contains("vs-pos") && !revCells[0].classList.contains("vs-neg") &&
+                             !revCells[1].classList.contains("vs-pos") && !revCells[1].classList.contains("vs-neg");
+      const versusColored = revCells[2].classList.contains("is-versus") && revCells[2].classList.contains("vs-pos");
+
+      // Arah warna akuntansi beban: HPP Eksternal (+20 jt di atas anggaran -> merah vs-neg), HPP Antarunit (-400 rb hemat -> hijau vs-pos)
+      const hppExtCells = Array.from(rows[1].querySelectorAll("td"));
+      const hppIcCells = Array.from(rows[2].querySelectorAll("td"));
+      const expenseOverBudgetRed = hppExtCells[2].classList.contains("vs-neg");
+      const expenseSavingGreen = hppIcCells[2].classList.contains("vs-pos");
+
+      return { noPdfInHeader, hasRp0, hasNa, nonVersusClean, versusColored, expenseOverBudgetRed, expenseSavingGreen };
+    `);
+    assert.deepEqual(analystChecks, { noPdfInHeader: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
+
+    // Uji Neraca memetakan kode GRP-1110/GRP-1000/GRP-2300 ke nama bahasa Indonesia dan label tab cukup "Neraca"
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Neraca"]').click();`);
+    await waitMs(150);
+    const neraca3pLabelsOk = await cdp.evalJS(`
+      const tabLabel = document.querySelector('[data-an-sub="Neraca"]').innerText.trim();
+      const tbl = document.querySelector('table[aria-label="Neraca"]');
+      const headers = Array.from(tbl.querySelectorAll("tbody th")).map((el) => el.innerText.trim());
+      return tabLabel === "Neraca" &&
+             headers.includes("Kas dan Setara Kas") &&
+             headers.includes("Total Aset") &&
+             headers.includes("Total Liabilitas dan Ekuitas") &&
+             !headers.includes("GRP-1110") && !headers.includes("GRP-1000");
+    `);
+    assert.equal(neraca3pLabelsOk, true, "Neraca wajib berlabel 'Neraca' dan memetakan GRP-1110..GRP-2300 ke nama bahasa Indonesia");
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Laba_Rugi"]').click();`);
+    await waitMs(150);
+
+    // Uji tombol Buat 4 Kandidat (Analis) memanggil POST /analyze-findings & mengisi kandidat
+    await cdp.evalJS(`document.getElementById("btn-analyze-section").click();`);
+    await waitMs(250);
+    const analyzeOk = await cdp.evalJS(`
+      return document.getElementById("cand-topic-0").value.includes("Analisis otomatis pendapatan unggul") &&
+             document.querySelector("main").innerText.includes("Belum tersimpan");
+    `);
+    assert.equal(analyzeOk, true, "Tombol Buat 4 Kandidat (Analis) wajib mengisi kandidat ke draf dan menandai Belum tersimpan");
+
+    // Uji laci inspeksi akun geser kanan di Ruang Analis (buka saat klik baris akun & tutup via Escape)
+    const anDrawerOk = await cdp.evalJS(`
+      document.querySelector('[data-select-row="GRP-4100"]').click();
+      const opened = document.getElementById("analyst-drawer").classList.contains("is-open") &&
+                     Boolean(document.getElementById("inp-row-note")) &&
+                     Boolean(document.getElementById("form-propose-corr"));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const closed = !document.getElementById("analyst-drawer").classList.contains("is-open");
+      return opened && closed;
+    `);
+    assert.equal(anDrawerOk, true, "Laci inspeksi akun geser kanan harus terbuka saat klik baris akun dan tertutup dengan Escape");
+
+    // Conflict 409 test preserving operator input
+    fx.conflictNextDraft = true;
+    await cdp.evalJS(`
+      const ta = document.getElementById("inp-general-notes");
+      ta.value = "Catatan penting operator yang wajib dipertahankan.";
+      ta.dispatchEvent(new Event("input"));
+      document.getElementById("btn-save-draft").click();
+    `);
+    await waitMs(300);
+    const conflictPreserved = await cdp.evalJS(`
+      return document.body.innerText.includes("HTTP 409") &&
+        document.getElementById("inp-general-notes").value === "Catatan penting operator yang wajib dipertahankan.";
+    `);
+    assert.equal(conflictPreserved, true, "Konflik 409 wajib mempertahankan ketikan operator");
+
+    // Reload conflict and run Simulasi + Pemeriksaan
+    await cdp.evalJS(`document.getElementById("btn-reload-conflict").click();`);
+    await waitMs(300);
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Simulasi"]').click();`);
+    await waitMs(150);
+    await cdp.evalJS(`document.querySelector('#form-sim-unit button[type="submit"]').click();`);
+    await waitMs(250);
+    const simOk = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Simulasi") && document.querySelector("main").innerText.includes("Rp 1.628.000.000");`);
+    assert.equal(simOk, true, "Simulasi What-If harus menampilkan hasil berlabel Simulasi");
+
+    // Simpan draf setelah simulasi, lalu jalankan pemeriksaan 6 tie-out + verifikasi kotak centang izin cetak PDF
+    await cdp.evalJS(`document.getElementById("btn-save-draft").click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Pemeriksaan"]').click();`);
+    await waitMs(150);
+    const pdfChkExists = await cdp.evalJS(`return document.getElementById("chk-allow-pdf")?.checked === true;`);
+    assert.equal(pdfChkExists, true, "Kotak centang Izinkan cetak PDF harus ada dan tercentang default di tab Pemeriksaan");
+    await cdp.evalJS(`document.getElementById("btn-run-checks").click();`);
+    await waitMs(250);
+    assert.ok(fx.idempotencyHeaders.length >= 1 && Boolean(fx.idempotencyHeaders[0]), "Header Idempotency-Key wajib dikirim pada POST /runs");
+
+    // Verify Ruang 3 (Reporting) — ALL 6 CHAPTERS + Bab 1 bersih tanpa kartu Status Verifikasi + KPI GRP-NM & CP-END + Lazy Print
+    await cdp.evalJS(`
+      window.print = () => { window.__printCalled = (window.__printCalled || 0) + 1; };
+      document.querySelector('[data-ws="reporting"]').click();
+    `);
+    await waitMs(300);
+
+    // Pastikan #print-report kosong sebelum tombol cetak diklik (lazy build)
+    const lazyPrintEmptyBefore = await cdp.evalJS(`return document.getElementById("print-report").innerHTML === "";`);
+    assert.equal(lazyPrintEmptyBefore, true, "#print-report wajib kosong sebelum tombol cetak diklik (lazy build)");
+
+    await cdp.evalJS(`document.querySelector('[data-pub-id="pub-v1"]').click();`);
+    await waitMs(300);
+    const v1Checks = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      const kpiFoots = Array.from(document.querySelectorAll(".kpi-foot")).map((el) => el.innerText);
+      const hasWaterfallInBab1 = document.querySelectorAll("[data-wf-idx]").length === 6;
+      const hasTrendInBab1 = document.querySelectorAll("[data-trend-idx]").length > 0;
+      const heroRect = document.querySelector(".kpi-hero-card")?.getBoundingClientRect();
+      const stackRect = document.querySelector(".kpi-compact-stack")?.getBoundingClientRect();
+      const repHeroNumColor = getComputedStyle(document.querySelector(".kpi-hero-num")).color;
+      const repCompactValColor = getComputedStyle(document.querySelector(".kpi-compact-val")).color;
+      return {
+        hasNeedsReview: txt.includes("Perlu ditinjau ulang"),
+        noVerificationCard: !txt.includes("Status Verifikasi dan Tie-Out Paket Laporan"),
+        noFiveFatSummary: !txt.includes("Ikhtisar 5 Laporan FAT"),
+        hasWaterfallInBab1,
+        hasTrendInBab1,
+        hasHighlights: txt.includes("Temuan Utama dan Tindak Lanjut"),
+        kpiPctOnlyNoRpDelta: kpiFoots.length === 4 && kpiFoots.every((f) => !f.includes("Rp ")),
+        split6040Ok: Boolean(heroRect && stackRect && heroRect.width > stackRect.width * 1.35),
+        contrastOk: repHeroNumColor === "rgb(255, 255, 255)" && repCompactValColor === "rgb(15, 23, 42)"
+      };
+    `);
+    assert.deepEqual(v1Checks, {
+      hasNeedsReview: true,
+      noVerificationCard: true,
+      noFiveFatSummary: true,
+      hasWaterfallInBab1: true,
+      hasTrendInBab1: true,
+      hasHighlights: true,
+      kpiPctOnlyNoRpDelta: true,
+      split6040Ok: true,
+      contrastOk: true,
+    });
+
+    // Verifikasi Bab 4 (Neraca) hanya merender 1 tabel utama tanpa duplikasi 2 tabel Neraca berturut-turut
+    await cdp.evalJS(`document.querySelector('[data-rep-ch="Neraca"]').click();`);
+    await waitMs(150);
+    const bab4Check = await cdp.evalJS(`
+      const tables = document.querySelectorAll("main table");
+      const txt = document.querySelector("main").innerText;
+      return {
+        tableCount: tables.length,
+        hasMappedName: txt.includes("Kas dan Setara Kas") && !txt.includes("GRP-1110"),
+        hasToggle: Boolean(document.querySelector('[data-neraca-view="anggaran"]'))
+      };
+    `);
+    assert.deepEqual(bab4Check, { tableCount: 1, hasMappedName: true, hasToggle: true }, "Bab 4 Neraca hanya boleh menampilkan 1 tabel utama + toggle perbandingan anggaran");
+
+    // Verifikasi Bab 1 Konsolidasi Grup menampilkan Matriks Kontribusi 5 baris (tanpa Ikhtisar 5 Laporan FAT)
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::induk_group_01"]').click();
+    `);
+    await waitMs(350);
+    await cdp.evalJS(`document.querySelector('[data-rep-ch="Ringkasan"]').click();`);
+    await waitMs(200);
+    const groupBab1Check = await cdp.evalJS(`
+      const matrixRows = document.querySelectorAll('table[aria-label="Matriks Kontribusi Unit dan Eliminasi"] tbody tr');
+      const txt = document.querySelector("main").innerText;
+      return {
+        rowCount: matrixRows.length,
+        hasElimAndTotal: txt.includes("Eliminasi Antarunit") && txt.includes("Total Konsolidasi"),
+        noFiveFatSummary: !txt.includes("Ikhtisar 5 Laporan FAT")
+      };
+    `);
+    assert.deepEqual(groupBab1Check, { rowCount: 5, hasElimAndTotal: true, noFiveFatSummary: true }, "Bab 1 Konsolidasi Grup wajib menampilkan Matriks 5 baris tanpa Ikhtisar 5 Laporan FAT");
+
+    // Kembali ke unit_01 untuk pemeriksaan 6 bab lengkap & cetak PDF
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::unit_01"]').click();
+    `);
+    await waitMs(350);
+    await cdp.evalJS(`document.querySelector('[data-pub-id="pub-v1"]').click();`);
+    await waitMs(300);
+
+    const chapters = ["Ringkasan", "Laba_Rugi", "Arus_Kas", "Neraca", "Proyeksi_Kas", "Pajak"];
+    for (const ch of chapters) {
+      await cdp.evalJS(`document.querySelector('[data-rep-ch="${ch}"]').click();`);
+      await waitMs(120);
+      const hasContent = await cdp.evalJS(`return document.querySelector("main").innerText.trim().length > 100;`);
+      assert.equal(hasContent, true, `Bab Reporting ${ch} harus terender penuh`);
+      if (ch === "Laba_Rugi") {
+        const wf = await cdp.evalJS(`
+          const bars = document.querySelectorAll("[data-wf-idx]");
+          const connectors = document.querySelectorAll("line.wf-connector");
+          bars[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          const info = document.querySelector(".chart-bar-info")?.innerText || "";
+          const kpiNums = Array.from(document.querySelectorAll(".kpi-num")).map((el) => el.innerText);
+          return { barCount: bars.length, connectorCount: connectors.length, clickedInfo: info, marginVal: kpiNums[3] };
+        `);
+        assert.equal(wf.barCount, 6, "Grafik Laba Rugi wajib merender 6 batang waterfall SOT");
+        assert.equal(wf.connectorCount, 5, "Grafik waterfall wajib memiliki 5 garis penghubung horizontal");
+        assert.ok(wf.clickedInfo.includes("HPP Eksternal") && wf.clickedInfo.includes("580.000.000"), "Klik batang waterfall wajib menampilkan rincian nilai penuh");
+        assert.equal(wf.marginVal, "14,88%", "KPI Margin Laba Bersih (GRP-NM) tidak boleh tampil n.a.");
+      }
+      if (ch === "Proyeksi_Kas") {
+        const pkKpis = await cdp.evalJS(`return Array.from(document.querySelectorAll(".kpi-num")).map((el) => el.innerText);`);
+        assert.deepEqual(pkKpis.slice(0, 3), ["Rp 720.000.000", "Rp 420.000.000", "Rp 300.000.000"], "KPI Bab 5 Proyeksi Kas (CP-END/CP-FLR/CP-BUF) harus mengambil bulan pertama series");
+      }
+    }
+
+    // Uji pemilih orientasi cetak (Potret | Lanskap) serta 2 tombol cetak PDF (Bab Ini vs Paket 6 Bab)
+    await cdp.evalJS(`document.querySelector('[data-rep-ch="Laba_Rugi"]').click();`);
+    await waitMs(120);
+    const printOrientChecks = await cdp.evalJS(`
+      const initOrient = document.body.dataset.printOrientation;
+      const initStyle = document.getElementById("vf-print-page-style")?.textContent || "";
+      document.querySelector('[data-print-orient="landscape"]').click();
+      const landOrient = document.body.dataset.printOrientation;
+      const landPressed = document.querySelector('[data-print-orient="landscape"]')?.getAttribute("aria-pressed");
+      const landStyle = document.getElementById("vf-print-page-style")?.textContent || "";
+      document.querySelector('[data-print-orient="portrait"]').click();
+      const backOrient = document.body.dataset.printOrientation;
+      const backPressed = document.querySelector('[data-print-orient="portrait"]')?.getAttribute("aria-pressed");
+      const backStyle = document.getElementById("vf-print-page-style")?.textContent || "";
+      return {
+        initPortrait: initOrient === "portrait" && initStyle.includes("A4 portrait"),
+        switchedLandscape: landOrient === "landscape" && landPressed === "true" && landStyle.includes("A4 landscape"),
+        switchedPortrait: backOrient === "portrait" && backPressed === "true" && backStyle.includes("A4 portrait"),
+      };
+    `);
+    assert.deepEqual(printOrientChecks, {
+      initPortrait: true,
+      switchedLandscape: true,
+      switchedPortrait: true,
+    });
+
+    const printModeChecks = await cdp.evalJS(`
+      document.getElementById("btn-print-chapter").click();
+      const chCountSingle = document.querySelectorAll("#print-report .print-chapter").length;
+      const singleHasWaterfall = Boolean(document.querySelector("#print-report .wf-connector"));
+      const singleHasKpi6040 = document.querySelectorAll("#print-report .print-kpi-split-60-40").length === 1;
+
+      document.getElementById("btn-print-all").click();
+      const chCountAll = document.querySelectorAll("#print-report .print-chapter").length;
+      const kpi6040Count = document.querySelectorAll("#print-report .print-kpi-split-60-40").length;
+      const heroCount = document.querySelectorAll("#print-report .print-kpi-hero").length;
+      const stackCount = document.querySelectorAll("#print-report .print-kpi-stack").length;
+      const allText = document.getElementById("print-report").innerText;
+      const projChText = document.querySelector('#print-report [data-print-chapter="Proyeksi_Kas"]')?.innerText || "";
+      const hasProjHorizon =
+        projChText.includes("Pos Proyeksi Kas (Rp juta)") &&
+        projChText.includes("Jan '27") &&
+        projChText.includes("1.389") &&
+        projChText.includes("Batas Aman Kas 14 Hari") &&
+        projChText.includes("Selisih dari Batas Aman 14 Hari") &&
+        !projChText.includes("Lantai") &&
+        !projChText.includes("Buffer");
+      const cfRowsCount = document.querySelectorAll('#print-report [data-print-chapter="Arus_Kas"] .print-table tbody tr').length;
+      const hasCleanNeraca = allText.includes("4. Neraca") && !allText.includes("4. Laporan Neraca") && allText.includes("Kas dan Setara Kas") && !allText.includes("GRP-1110");
+      const noFiveFatInPrint = !allText.includes("Ikhtisar 5 Laporan FAT") && !allText.includes("lantai 14 hari");
+      const screenHasNoTrendPrintVal = document.querySelectorAll("main .trend-print-val").length === 0;
+      const printTrendVals = Array.from(document.querySelectorAll("#print-report .trend-print-val")).map((el) => el.textContent.trim());
+      const printHasTrendVals = printTrendVals.length > 0 && printTrendVals.every((v) => !v.includes("jt"));
+      const printBarInfoEl = document.querySelector("#print-report .chart-bar-info");
+      const printBarInfoHidden = Boolean(printBarInfoEl) && getComputedStyle(printBarInfoEl).display === "none";
+      return {
+        chCountSingle,
+        singleHasWaterfall,
+        singleHasKpi6040,
+        chCountAll,
+        kpi6040Count,
+        heroCount,
+        stackCount,
+        hasProjHorizon,
+        cfRowsCount,
+        hasCleanNeraca,
+        noFiveFatInPrint,
+        screenHasNoTrendPrintVal,
+        printHasTrendVals,
+        printBarInfoHidden,
+        printCalls: window.__printCalled,
+      };
+    `);
+    assert.deepEqual(printModeChecks, {
+      chCountSingle: 1,
+      singleHasWaterfall: true,
+      singleHasKpi6040: true,
+      chCountAll: 6,
+      kpi6040Count: 6,
+      heroCount: 6,
+      stackCount: 6,
+      hasProjHorizon: true,
+      cfRowsCount: 7,
+      hasCleanNeraca: true,
+      noFiveFatInPrint: true,
+      screenHasNoTrendPrintVal: true,
+      printHasTrendVals: true,
+      printBarInfoHidden: true,
+      printCalls: 2,
+    });
+
+    // Uji sinkronisasi pilihan variabel KPI ke #print-report + verifikasi jumlah halaman PDF nyata via CDP Page.printToPDF (Potret & Lanskap)
+    await cdp.evalJS(`
+      document.querySelector('[data-kpi-slot="0"]').click();
+      document.querySelector('[data-kpi-back-pick="GRP-NI"]').click();
+      document.querySelector('[data-print-orient="portrait"]').click();
+      document.getElementById("btn-print-chapter").click();
+    `);
+    await waitMs(150);
+    const syncedPrintHero = await cdp.evalJS(`return document.querySelector("#print-report .print-kpi-hero-title")?.innerText || "";`);
+    assert.ok(syncedPrintHero.includes("Laba Bersih"), "Kartu KPI pada #print-report wajib mengikuti pilihan variabel pengguna");
+
+    const pdfPortraitSingle = await cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true, landscape: false });
+    assert.equal(countPdfPages(pdfPortraitSingle.data), 1, "Cetak PDF Bab Ini (Potret) wajib tepat 1 halaman A4");
+
+    await cdp.evalJS(`document.getElementById("btn-print-all").click();`);
+    await waitMs(150);
+    const portraitMetrics = await cdp.evalJS(`
+      const svgValSizes = Array.from(document.querySelectorAll("#print-report .wf-print-val, #print-report .trend-print-val, #print-report .proj-print-val"))
+        .map((el) => parseFloat(el.getAttribute("font-size") || "0"));
+      const minSvgValFont = svgValSizes.length ? Math.min(...svgValSizes) : 0;
+      const boxLiEl = document.querySelector("#print-report .print-box li");
+      const boxLiPx = boxLiEl ? parseFloat(getComputedStyle(boxLiEl).fontSize) : 0;
+      const tblEl = document.querySelector("#print-report .print-table");
+      const tblPx = tblEl ? parseFloat(getComputedStyle(tblEl).fontSize) : 0;
+      const scales = Object.fromEntries(
+        Array.from(document.querySelectorAll("#print-report .print-chapter")).map((ch) => [
+          ch.dataset.printChapter || "unknown",
+          parseFloat(ch.dataset.printScale || "0"),
+        ]),
+      );
+      return { svgCount: svgValSizes.length, minSvgValFont, boxLiPx, tblPx, scales };
+    `);
+    assert.ok(portraitMetrics.svgCount > 0 && portraitMetrics.minSvgValFont >= 14, `font-size angka batang SVG cetak wajib >= 14, dapat: ${JSON.stringify(portraitMetrics)}`);
+    assert.ok(portraitMetrics.boxLiPx >= 13.3, `Ukuran huruf cetak .print-box li Potret wajib >= 10pt (13.3px), dapat: ${portraitMetrics.boxLiPx}px`);
+    assert.ok(portraitMetrics.tblPx >= 13.0, `Ukuran huruf cetak .print-table Potret wajib >= 9.8pt (13.0px), dapat: ${portraitMetrics.tblPx}px`);
+    for (const [chName, sc] of Object.entries(portraitMetrics.scales)) {
+      assert.ok(sc >= 0.85, `Skala Potret bab ${chName} terlalu kecil (< 0.85): ${sc}`);
+    }
+    const checkPrintGeometry = async (orientLabel) =>
+      cdp.evalJS(`
+        document.body.classList.add("is-measuring-print");
+        try {
+          const overflows = [];
+          const overlaps = [];
+          for (const ch of document.querySelectorAll("#print-report .print-chapter")) {
+            const name = ch.dataset.printChapter || "unknown";
+            const chRect = ch.getBoundingClientRect();
+            for (const tbl of ch.querySelectorAll(".print-table")) {
+              const tr = tbl.getBoundingClientRect();
+              if (tr.right > chRect.right + 1.5) {
+                overflows.push({ chapter: name, rightOverflowPx: Math.round(tr.right - chRect.right) });
+              }
+            }
+            const blocks = [];
+            for (const sel of [".print-kpi-split-60-40", ".print-table", ".print-chart", ".print-findings-grid"]) {
+              for (const el of ch.querySelectorAll(sel)) {
+                const r = el.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) blocks.push({ sel, el, r });
+              }
+            }
+            for (let i = 0; i < blocks.length; i++) {
+              for (let j = i + 1; j < blocks.length; j++) {
+                const a = blocks[i];
+                const b = blocks[j];
+                if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+                const ow = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+                const oh = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+                if (ow > 2 && oh > 2) {
+                  overlaps.push({ chapter: name, a: a.sel, b: b.sel, ow: Math.round(ow), oh: Math.round(oh) });
+                }
+              }
+            }
+          }
+          const cfTbl = document.querySelector('#print-report [data-print-chapter="Arus_Kas"] .print-table');
+          const cfFontPx = cfTbl ? parseFloat(getComputedStyle(cfTbl).fontSize) : 0;
+          return { orient: "${orientLabel}", overflows, overlaps, cfFontPx };
+        } finally {
+          document.body.classList.remove("is-measuring-print");
+        }
+      `);
+
+    const portraitGeom = await checkPrintGeometry("portrait");
+    assert.deepEqual(portraitGeom.overflows, [], `Luapan horizontal tabel cetak Potret: ${JSON.stringify(portraitGeom.overflows)}`);
+    assert.deepEqual(portraitGeom.overlaps, [], `Tumpang tindih elemen cetak Potret: ${JSON.stringify(portraitGeom.overlaps)}`);
+    assert.ok(portraitGeom.cfFontPx >= 14.4, `Huruf tabel cetak Arus Kas Potret wajib >= 10.8pt (14.4px), dapat: ${portraitGeom.cfFontPx}px`);
+
+    const pdfPortraitAll = await cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true, landscape: false });
+    assert.equal(countPdfPages(pdfPortraitAll.data), 6, "Cetak Paket 6 Bab (Potret) wajib tepat 6 halaman A4");
+
+    await cdp.evalJS(`
+      document.querySelector('[data-print-orient="landscape"]').click();
+      document.getElementById("btn-print-chapter").click();
+    `);
+    await waitMs(150);
+    const pdfLandscapeSingle = await cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true, landscape: true });
+    assert.equal(countPdfPages(pdfLandscapeSingle.data), 1, "Cetak PDF Bab Ini (Lanskap) wajib tepat 1 halaman A4");
+
+    await cdp.evalJS(`document.getElementById("btn-print-all").click();`);
+    await waitMs(150);
+    const landscapeMetrics = await cdp.evalJS(`
+      const boxLiEl = document.querySelector("#print-report .print-box li");
+      const boxLiPx = boxLiEl ? parseFloat(getComputedStyle(boxLiEl).fontSize) : 0;
+      const tblEl = document.querySelector("#print-report .print-table");
+      const tblPx = tblEl ? parseFloat(getComputedStyle(tblEl).fontSize) : 0;
+      const scales = Object.fromEntries(
+        Array.from(document.querySelectorAll("#print-report .print-chapter")).map((ch) => [
+          ch.dataset.printChapter || "unknown",
+          parseFloat(ch.dataset.printScale || "0"),
+        ]),
+      );
+      return { boxLiPx, tblPx, scales };
+    `);
+    assert.ok(landscapeMetrics.boxLiPx >= 13.3, `Ukuran huruf cetak .print-box li Lanskap wajib >= 10pt (13.3px), dapat: ${landscapeMetrics.boxLiPx}px`);
+    assert.ok(landscapeMetrics.tblPx >= 13.0, `Ukuran huruf cetak .print-table Lanskap wajib >= 9.8pt (13.0px), dapat: ${landscapeMetrics.tblPx}px`);
+    for (const [chName, sc] of Object.entries(landscapeMetrics.scales)) {
+      assert.ok(sc >= 0.85, `Skala Lanskap bab ${chName} terlalu kecil (< 0.85): ${sc}`);
+    }
+    const landscapeGeom = await checkPrintGeometry("landscape");
+    assert.deepEqual(landscapeGeom.overflows, [], `Luapan horizontal tabel cetak Lanskap: ${JSON.stringify(landscapeGeom.overflows)}`);
+    assert.deepEqual(landscapeGeom.overlaps, [], `Tumpang tindih elemen cetak Lanskap: ${JSON.stringify(landscapeGeom.overlaps)}`);
+    assert.ok(landscapeGeom.cfFontPx >= 14.4, `Huruf tabel cetak Arus Kas Lanskap wajib >= 10.8pt (14.4px), dapat: ${landscapeGeom.cfFontPx}px`);
+    console.log("PRINT_SCALES_PORTRAIT:", JSON.stringify(portraitMetrics.scales));
+    console.log("PRINT_SCALES_LANDSCAPE:", JSON.stringify(landscapeMetrics.scales));
+    const pdfLandscapeAll = await cdp.send("Page.printToPDF", { printBackground: true, preferCSSPageSize: true, landscape: true });
+    assert.equal(countPdfPages(pdfLandscapeAll.data), 6, "Cetak Paket 6 Bab (Lanskap) wajib tepat 6 halaman A4");
+
+    // Reset KPI Laba_Rugi kembali ke bawaan dan bersihkan orientasi kembali ke portrait
+    await cdp.evalJS(`
+      document.querySelector('[data-kpi-slot="0"]').click();
+      document.querySelector('[data-kpi-reset="hero"]').click();
+      document.querySelector('[data-print-orient="portrait"]').click();
+    `);
+
+    // Responsive check across all 3 viewports and all 3 workspaces
+    const viewports = [
+      { name: "desktop-1440", width: 1440, height: 900, mobile: false },
+      { name: "tablet-768", width: 768, height: 1024, mobile: false },
+      { name: "mobile-390", width: 390, height: 844, mobile: true },
+    ];
+
+    for (const vp of viewports) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile });
+      await waitMs(150);
+      for (const tab of ["monitoring", "analyst", "reporting"]) {
+        await cdp.evalJS(`
+          const btns = Array.from(document.querySelectorAll('[data-ws="${tab}"]'));
+          const vis = btns.find((b) => b.offsetParent !== null);
+          if (vis) vis.click();
+        `);
+        await waitMs(220);
+        const m = await checkLayout();
+        assert.ok(m.overflow <= 0, `Horizontal overflow pada ${vp.name}/${tab}: ${m.overflow}px`);
+        assert.deepEqual(m.small, [], `Target sentuh < 44px pada ${vp.name}/${tab}: ${JSON.stringify(m.small)}`);
+        assert.equal(m.h1, 1, `Jumlah H1 harus tepat 1 pada ${vp.name}/${tab}`);
+      }
+      if (vp.mobile) {
+        // Pastikan strip sub-tab Ruang Analis di ponsel 390px tampil 1 baris geser horizontal (flex-wrap: nowrap)
+        await cdp.evalJS(`
+          const btns = Array.from(document.querySelectorAll('[data-ws="analyst"]'));
+          const vis = btns.find((b) => b.offsetParent !== null);
+          if (vis) vis.click();
+        `);
+        await waitMs(220);
+        const rail1Row = await cdp.evalJS(`
+          const grp = document.querySelector(".seg-scroll-rail > .seg-group");
+          const st = grp ? getComputedStyle(grp) : null;
+          const rect = grp ? grp.getBoundingClientRect() : null;
+          return { nowrap: st?.flexWrap === "nowrap", heightOk: rect ? rect.height <= 64 : false };
+        `);
+        assert.deepEqual(rail1Row, { nowrap: true, heightOk: true }, "Strip sub-tab Ruang Analis di ponsel 390px wajib 1 baris horizontal geser");
+
+        const sheetOk = await cdp.evalJS(`
+          document.getElementById("btn-mob-sheet").click();
+          const opened = document.getElementById("mobile-unit-sheet").classList.contains("is-open");
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+          const closed = !document.getElementById("mobile-unit-sheet").classList.contains("is-open");
+          return opened && closed;
+        `);
+        assert.equal(sheetOk, true, "Menu Unit ponsel harus terbuka dan tertutup dengan Escape");
+      }
+    }
+
+    const consoleErrors = cdp.events.filter(
+      (e) => e.method === "Runtime.consoleAPICalled" && e.params.type === "error",
+    );
+    const pageErrors = cdp.events.filter((e) => e.method === "Runtime.exceptionThrown");
+    assert.equal(consoleErrors.length, 0, `Console errors ditemukan: ${JSON.stringify(consoleErrors)}`);
+    assert.equal(pageErrors.length, 0, `Page errors ditemukan: ${JSON.stringify(pageErrors)}`);
+
+    cdp.close();
+  } finally {
+    proc.kill();
+    await new Promise((r) => server.close(r));
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  }
+});

@@ -495,11 +495,6 @@ def evaluate_spend_price_spike_alert(
     anchor_date = today
     entry = catalog.get((turn.company_id, entity_id, "price_rises", today.isoformat()))
     if entry is None:
-        latest = _latest_cadence_date(turn.company_id, entity_id, catalog, "price_rises")
-        if latest is not None:
-            anchor_date = latest
-            entry = catalog.get((turn.company_id, entity_id, "price_rises", latest.isoformat()))
-    if entry is None:
         daily_entry = catalog.get((turn.company_id, entity_id, "daily", today.isoformat()))
         if isinstance(daily_entry, dict) and isinstance(daily_entry.get("top_rises"), list):
             entry = daily_entry

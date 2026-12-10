@@ -5,6 +5,8 @@
 **Blueprint Internal Lengkap:** [verifat_architecture_blueprint.html](verifat_architecture_blueprint.html)  
 **Blueprint Publik (Kebutuhan Iklan):** [verifat_blueprint_publik.html](verifat_blueprint_publik.html)
 
+Untuk membuka kertas kerja atau menjalankan penerbitan melalui peramban, gunakan [panduan veriFAT Web](web/README.md).
+
 ---
 
 ## 1. Struktur Paket

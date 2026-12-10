@@ -85,8 +85,8 @@ def compute_5_fat_unit_statements(
     """Menghitung secara deterministik 5 Laporan FAT + 6 Tie-Out untuk satu unit bisnis."""
     prof_path = verifat_root / "config" / "entities" / entity_id / "unit_driver_profile.json"
     coa_path = verifat_root / "config" / "entities" / entity_id / "group_coa_map.json"
-    profile = json.loads(prof_path.read_text(encoding="utf-8"))
-    coa_map = json.loads(coa_path.read_text(encoding="utf-8"))
+    profile = json.loads(prof_path.read_text(encoding="utf-8-sig"))
+    coa_map = json.loads(coa_path.read_text(encoding="utf-8-sig"))
 
     from engine.unit_financial_sources import BS_KEYS, CF_KEYS, PL_KEYS, PROJECTION, TAX_KEYS, read_period_sources
     from engine.period_comparison import _shift_ym, _fmt_ym

@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: ${VERIFAT_PG_IMAGE:-postgres:16-alpine}
+    container_name: verifat-web-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${VERIFAT_PG_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: ${VERIFAT_PG_DB:-verifat_web}
+      POSTGRES_USER: ${VERIFAT_PG_USER:-verifat_app}
+      POSTGRES_PASSWORD: ${VERIFAT_PG_PASSWORD:?Wajib mengisi VERIFAT_PG_PASSWORD pada berkas .env}
+    volumes:
+      - verifat_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VERIFAT_PG_USER:-verifat_app} -d ${VERIFAT_PG_DB:-verifat_web}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  verifat_pg_data:

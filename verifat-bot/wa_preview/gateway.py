@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager, closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
@@ -20,6 +20,7 @@ from . import backend
 from .alert_config import AlertRuleset, load_alert_rules
 from .alert_store import ProactiveAlertStore
 from .alerts import ALERT_REGISTRY, evaluate_alerts_for_directory, list_registered_alerts
+from .catalog_provider import AccountingSyncCatalogProvider, CatalogProvider
 from .contracts_runtime import text_message
 from .intake import authorized_turn, verified_payload
 from .invoice_ocr import GeminiVisionInvoiceExtractor
@@ -101,6 +102,7 @@ class Gateway:
         invoice_store=None,
         alert_store=None,
         alert_rules: AlertRuleset | None = None,
+        catalog_provider: CatalogProvider | None = None,
     ):
         if not isinstance(secret, bytes) or not secret:
             raise ValueError('Kunci webhook wajib diisi.')
@@ -115,8 +117,9 @@ class Gateway:
         self.invoice_store = invoice_store
         self.alert_store = alert_store
         self.alert_rules = alert_rules if alert_rules is not None else AlertRuleset()
+        self.catalog_provider = catalog_provider
         self._drain_lock = threading.Lock()
-        self.catalog = index_sources(sources)
+        self.catalog = catalog_provider.build_catalog() if catalog_provider is not None else index_sources(sources)
         with self.connect() as db:
             if str(self.path) != ':memory:':
                 db.execute('PRAGMA journal_mode=WAL')
@@ -144,8 +147,32 @@ class Gateway:
             added = backend.enqueue(db, turn, today, route_key=backend.route_key(route))
         return 'queued' if added else 'duplicate'
 
+    def _sync_catalog_locked(self, ref_day: date | None = None) -> bool:
+        if self.catalog_provider is None:
+            return False
+        target = ref_day or self.today or datetime.now(JAKARTA).date()
+        changed = self.catalog_provider.sync_until(target)
+        if changed or not self.catalog:
+            self.catalog = self.catalog_provider.build_catalog()
+        return changed
+
+    def sync_catalog(self, ref_day: date | None = None) -> bool:
+        with self._drain_lock:
+            return self._sync_catalog_locked(ref_day)
+
+    def catalog_status(self) -> dict:
+        if self.catalog_provider is not None:
+            return {'status': 'ok', **self.catalog_provider.status_summary()}
+        return {
+            'status': 'ok',
+            'source_kind': 'static',
+            'last_synced_date': None,
+            'catalog_entries': len(self.catalog),
+        }
+
     def drain(self, limit=64):
         with self._drain_lock:
+            self._sync_catalog_locked()
             with self.connect() as db:
                 backend.reconcile_pending(db, directory=self.directory, lookup=self.sender.lookup)
                 for _ in range(limit):
@@ -200,6 +227,7 @@ class Gateway:
         sent_items: list[dict] = []
         skipped = 0
         with self._drain_lock:
+            self._sync_catalog_locked(ref_day)
             candidates = evaluate_alerts_for_directory(
                 self.directory,
                 self.catalog,
@@ -273,6 +301,7 @@ async def _alert_scheduler(gateway, stop, schedule_map: dict[str, str]):
     while not stop.is_set():
         try:
             now_wib = datetime.now(JAKARTA)
+            await asyncio.to_thread(gateway.sync_catalog, now_wib.date())
             now_hm = now_wib.strftime('%H:%M')
             due = [atype for atype, target_hm in schedule_map.items() if now_hm >= target_hm]
             if due:
@@ -336,6 +365,13 @@ def create_app(
         if not ok:
             return JSONResponse(status_code=503, content=payload, headers={'Retry-After': '5'})
         return payload
+
+    @app.get('/admin/catalog/status')
+    async def admin_catalog_status(request: Request):
+        supplied = request.headers.get('x-admin-secret', '').encode('utf-8')
+        if not supplied or not hmac.compare_digest(supplied, gateway.secret):
+            raise HTTPException(401, 'Otorisasi admin tidak cocok.')
+        return await asyncio.to_thread(gateway.catalog_status)
 
     @app.get('/admin/alerts/rules')
     async def admin_list_alert_rules(request: Request):
@@ -419,12 +455,33 @@ def pilot_app():
         raise ValueError('Port GoWA di luar rentang.')
     client = GoWAClient(f'http://127.0.0.1:{port}', _required('USER'), _required('PASSWORD'), device_id=slot)
     book = _required('BOOK')
-    if book not in ('kas', 'alpha'):
-        raise ValueError('Pilih buku kas atau alpha.')
-    case = read_case(EXAMPLES / ('percakapan.json' if book == 'kas' else 'alpha_simulation.json'))
+    if book not in ('kas', 'alpha', 'live', 'duckdb'):
+        raise ValueError('Pilih buku kas, alpha, live, atau duckdb.')
+    base_case = read_case(EXAMPLES / ('alpha_simulation.json' if book == 'alpha' else 'percakapan.json'))
     area = PILOT / book
     area.mkdir(exist_ok=True, parents=True)
     access = area / 'operator.json'
+    catalog_provider: CatalogProvider | None = None
+    sources = base_case['sources']
+    if book == 'live':
+        from .live_simulator import DummyTrialCatalogProvider
+        catalog_provider = DummyTrialCatalogProvider(area / 'live_ledger.json')
+        catalog_provider.sync_until(datetime.now(JAKARTA).date())
+        sources = ()
+    elif book == 'duckdb':
+        import shlex
+        db_raw = _required('DUCKDB_PATH')
+        sync_cmd_raw = os.environ.get('VERIFAT_BOT_ACCOUNTING_SYNC_CMD', '').strip()
+        sync_cmd = shlex.split(sync_cmd_raw) if sync_cmd_raw else None
+        prof0 = base_case['directory'][0]['profile']
+        catalog_provider = AccountingSyncCatalogProvider(
+            Path(db_raw),
+            company_id=prof0['company_id'],
+            entities=prof0['entities'],
+            sync_command=sync_cmd,
+        )
+        catalog_provider.sync_until(datetime.now(JAKARTA).date())
+        sources = ()
 
     def directory():
         try:
@@ -437,7 +494,7 @@ def pilot_app():
         jid = _private_jid(value)
         if jid == device:
             raise ValueError('Gunakan operator terpisah.')
-        return {(device, jid, jid): case['directory'][0]['profile']}
+        return {(device, jid, jid): base_case['directory'][0]['profile']}
 
     directory()
     from .llm.client import DailyQuotaStore, LLMClient, LLMConfig
@@ -489,14 +546,14 @@ def pilot_app():
             quota=quota_store,
         )
     return create_app(
-        Gateway(area/'journal.sqlite3', secret, directory, case['sources'],
+        Gateway(area/'journal.sqlite3', secret, directory, sources,
                 Sender(client, area/'receipts.json', metrics=metrics), slot=slot,
                 llm_client=llm_client, narrator=narrator,
                 learning_store=learning_store, mistake_logger=mistake_logger,
                 metrics=metrics, media_fetcher=media_fetcher,
                 transcriber=transcriber, invoice_extractor=invoice_extractor,
                 invoice_store=invoice_store, alert_store=alert_store,
-                alert_rules=alert_rules),
+                alert_rules=alert_rules, catalog_provider=catalog_provider),
         alerts_enabled=alerts_on,
         alert_schedule=alert_schedule,
     )

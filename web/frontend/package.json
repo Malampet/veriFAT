@@ -1,0 +1,17 @@
+{
+  "name": "verifat-web-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "test": "node --test tests/format.test.mjs tests/ui.spec.mjs",
+    "test:e2e": "node --test tests/e2e.spec.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^6.2.0"
+  }
+}

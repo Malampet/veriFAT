@@ -1,0 +1,2532 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Opsi 1: Editorial Finansial (PROTOTYPE) - veriFAT Web</title>
+  <style>
+    :root {
+      --bg: #F7F4EE;
+      --surface: #FFFDF9;
+      --surface-alt: #F1ECE1;
+      --border: #DFD7C8;
+      --border-strong: #C8BDA9;
+      --ink: #1B2422;
+      --ink-muted: #4C5955;
+      --accent: #123F3D;
+      --accent-hover: #0C2D2B;
+      --accent-soft: #E5F0EE;
+      --accent-border: #A8C8C4;
+      --vs-pos: #15633E;
+      --vs-neg: #A3262A;
+      --warn-bg: #FEF3C7;
+      --warn-ink: #78350F;
+      --warn-border: #D97706;
+      --sim-bg: #ECE7F6;
+      --sim-ink: #3E2A6E;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --shadow-drawer: -12px 0 32px rgba(27, 36, 34, 0.14);
+      --font-serif: Georgia, Cambria, "Times New Roman", serif;
+      --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      font-size: 16px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    a, button, select, input[type="checkbox"], input[type="radio"], summary {
+      cursor: pointer;
+    }
+
+    button, input, select, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button:disabled, input:disabled, select:disabled {
+      cursor: not-allowed;
+      opacity: 0.55;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--accent);
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      z-index: 200;
+      text-decoration: none;
+    }
+    .skip-link:focus { left: 16px; }
+
+    .proto-strip {
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-bottom: 1px solid var(--warn-border);
+      padding: 8px 20px;
+      font-size: 0.84rem;
+    }
+
+    .proto-strip-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    .proto-badge {
+      display: inline-block;
+      background: var(--warn-ink);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      padding: 2px 7px;
+      border-radius: 3px;
+      margin-right: 8px;
+    }
+
+    .back-link {
+      color: var(--warn-ink);
+      font-weight: 600;
+      text-decoration: underline;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 4px;
+    }
+
+    header.masthead {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      width: 100%;
+      padding: 0 24px;
+    }
+
+    .masthead-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px 24px;
+      padding: 18px 0 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-block {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-name {
+      font-family: var(--font-serif);
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+    }
+
+    .mobile-filter-toggle {
+      display: none;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+
+    .context-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 12px 16px;
+      padding: 12px 0;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field label, .field-label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    .field select, .field input[type="text"], .field input[type="number"], .field textarea {
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.9rem;
+    }
+
+    .field textarea {
+      min-height: 84px;
+      resize: vertical;
+    }
+
+    .pdf-toggle {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--bg);
+    }
+
+    .pdf-toggle button {
+      min-height: 44px;
+      min-width: 60px;
+      padding: 0 14px;
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: background-color 160ms ease, color 160ms ease;
+    }
+
+    .pdf-toggle button[aria-pressed="true"] {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+
+    nav.workspace-tabs {
+      display: flex;
+      gap: 8px;
+      padding-top: 2px;
+    }
+
+    .tab-btn {
+      min-height: 48px;
+      padding: 10px 18px;
+      border: 0;
+      border-bottom: 3px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.94rem;
+      transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover {
+      color: var(--ink);
+      background: var(--bg);
+    }
+
+    .tab-btn[aria-selected="true"] {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: transparent;
+    }
+
+    main {
+      flex: 1;
+      padding: 28px 0 48px;
+    }
+
+    .page-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px 24px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.5vw, 2.05rem);
+      font-weight: 700;
+      line-height: 1.22;
+      margin: 0 0 6px;
+      color: var(--ink);
+    }
+
+    .page-sub {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 0.93rem;
+    }
+
+    .status-toast {
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .status-toast:empty { display: none; }
+
+    .workspace-panel {
+      animation: panelEnter 200ms ease both;
+    }
+
+    .workspace-panel[hidden] {
+      display: none;
+    }
+
+    @keyframes panelEnter {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .kpi-primary-row {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+      margin-bottom: 16px;
+    }
+
+    .kpi-secondary-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 26px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      min-width: 0;
+    }
+
+    .kpi-card.is-hero {
+      padding: 22px 24px;
+      border-color: var(--border-strong);
+    }
+
+    .kpi-label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .kpi-value {
+      font-family: var(--font-serif);
+      font-size: clamp(1.35rem, 2.2vw, 1.85rem);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      line-height: 1.2;
+    }
+
+    .kpi-card.is-hero .kpi-value {
+      font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+    }
+
+    .kpi-meta {
+      margin-top: 8px;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-alt);
+      color: var(--ink);
+    }
+
+    .status-pill.is-warn {
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-color: var(--warn-border);
+    }
+
+    .status-pill.is-ok {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .status-pill.is-sim {
+      background: var(--sim-bg);
+      color: var(--sim-ink);
+      border-color: #C4B5DC;
+    }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px 24px;
+      margin-bottom: 24px;
+      min-width: 0;
+    }
+
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 16px;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      font-family: var(--font-serif);
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin: 0;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+
+    h3 {
+      font-size: 1rem;
+      font-weight: 700;
+      margin: 0 0 10px;
+      color: var(--ink);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .segmented {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .seg-btn {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    .seg-btn[aria-pressed="true"],
+    .seg-btn[aria-selected="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #FFFFFF;
+    }
+
+    .chart-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .chart-inspector {
+      margin-top: 12px;
+      padding: 12px 14px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+      align-items: flex-end;
+    }
+
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    thead th {
+      background: var(--surface-alt);
+      font-weight: 700;
+      color: var(--ink);
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+
+    .num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .vs-pos { color: var(--vs-pos); font-weight: 600; }
+    .vs-neg { color: var(--vs-neg); font-weight: 600; }
+    .val-na { color: var(--ink-muted); font-style: italic; }
+
+    .sticky-col {
+      position: sticky;
+      left: 0;
+      background: var(--surface);
+      z-index: 1;
+      border-right: 1px solid var(--border);
+    }
+
+    thead .sticky-col {
+      background: var(--surface-alt);
+      z-index: 2;
+    }
+
+    tr.is-total td, tr.is-total th {
+      font-weight: 700;
+      background: #F6F2EA;
+    }
+
+    tr.is-total .sticky-col {
+      background: #F6F2EA;
+    }
+
+    .row-trigger {
+      background: none;
+      border: 0;
+      padding: 6px 0;
+      min-height: 44px;
+      text-align: left;
+      color: var(--ink);
+      font-weight: inherit;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .row-trigger:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .row-hint {
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      font-weight: 400;
+    }
+
+    .empty-state {
+      padding: 28px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+    }
+
+    .empty-state p {
+      margin: 0 0 14px;
+    }
+
+    .subtabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .curation-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .finding-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .finding-card.is-picked {
+      background: var(--surface);
+      border-color: var(--accent);
+    }
+
+    .finding-check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+
+    .finding-check input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .sim-controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+      padding: 16px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .range-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .range-field input[type="range"] {
+      width: 100%;
+      min-height: 44px;
+      accent-color: var(--accent);
+    }
+
+    .board-kpi-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .board-charts-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .decision-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .decision-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px 22px;
+    }
+
+    .decision-item {
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+    .decision-item:first-of-type { border-top: 0; padding-top: 4px; }
+
+    .evidence-tag {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 8px;
+      border-radius: 3px;
+    }
+
+    .warn-banner {
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-ink);
+      margin-bottom: 20px;
+      font-size: 0.9rem;
+    }
+
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(27, 36, 34, 0.36);
+      z-index: 90;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+    }
+
+    .drawer-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .detail-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(460px, 100vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-drawer);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .detail-drawer.is-open {
+      transform: translateX(0);
+    }
+
+    .drawer-head {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg);
+    }
+
+    .drawer-body {
+      padding: 20px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .kv-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+
+    .kv-box span {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+    }
+
+    .kv-box strong {
+      font-size: 0.96rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .modal-dialog {
+      position: fixed;
+      inset: 24px;
+      margin: auto;
+      max-width: 920px;
+      max-height: calc(100dvh - 48px);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      z-index: 110;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-dialog[hidden] { display: none; }
+
+    .a4-sheet {
+      background: #FFFFFF;
+      border: 1px solid var(--border-strong);
+      padding: 24px;
+      color: #1B2422;
+    }
+
+    .mobile-bottom-nav {
+      display: none;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border-strong);
+      z-index: 70;
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+    }
+
+    .mobile-nav-btn {
+      min-height: 48px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 4px;
+      text-align: center;
+    }
+
+    .mobile-nav-btn[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    footer.site-footer {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px 0;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+
+    .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 16px;
+    }
+
+    @media (max-width: 1080px) {
+      .kpi-primary-row,
+      .board-charts-row,
+      .decision-grid,
+      .curation-grid {
+        grid-template-columns: 1fr;
+      }
+      .sim-controls,
+      .board-kpi-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 760px) {
+      .container { padding: 0 14px; }
+      .masthead-top { padding: 12px 0; }
+      .mobile-filter-toggle { display: inline-flex; align-items: center; }
+      .context-bar { display: none; padding: 12px 0 14px; border-top: 1px solid var(--border); }
+      .context-bar.is-open { display: grid; grid-template-columns: 1fr; gap: 10px; }
+      nav.workspace-tabs { display: none; }
+      .mobile-bottom-nav { display: grid; }
+      main { padding: 18px 0 calc(92px + env(safe-area-inset-bottom)); }
+      .kpi-secondary-row,
+      .sim-controls,
+      .board-kpi-row,
+      .kv-grid {
+        grid-template-columns: 1fr;
+      }
+      .section-card { padding: 16px; }
+      .detail-drawer {
+        top: 12%;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100vw;
+        border-left: 0;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 12px 12px 0 0;
+        transform: translateY(100%);
+      }
+      .detail-drawer.is-open { transform: translateY(0); }
+      footer.site-footer { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+
+    @media print {
+      @page { size: A4 landscape; margin: 12mm; }
+      .proto-strip, header.masthead, .mobile-bottom-nav, footer.site-footer, .no-print {
+        display: none !important;
+      }
+      body { background: #FFFFFF; }
+      main { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#konten-utama">Lompat ke konten utama</a>
+
+  <div class="proto-strip" role="region" aria-label="Status prototype">
+    <div class="proto-strip-inner">
+      <div>
+        <span class="proto-badge">PROTOTYPE</span>
+        <span>Opsi 1: Editorial Finansial. Menggunakan <strong>Data Contoh (Prototype)</strong> induk_group_01 (Januari sampai Desember 2026).</span>
+      </div>
+      <a class="back-link" href="index.html">Kembali ke Pembanding 3 Opsi</a>
+    </div>
+  </div>
+
+  <header class="masthead">
+    <div class="container">
+      <div class="masthead-top">
+        <div class="brand-block">
+          <span class="brand-name">veriFAT</span>
+          <span class="brand-sub">Buku Besar dan Pelaporan Direksi · induk_group_01</span>
+        </div>
+        <button type="button" class="mobile-filter-toggle" id="btn-mobile-context" aria-expanded="false" aria-controls="context-bar">
+          Filter dan Konteks
+        </button>
+      </div>
+
+      <div id="context-bar" class="context-bar" aria-label="Konteks entitas dan periode">
+        <div class="field">
+          <label for="sel-unit">Entitas Bisnis</label>
+          <select id="sel-unit">
+            <option value="konsolidasi">Konsolidasi Grup (induk_group_01)</option>
+            <option value="unit_01">Unit 01 Kuliner dan Restoran</option>
+            <option value="unit_02">Unit 02 Perdagangan Ritel Modern</option>
+            <option value="unit_03">Unit 03 Jasa Konsultasi Korporasi</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="sel-period">Periode</label>
+          <select id="sel-period"></select>
+        </div>
+
+        <div class="field">
+          <label for="sel-cycle">Siklus Laporan</label>
+          <select id="sel-cycle">
+            <option value="Bulanan">Bulanan</option>
+            <option value="Triwulanan">Triwulanan</option>
+            <option value="Tahunan">Tahunan</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <span class="field-label" id="pdf-pref-label">Preferensi Ekspor PDF</span>
+          <div class="pdf-toggle" role="group" aria-labelledby="pdf-pref-label">
+            <button type="button" id="btn-pdf-ya" aria-pressed="true">Ya</button>
+            <button type="button" id="btn-pdf-tidak" aria-pressed="false">Tidak</button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="workspace-tabs" role="tablist" aria-label="Ruang kerja utama">
+        <button type="button" role="tab" class="tab-btn" id="tab-monitoring" aria-controls="panel-monitoring" aria-selected="true" data-ws="monitoring">1. Ikhtisar &amp; Monitoring Harian</button>
+        <button type="button" role="tab" class="tab-btn" id="tab-analyst" aria-controls="panel-analyst" aria-selected="false" data-ws="analyst">2. Ruang Analis</button>
+        <button type="button" role="tab" class="tab-btn" id="tab-board" aria-controls="panel-board" aria-selected="false" data-ws="board">3. Laporan Direksi</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="konten-utama">
+    <div class="container">
+      <div class="page-head">
+        <div>
+          <h1 id="page-title">Ikhtisar Likuiditas dan Tagihan Harian</h1>
+          <p class="page-sub" id="page-subtitle">Konsolidasi Grup · Desember 2026 · Siklus Bulanan · Data Contoh (Prototype)</p>
+        </div>
+        <span class="status-pill is-ok" id="header-readiness">Tie-out 6/6 Cocok</span>
+      </div>
+
+      <div id="live-status" class="status-toast" role="status" aria-live="polite"></div>
+
+      <!-- WORKSPACE 1: MONITORING HARIAN -->
+      <section id="panel-monitoring" class="workspace-panel" role="tabpanel" aria-labelledby="tab-monitoring">
+        <div class="kpi-primary-row" id="kpi-primary-row"></div>
+        <div class="kpi-secondary-row" id="kpi-secondary-row"></div>
+
+        <article class="section-card">
+          <div class="section-head">
+            <h2 id="cash-chart-question">Apakah saldo kas harian tetap berada di atas lantai kas 14 hari?</h2>
+            <div class="segmented" role="group" aria-label="Rentang grafik arus kas">
+              <button type="button" class="seg-btn" id="btn-cf-daily" aria-pressed="true">Harian (14 Hari)</button>
+              <button type="button" class="seg-btn" id="btn-cf-weekly" aria-pressed="false">Mingguan (8 Pekan)</button>
+            </div>
+          </div>
+          <div class="chart-wrap" id="cash-chart-host"></div>
+          <div class="chart-inspector" id="cash-chart-inspector" aria-live="polite"></div>
+        </article>
+
+        <article class="section-card">
+          <div class="section-head">
+            <h2>Tagihan Belum Dibayar per Pemasok</h2>
+            <span class="status-pill" id="invoice-count-badge">0 tagihan</span>
+          </div>
+
+          <div class="filter-row">
+            <div class="field">
+              <label for="flt-inv-status">Status Tempo</label>
+              <select id="flt-inv-status">
+                <option value="semua">Semua Status</option>
+                <option value="Lewat Tempo">Lewat Tempo</option>
+                <option value="Jatuh Tempo 7 Hari">Jatuh Tempo 7 Hari</option>
+                <option value="Terjadwal">Terjadwal</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="flt-inv-unit">Filter Unit</label>
+              <select id="flt-inv-unit">
+                <option value="semua">Semua Unit</option>
+                <option value="unit_01">Unit 01 Kuliner dan Restoran</option>
+                <option value="unit_02">Unit 02 Perdagangan Ritel Modern</option>
+                <option value="unit_03">Unit 03 Jasa Konsultasi Korporasi</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1; min-width:200px;">
+              <label for="flt-inv-search">Cari Pemasok</label>
+              <input id="flt-inv-search" type="text" placeholder="Ketik nama pemasok...">
+            </div>
+          </div>
+
+          <div class="table-scroll" id="invoice-table-host"></div>
+        </article>
+      </section>
+
+      <!-- WORKSPACE 2: RUANG ANALIS -->
+      <section id="panel-analyst" class="workspace-panel" role="tabpanel" aria-labelledby="tab-analyst" hidden>
+        <div class="subtabs" role="tablist" aria-label="Sub-tampilan Ruang Analis">
+          <button type="button" role="tab" class="seg-btn" data-sub="laba_rugi" aria-selected="true">Laba Rugi</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="arus_kas" aria-selected="false">Arus Kas</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="proyeksi_kas" aria-selected="false">Proyeksi Kas</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="neraca" aria-selected="false">Neraca 3 Periode</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="pajak" aria-selected="false">Pajak</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="simulasi" aria-selected="false">Simulasi What-If</button>
+          <button type="button" role="tab" class="seg-btn" data-sub="tieout" aria-selected="false">Pemeriksaan 6 Tie-Out</button>
+        </div>
+
+        <article class="section-card" id="analyst-fat-card">
+          <div class="section-head">
+            <div>
+              <h2 id="fat-title">Laporan Laba Rugi (5 FAT)</h2>
+              <p class="page-sub" id="fat-note">Klik baris akun untuk membuka panel rincian sumber, koreksi resmi, dan catatan akun.</p>
+            </div>
+            <div id="comparator-wrap" class="segmented" role="group" aria-label="Pemilih pembanding aktif">
+              <button type="button" class="seg-btn" data-cmp="BvA" aria-pressed="true">BvA</button>
+              <button type="button" class="seg-btn" data-cmp="FvA" aria-pressed="false">FvA</button>
+              <button type="button" class="seg-btn" data-cmp="MoM" aria-pressed="false">MoM</button>
+              <button type="button" class="seg-btn" data-cmp="YoY" aria-pressed="false">YoY</button>
+              <button type="button" class="seg-btn" data-cmp="YTD" aria-pressed="false">YTD</button>
+            </div>
+          </div>
+
+          <div class="table-scroll" id="analyst-table-host"></div>
+        </article>
+
+        <article class="section-card" id="analyst-sim-card" hidden>
+          <div class="section-head">
+            <div>
+              <h2>Simulasi Dampak Asumsi Operasional</h2>
+              <p class="page-sub">Perhitungan simulasi terpisah dari buku besar resmi dan tidak mengubah angka teraudit.</p>
+            </div>
+            <span class="status-pill is-sim">Simulasi</span>
+          </div>
+
+          <div class="sim-controls">
+            <div class="range-field">
+              <label for="sim-price">Perubahan Harga Jual: <strong id="sim-price-val">0%</strong></label>
+              <input id="sim-price" type="range" min="-15" max="15" step="1" value="0">
+            </div>
+            <div class="range-field">
+              <label for="sim-vol">Perubahan Volume Penjualan: <strong id="sim-vol-val">0%</strong></label>
+              <input id="sim-vol" type="range" min="-20" max="20" step="1" value="0">
+            </div>
+            <div class="range-field">
+              <label for="sim-opex">Efisiensi Beban Operasional: <strong id="sim-opex-val">0%</strong></label>
+              <input id="sim-opex" type="range" min="-10" max="15" step="1" value="0">
+            </div>
+          </div>
+
+          <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="btn-sim-reset">Atur Ulang Asumsi ke 0%</button>
+          </div>
+          <div class="table-scroll" id="sim-table-host"></div>
+        </article>
+
+        <article class="section-card" id="analyst-tieout-card" hidden>
+          <div class="section-head">
+            <div>
+              <h2>Pemeriksaan 6 Tie-Out Kertas Kerja</h2>
+              <p class="page-sub">Seluruh enam titik uji harus bernilai selisih Rp 0 (COCOK) sebelum edisi Laporan Direksi diterbitkan.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn" id="btn-tieout-simulate-issue">Uji Keadaan Selisih</button>
+              <button type="button" class="btn btn-primary" id="btn-tieout-rerun">Jalankan Ulang Pemeriksaan</button>
+            </div>
+          </div>
+          <div class="table-scroll" id="tieout-table-host"></div>
+        </article>
+
+        <article class="section-card">
+          <div class="section-head">
+            <div>
+              <h2>Kurasi Kandidat Temuan untuk Laporan Direksi</h2>
+              <p class="page-sub">Pilih 1 sampai 3 temuan teraudit. Pilihan Anda langsung memperbarui kotak Temuan Utama pada ruang Laporan Direksi.</p>
+            </div>
+            <span class="status-pill is-ok" id="curation-counter">3 dari 4 dipilih</span>
+          </div>
+          <div class="curation-grid" id="curation-host"></div>
+        </article>
+      </section>
+
+      <!-- WORKSPACE 3: LAPORAN DIREKSI -->
+      <section id="panel-board" class="workspace-panel" role="tabpanel" aria-labelledby="tab-board" hidden>
+        <div class="section-head" style="margin-bottom:16px;">
+          <div class="segmented" role="group" aria-label="Pemilih edisi terbit Laporan Direksi">
+            <button type="button" class="seg-btn" id="btn-ver-2" aria-pressed="true">Versi 2 (Mutakhir)</button>
+            <button type="button" class="seg-btn" id="btn-ver-1" aria-pressed="false">Versi 1 (Perlu ditinjau ulang)</button>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <span class="status-pill" id="pdf-status-indicator">Ekspor PDF: Aktif</span>
+            <button type="button" class="btn btn-primary no-print" id="btn-open-pdf">Pratinjau Cetak PDF A4</button>
+          </div>
+        </div>
+
+        <div id="version-warning" class="warn-banner" hidden>
+          <strong>Perlu ditinjau ulang:</strong> Versi 1 terbit pada 03 Desember 2026 sebelum koreksi saldo persediaan dan pembaruan sumber kas selesai. Gunakan Versi 2 untuk keputusan rapat direksi terbaru.
+        </div>
+
+        <div id="pdf-disabled-note" class="warn-banner" hidden>
+          Preferensi ekspor PDF saat ini disetel <strong>Tidak</strong>. Ubah Preferensi Ekspor PDF menjadi <strong>Ya</strong> di bilah konteks atas apabila Anda memerlukan pratinjau dan cetak A4.
+        </div>
+
+        <div class="board-kpi-row" id="board-kpi-row"></div>
+
+        <div class="board-charts-row">
+          <article class="section-card" style="margin-bottom:0;">
+            <div class="section-head">
+              <h2>Bagaimana pendapatan mengalir menjadi laba bersih?</h2>
+            </div>
+            <div class="chart-wrap" id="waterfall-chart-host"></div>
+          </article>
+
+          <article class="section-card" style="margin-bottom:0;">
+            <div class="section-head">
+              <h2>Bagaimana tren pendapatan dan laba bersih selama 6 bulan?</h2>
+            </div>
+            <div class="chart-wrap" id="trend-chart-host"></div>
+            <div class="chart-inspector" id="trend-inspector" aria-live="polite"></div>
+          </article>
+        </div>
+
+        <div class="decision-grid">
+          <article class="decision-box">
+            <h2>Temuan utama</h2>
+            <div id="board-findings-list"></div>
+          </article>
+          <article class="decision-box">
+            <h2>Rekomendasi tindakan</h2>
+            <div id="board-actions-list"></div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="mobile-bottom-nav" role="tablist" aria-label="Navigasi ruang kerja ponsel">
+    <button type="button" role="tab" class="mobile-nav-btn" data-ws="monitoring" aria-selected="true">Monitoring</button>
+    <button type="button" role="tab" class="mobile-nav-btn" data-ws="analyst" aria-selected="false">Ruang Analis</button>
+    <button type="button" role="tab" class="mobile-nav-btn" data-ws="board" aria-selected="false">Laporan Direksi</button>
+  </nav>
+
+  <div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+  <aside class="detail-drawer" id="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <h2 id="drawer-title" style="font-size:1.08rem;">Rincian</h2>
+        <span id="drawer-sub" style="font-size:0.82rem; color:var(--ink-muted);"></span>
+      </div>
+      <button type="button" class="btn" id="btn-close-drawer" aria-label="Tutup panel rincian">Tutup</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <div class="modal-dialog" id="pdf-modal" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title" hidden>
+    <div class="drawer-head">
+      <h2 id="pdf-modal-title" style="font-size:1.08rem;">Pratinjau Cetak PDF A4 Landscape (PROTOTYPE)</h2>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-primary" id="btn-trigger-print">Cetak A4</button>
+        <button type="button" class="btn" id="btn-close-pdf">Tutup</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="pdf-modal-body"></div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <span>PROTOTYPE · Opsi 1 Editorial Finansial · Data Contoh (Prototype)</span>
+      <span>Pewarnaan hijau/merah khusus kolom pembanding versus. Nilai kosong tampil "n.a.".</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const MONTHS = [
+        "Januari 2026", "Februari 2026", "Maret 2026", "April 2026",
+        "Mei 2026", "Juni 2026", "Juli 2026", "Agustus 2026",
+        "September 2026", "Oktober 2026", "November 2026", "Desember 2026"
+      ];
+      const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      const SEASONALITY = [0.88, 0.86, 0.92, 0.94, 0.96, 0.98, 0.95, 0.97, 0.99, 1.01, 1.03, 1.00];
+
+      const UNITS = {
+        konsolidasi: {
+          name: "Konsolidasi Grup",
+          code: "induk_group_01",
+          cash: 2038400000,
+          floor14: 1190000000,
+          runway: 24,
+          rev: 4675000000,
+          revBudget: 4610000000,
+          cogs: 2348800000,
+          cogsBudget: 2310000000,
+          opex: 1394500000,
+          opexBudget: 1425000000,
+          dep: 162000000,
+          interest: 0,
+          tax: 169158000,
+          cateringRev: 185000000,
+          eliminasi: 145000000
+        },
+        unit_01: {
+          name: "Unit 01 Kuliner dan Restoran",
+          code: "unit_01",
+          cash: 685400000,
+          floor14: 420000000,
+          runway: 23,
+          rev: 1480000000,
+          revBudget: 1400000000,
+          cogs: 621600000,
+          cogsBudget: 602000000,
+          opex: 512000000,
+          opexBudget: 525000000,
+          dep: 64000000,
+          interest: 0,
+          tax: 62128000,
+          cateringRev: 185000000,
+          eliminasi: 0
+        },
+        unit_02: {
+          name: "Unit 02 Perdagangan Ritel Modern",
+          code: "unit_02",
+          cash: 412800000,
+          floor14: 460000000,
+          runway: 13,
+          rev: 2190000000,
+          revBudget: 2300000000,
+          cogs: 1489200000,
+          cogsBudget: 1525000000,
+          opex: 498500000,
+          opexBudget: 490000000,
+          dep: 68000000,
+          interest: 0,
+          tax: 25850000,
+          cateringRev: 0,
+          eliminasi: 0
+        },
+        unit_03: {
+          name: "Unit 03 Jasa Konsultasi Korporasi",
+          code: "unit_03",
+          cash: 940200000,
+          floor14: 310000000,
+          runway: 42,
+          rev: 1150000000,
+          revBudget: 1050000000,
+          cogs: 322000000,
+          cogsBudget: 318000000,
+          opex: 445000000,
+          opexBudget: 465000000,
+          dep: 30000000,
+          interest: 0,
+          tax: 81180000,
+          cateringRev: 0,
+          eliminasi: 0
+        }
+      };
+
+      const INVOICES = [
+        { id: "INV-2611-01", supplier: "PT Pangan Nusantara Sejahtera", unit: "unit_01", due: "28 Nov 2026", status: "Lewat Tempo", amount: 148500000, priority: true, note: "Pengiriman bahan baku dapur pusat bulan November." },
+        { id: "INV-2611-08", supplier: "CV Distribusi Segar Mandiri", unit: "unit_02", due: "01 Des 2026", status: "Lewat Tempo", amount: 234000000, priority: true, note: "Stok ritel gerai barat. Menunggu pencocokan retur 2 dus." },
+        { id: "INV-2611-12", supplier: "PT Logistik Dingin Raya", unit: "unit_02", due: "04 Des 2026", status: "Lewat Tempo", amount: 96400000, priority: false, note: "Armada pengantaran dingin antar cabang." },
+        { id: "INV-2612-02", supplier: "PT Mitra Kemasan Lestari", unit: "unit_01", due: "05 Des 2026", status: "Lewat Tempo", amount: 62800000, priority: false, note: "Kemasan siap saji gerai dan katering." },
+        { id: "INV-2612-05", supplier: "PT Teknologi Kasir Prima", unit: "unit_02", due: "11 Des 2026", status: "Jatuh Tempo 7 Hari", amount: 84200000, priority: false, note: "Lisensi perangkat kasir ritel triwulan 4." },
+        { id: "INV-2612-09", supplier: "KAP Darmawan dan Rekan", unit: "unit_03", due: "12 Des 2026", status: "Jatuh Tempo 7 Hari", amount: 115000000, priority: false, note: "Jasa tenaga ahli subkontrak proyek audit." },
+        { id: "INV-2612-14", supplier: "PT Utilitas Energi Gedung", unit: "unit_01", due: "18 Des 2026", status: "Terjadwal", amount: 71600000, priority: false, note: "Tagihan listrik dan gas 6 gerai restoran." },
+        { id: "INV-2612-19", supplier: "PT Awan Data Korporat", unit: "unit_03", due: "22 Des 2026", status: "Terjadwal", amount: 54000000, priority: false, note: "Langganan infrastruktur server lokal tahunan." }
+      ];
+
+      const CANDIDATE_FINDINGS = [
+        {
+          id: "f1",
+          picked: true,
+          title: "Runway kas Unit 02 berada di bawah lantai kas 14 hari",
+          finding: "Saldo kas Unit 02 Perdagangan Ritel Modern turun ke Rp 412.800.000 atau setara 13 hari operasional, lebih rendah 1 hari dari ambang aman 14 hari.",
+          action: "Tahan pembelian stok lambat bergerak sebesar Rp 140.000.000 dan percepat penagihan piutang ritel korporat.",
+          owner: "Kepala Keuangan Unit 02 · Target 12 Des 2026",
+          evidence: "Neraca: Kas dan Setara Kas"
+        },
+        {
+          id: "f2",
+          picked: true,
+          title: "Pendapatan Unit 01 dan Unit 03 melampaui anggaran bulanan",
+          finding: "Unit 01 melampaui target sebesar +5,7% berkat kanal katering, sedangkan Unit 03 unggul +9,5% dari penagihan termin proyek baru.",
+          action: "Pertahankan alokasi modal kerja katering Unit 01 dan kunci jadwal termin proyek kuartal I 2027 di Unit 03.",
+          owner: "Direktur Operasional Grup · Target 20 Des 2026",
+          evidence: "Laba Rugi: Pendapatan Usaha"
+        },
+        {
+          id: "f3",
+          picked: true,
+          title: "Empat tagihan pemasok telah melewati tanggal jatuh tempo",
+          finding: "Total Rp 541.700.000 tagihan pemasok bahan baku dan ritel melewati tempo, dengan porsi terbesar berada di Unit 02 (Rp 330.400.000).",
+          action: "Jadwalkan pelunasan bertahap dua tahap pada 9 dan 14 Desember setelah rekonsiliasi retur barang selesai.",
+          owner: "Tim Perbendaharaan · Target 09 Des 2026",
+          evidence: "Monitoring Harian: Tagihan Lewat Tempo"
+        },
+        {
+          id: "f4",
+          picked: false,
+          title: "Beban operasional grup lebih hemat 2,1% dari anggaran",
+          finding: "Penghematan berasal dari penjadwalan lembur dapur Unit 01 dan konsolidasi langganan perangkat lunak di Unit 03.",
+          action: "Jadikan rasio beban operasional baru sebagai acuan anggaran kuartal I 2027.",
+          owner: "Analis FP&A Grup · Target 28 Des 2026",
+          evidence: "Laba Rugi: Beban Operasional"
+        }
+      ];
+
+      const state = {
+        ws: "monitoring",
+        unit: "konsolidasi",
+        periodIdx: 11,
+        cycle: "Bulanan",
+        pdfEnabled: true,
+        cfMode: "daily",
+        cfSelectedIdx: 13,
+        invStatus: "semua",
+        invUnit: "semua",
+        invSearch: "",
+        analystSub: "laba_rugi",
+        comparator: "BvA",
+        simPrice: 0,
+        simVol: 0,
+        simOpex: 0,
+        tieoutIssueSimulated: false,
+        boardVersion: 2,
+        trendSelectedIdx: 5,
+        corrections: {},
+        accountNotes: {
+          "REV": "Kenaikan pendapatan Desember didorong paket katering akhir tahun Unit 01 dan termin selesai Unit 03.",
+          "COGS": "Terdapat kenaikan sementara harga minyak nabati dan logistik dingin sebesar 2,4%."
+        },
+        lastTriggerEl: null
+      };
+
+      function fmtRp(val) {
+        if (val === null || val === undefined || Number.isNaN(val)) return "n.a.";
+        const abs = Math.round(Math.abs(val));
+        const str = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        return (val < 0 ? "-Rp " : "Rp ") + str;
+      }
+
+      function fmtSignedRp(val) {
+        if (val === null || val === undefined || Number.isNaN(val)) return "n.a.";
+        if (Math.round(val) === 0) return "Rp 0";
+        const abs = Math.round(Math.abs(val)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        return (val > 0 ? "+Rp " : "-Rp ") + abs;
+      }
+
+      function fmtPct(val, signed) {
+        if (val === null || val === undefined || Number.isNaN(val)) return "n.a.";
+        const num = Math.abs(val).toFixed(1).replace(".", ",");
+        if (!signed) return (val < 0 ? "-" : "") + num + "%";
+        if (Math.abs(val) < 0.05) return "0,0%";
+        return (val > 0 ? "+" : "-") + num + "%";
+      }
+
+      function cycleMult() {
+        if (state.cycle === "Triwulanan") return 3;
+        if (state.cycle === "Tahunan") return 12;
+        return 1;
+      }
+
+      function getUnitMetrics() {
+        const base = UNITS[state.unit];
+        const s = SEASONALITY[state.periodIdx];
+        const m = cycleMult();
+        const revAdj = state.corrections[state.unit + ":REV"] || 0;
+        const cogsAdj = state.corrections[state.unit + ":COGS"] || 0;
+        const opexAdj = state.corrections[state.unit + ":OPEX"] || 0;
+
+        const rev = Math.round(base.rev * s * m) + revAdj;
+        const revBudget = Math.round(base.revBudget * s * m);
+        const cogs = Math.round(base.cogs * s * m) + cogsAdj;
+        const cogsBudget = Math.round(base.cogsBudget * s * m);
+        const opex = Math.round(base.opex * s * m) + opexAdj;
+        const opexBudget = Math.round(base.opexBudget * s * m);
+        const dep = Math.round(base.dep * m);
+        const interest = 0;
+        const ebitda = rev - cogs - opex;
+        const ebitdaBudget = revBudget - cogsBudget - opexBudget;
+        const tax = Math.max(0, Math.round((ebitda - dep) * 0.22));
+        const taxBudget = Math.max(0, Math.round((ebitdaBudget - dep) * 0.22));
+        const net = ebitda - dep - interest - tax;
+        const netBudget = ebitdaBudget - dep - taxBudget;
+
+        const cash = Math.round(base.cash * (0.94 + (state.periodIdx * 0.006)));
+        const floor14 = base.floor14;
+        const runway = Math.max(8, Math.round((cash / floor14) * 14));
+
+        return {
+          name: base.name,
+          cash, floor14, runway,
+          rev, revBudget,
+          cogs, cogsBudget,
+          gross: rev - cogs, grossBudget: revBudget - cogsBudget,
+          opex, opexBudget,
+          ebitda, ebitdaBudget,
+          dep, interest, tax, taxBudget,
+          net, netBudget,
+          cateringRev: Math.round(base.cateringRev * s * m),
+          eliminasi: Math.round(base.eliminasi * m)
+        };
+      }
+
+      function announce(msg) {
+        const el = document.getElementById("live-status");
+        el.textContent = msg;
+      }
+
+      function initPeriods() {
+        const sel = document.getElementById("sel-period");
+        sel.innerHTML = "";
+        MONTHS.forEach(function (label, idx) {
+          const opt = document.createElement("option");
+          opt.value = String(idx);
+          opt.textContent = label;
+          if (idx === state.periodIdx) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      }
+
+      function renderHeader() {
+        const m = getUnitMetrics();
+        const titles = {
+          monitoring: "Ikhtisar Likuiditas dan Tagihan Harian",
+          analyst: "Ruang Analis 5 Laporan FAT dan Rekonsiliasi",
+          board: "Paket Laporan Direksi (" + (state.boardVersion === 2 ? "Versi 2" : "Versi 1") + ")"
+        };
+        document.getElementById("page-title").textContent = titles[state.ws];
+        document.getElementById("page-subtitle").textContent =
+          m.name + " · " + MONTHS[state.periodIdx] + " · Siklus " + state.cycle + " · Data Contoh (Prototype)";
+
+        const badge = document.getElementById("header-readiness");
+        if (state.tieoutIssueSimulated) {
+          badge.textContent = "Tie-out 5/6 (1 Selisih)";
+          badge.className = "status-pill is-warn";
+        } else {
+          badge.textContent = "Tie-out 6/6 Cocok";
+          badge.className = "status-pill is-ok";
+        }
+      }
+
+      function getFilteredInvoices() {
+        return INVOICES.filter(function (inv) {
+          if (state.unit !== "konsolidasi" && inv.unit !== state.unit) return false;
+          if (state.invUnit !== "semua" && inv.unit !== state.invUnit) return false;
+          if (state.invStatus !== "semua" && inv.status !== state.invStatus) return false;
+          if (state.invSearch.trim() !== "") {
+            const q = state.invSearch.trim().toLowerCase();
+            if (!inv.supplier.toLowerCase().includes(q) && !inv.id.toLowerCase().includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderMonitoring() {
+        const m = getUnitMetrics();
+        const scopedInvoices = INVOICES.filter(function (i) {
+          return state.unit === "konsolidasi" || i.unit === state.unit;
+        });
+        const totalAP = scopedInvoices.reduce(function (a, b) { return a + b.amount; }, 0);
+        const overdueList = scopedInvoices.filter(function (i) { return i.status === "Lewat Tempo"; });
+        const overdueTotal = overdueList.reduce(function (a, b) { return a + b.amount; }, 0);
+        const due7List = scopedInvoices.filter(function (i) { return i.status === "Jatuh Tempo 7 Hari"; });
+        const due7Total = due7List.reduce(function (a, b) { return a + b.amount; }, 0);
+
+        const cashDeltaFloor = m.cash - m.floor14;
+        const cashStatus = m.runway < 14
+          ? '<span class="status-pill is-warn">Di bawah lantai 14 hari</span>'
+          : '<span class="status-pill is-ok">Di atas lantai 14 hari</span>';
+
+        document.getElementById("kpi-primary-row").innerHTML =
+          '<div class="kpi-card is-hero">' +
+            '<div class="kpi-label"><span>Total Kas Likuid</span>' + cashStatus + '</div>' +
+            '<div class="kpi-value">' + fmtRp(m.cash) + '</div>' +
+            '<div class="kpi-meta">Lantai Kas 14 Hari: <strong>' + fmtRp(m.floor14) + '</strong> · Selisih terhadap lantai (Delta): ' +
+              '<span class="' + (cashDeltaFloor >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtSignedRp(cashDeltaFloor) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="kpi-card is-hero">' +
+            '<div class="kpi-label"><span>Ketahanan Kas (Runway)</span><span class="status-pill">Batas 14 hari</span></div>' +
+            '<div class="kpi-value">' + m.runway + ' hari</div>' +
+            '<div class="kpi-meta">Perhitungan rasio saldo kas likuid terhadap rerata kas keluar harian aktual.</div>' +
+          '</div>';
+
+        document.getElementById("kpi-secondary-row").innerHTML =
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>Total Tagihan Belum Dibayar</span></div>' +
+            '<div class="kpi-value">' + fmtRp(totalAP) + '</div>' +
+            '<div class="kpi-meta">' + scopedInvoices.length + ' faktur pemasok aktif</div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>Tagihan Lewat Tempo</span>' + (overdueList.length > 0 ? '<span class="status-pill is-warn">' + overdueList.length + ' faktur</span>' : '<span class="status-pill is-ok">0 faktur</span>') + '</div>' +
+            '<div class="kpi-value">' + fmtRp(overdueTotal) + '</div>' +
+            '<div class="kpi-meta">Memerlukan penjadwalan pembayaran segera</div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>Jatuh Tempo 7 Hari</span></div>' +
+            '<div class="kpi-value">' + fmtRp(due7Total) + '</div>' +
+            '<div class="kpi-meta">' + due7List.length + ' faktur jatuh tempo pekan ini</div>' +
+          '</div>';
+
+        renderCashChart(m);
+        renderInvoiceTable();
+      }
+
+      function renderCashChart(m) {
+        const isDaily = state.cfMode === "daily";
+        document.getElementById("cash-chart-question").textContent = isDaily
+          ? "Apakah saldo kas harian tetap berada di atas lantai kas 14 hari selama 14 hari terakhir?"
+          : "Bagaimana pergerakan kas bersih mingguan terhadap lantai kas 14 hari selama 8 pekan terakhir?";
+        document.getElementById("btn-cf-daily").setAttribute("aria-pressed", String(isDaily));
+        document.getElementById("btn-cf-weekly").setAttribute("aria-pressed", String(!isDaily));
+
+        const count = isDaily ? 14 : 8;
+        if (state.cfSelectedIdx >= count) state.cfSelectedIdx = count - 1;
+        const points = [];
+        for (let i = 0; i < count; i++) {
+          const wave = Math.sin((i + state.periodIdx) * 0.7) * 0.09 + (i / count) * 0.05;
+          const bal = Math.round(m.cash * (0.91 + wave));
+          const inflow = Math.round((m.rev / (isDaily ? 28 : 4.2)) * (0.85 + ((i * 7) % 5) * 0.07));
+          const outflow = Math.round(inflow * (0.86 + ((i * 3) % 4) * 0.06));
+          points.push({
+            label: isDaily ? ("H-" + (count - 1 - i === 0 ? "0" : (count - 1 - i))) : ("P" + (i + 1)),
+            fullLabel: isDaily ? ("Hari ke-" + (i + 1) + " (" + MONTH_SHORT[state.periodIdx] + " 2026)") : ("Pekan ke-" + (i + 1) + " (" + MONTH_SHORT[state.periodIdx] + " 2026)"),
+            bal, inflow, outflow
+          });
+        }
+
+        const maxVal = Math.max(m.floor14 * 1.15, Math.max.apply(null, points.map(function (p) { return p.bal; })) * 1.08);
+        const w = 780, h = 230, padL = 68, padR = 24, padT = 20, padB = 34;
+        const plotW = w - padL - padR;
+        const plotH = h - padT - padB;
+        const floorY = padT + plotH - (m.floor14 / maxVal) * plotH;
+        const barW = Math.floor((plotW / count) * 0.56);
+
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik saldo kas terhadap lantai kas 14 hari">';
+        [0, 0.5, 1].forEach(function (tick) {
+          const y = padT + plotH - tick * plotH;
+          const lbl = Math.round((maxVal * tick) / 1000000) + " jt";
+          svg += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + y.toFixed(1) + '" stroke="#E2DACB" stroke-width="1"/>';
+          svg += '<text x="' + (padL - 8) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#4C5955">' + lbl + '</text>';
+        });
+
+        points.forEach(function (pt, idx) {
+          const cx = padL + (idx + 0.5) * (plotW / count);
+          const bh = (pt.bal / maxVal) * plotH;
+          const by = padT + plotH - bh;
+          const isSelected = idx === state.cfSelectedIdx;
+          const belowFloor = pt.bal < m.floor14;
+          const fill = isSelected ? "#123F3D" : (belowFloor ? "#B45309" : "#6D908C");
+          svg += '<g data-cf-idx="' + idx + '" style="cursor:pointer;">';
+          svg += '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '" stroke="' + (isSelected ? "#1B2422" : "none") + '" stroke-width="' + (isSelected ? "2" : "0") + '"/>';
+          svg += '<text x="' + cx.toFixed(1) + '" y="' + (h - 10) + '" text-anchor="middle" font-size="11" font-weight="' + (isSelected ? "700" : "400") + '" fill="#1B2422">' + pt.label + '</text>';
+          svg += '</g>';
+        });
+
+        svg += '<line x1="' + padL + '" y1="' + floorY.toFixed(1) + '" x2="' + (w - padR) + '" y2="' + floorY.toFixed(1) + '" stroke="#A3262A" stroke-width="2" stroke-dasharray="6 4"/>';
+        svg += '<text x="' + (w - padR) + '" y="' + (floorY - 6).toFixed(1) + '" text-anchor="end" font-size="11" font-weight="700" fill="#A3262A">Lantai Kas 14 Hari (' + Math.round(m.floor14 / 1000000) + ' jt)</text>';
+        svg += '</svg>';
+
+        const host = document.getElementById("cash-chart-host");
+        host.innerHTML = svg;
+        host.querySelectorAll("[data-cf-idx]").forEach(function (g) {
+          g.addEventListener("click", function () {
+            state.cfSelectedIdx = Number(g.getAttribute("data-cf-idx"));
+            renderCashChart(m);
+          });
+        });
+
+        const sel = points[state.cfSelectedIdx];
+        const diff = sel.bal - m.floor14;
+        document.getElementById("cash-chart-inspector").innerHTML =
+          '<span><strong>' + sel.fullLabel + '</strong> (klik batang lain untuk memeriksa)</span>' +
+          '<span>Kas Masuk: <strong>' + fmtRp(sel.inflow) + '</strong></span>' +
+          '<span>Kas Keluar: <strong>' + fmtRp(sel.outflow) + '</strong></span>' +
+          '<span>Saldo Akhir: <strong>' + fmtRp(sel.bal) + '</strong></span>' +
+          '<span>Delta Lantai: <span class="' + (diff >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtSignedRp(diff) + '</span></span>';
+      }
+
+      function renderInvoiceTable() {
+        const list = getFilteredInvoices();
+        document.getElementById("invoice-count-badge").textContent = list.length + " tagihan";
+        const host = document.getElementById("invoice-table-host");
+
+        if (list.length === 0) {
+          host.innerHTML =
+            '<div class="empty-state">' +
+              '<p>Tidak ada tagihan pemasok yang sesuai dengan kombinasi filter saat ini.</p>' +
+              '<button type="button" class="btn btn-primary" id="btn-reset-inv-filter">Atur Ulang Filter</button>' +
+            '</div>';
+          document.getElementById("btn-reset-inv-filter").addEventListener("click", function () {
+            state.invStatus = "semua";
+            state.invUnit = "semua";
+            state.invSearch = "";
+            document.getElementById("flt-inv-status").value = "semua";
+            document.getElementById("flt-inv-unit").value = "semua";
+            document.getElementById("flt-inv-search").value = "";
+            renderInvoiceTable();
+            announce("Filter tagihan pemasok telah diatur ulang.");
+          });
+          return;
+        }
+
+        let rowsHtml = "";
+        list.forEach(function (inv) {
+          const pillCls = inv.status === "Lewat Tempo" ? "is-warn" : (inv.status === "Jatuh Tempo 7 Hari" ? "" : "is-ok");
+          rowsHtml +=
+            '<tr>' +
+              '<td class="sticky-col">' +
+                '<button type="button" class="row-trigger" data-open-inv="' + inv.id + '">' +
+                  '<span>' + inv.supplier + (inv.priority ? ' (Prioritas)' : '') + '</span>' +
+                  '<span class="row-hint">' + inv.id + ' · Klik untuk rincian</span>' +
+                '</button>' +
+              '</td>' +
+              '<td>' + UNITS[inv.unit].name + '</td>' +
+              '<td style="white-space:nowrap;">' + inv.due + '</td>' +
+              '<td><span class="status-pill ' + pillCls + '">' + inv.status + '</span></td>' +
+              '<td class="num">' + fmtRp(inv.amount) + '</td>' +
+            '</tr>';
+        });
+
+        host.innerHTML =
+          '<table>' +
+            '<thead><tr>' +
+              '<th scope="col" class="sticky-col">Pemasok dan Nomor Faktur</th>' +
+              '<th scope="col">Unit Bisnis</th>' +
+              '<th scope="col">Jatuh Tempo</th>' +
+              '<th scope="col">Status Tempo</th>' +
+              '<th scope="col" class="num">Nominal Tagihan (Rp)</th>' +
+            '</tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody>' +
+          '</table>';
+
+        host.querySelectorAll("[data-open-inv]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const id = btn.getAttribute("data-open-inv");
+            const inv = INVOICES.find(function (x) { return x.id === id; });
+            if (inv) openInvoiceDrawer(inv, btn);
+          });
+        });
+      }
+
+      function getFatRows() {
+        const m = getUnitMetrics();
+        const isJan = state.periodIdx === 0;
+        const cmp = state.comparator;
+
+        function makeCmp(actual, budget, isCost, noYoY) {
+          if (cmp === "MoM" && isJan) return { ref: null, delta: null, pct: null };
+          if (cmp === "YoY" && noYoY) return { ref: null, delta: null, pct: null };
+          let ref = budget;
+          if (cmp === "FvA") ref = Math.round(budget * 1.015);
+          if (cmp === "MoM") ref = Math.round(actual * 0.96);
+          if (cmp === "YoY") ref = Math.round(actual * 0.91);
+          if (cmp === "YTD") ref = Math.round(budget * 1.01);
+          if (actual === 0 && ref === 0) return { ref: 0, delta: 0, pct: 0 };
+          const rawDelta = actual - ref;
+          const favDelta = isCost ? (ref - actual) : rawDelta;
+          const pct = ref === 0 ? null : (favDelta / Math.abs(ref)) * 100;
+          return { ref, delta: favDelta, pct };
+        }
+
+        if (state.analystSub === "laba_rugi") {
+          const rows = [
+            { code: "REV", label: "Pendapatan Usaha Utama", actual: m.rev - m.cateringRev, budget: m.revBudget - m.cateringRev, isCost: false, total: false, noYoY: false },
+            { code: "CAT", label: "Pendapatan Kemitraan Katering (Kanal 2026)", actual: m.cateringRev, budget: Math.round(m.cateringRev * 0.94), isCost: false, total: false, noYoY: true },
+            { code: "REV_TOT", label: "Total Pendapatan Usaha", actual: m.rev, budget: m.revBudget, isCost: false, total: true, noYoY: false },
+            { code: "COGS", label: "Beban Pokok Pendapatan (HPP)", actual: m.cogs, budget: m.cogsBudget, isCost: true, total: false, noYoY: false },
+            { code: "GROSS", label: "Laba Kotor", actual: m.gross, budget: m.grossBudget, isCost: false, total: true, noYoY: false },
+            { code: "OPEX", label: "Beban Operasional", actual: m.opex, budget: m.opexBudget, isCost: true, total: false, noYoY: false },
+            { code: "EBITDA", label: "EBITDA", actual: m.ebitda, budget: m.ebitdaBudget, isCost: false, total: true, noYoY: false },
+            { code: "DEP", label: "Beban Penyusutan dan Amortisasi", actual: m.dep, budget: m.dep, isCost: true, total: false, noYoY: false },
+            { code: "INT", label: "Beban Bunga Pinjaman", actual: 0, budget: 0, isCost: true, total: false, noYoY: false },
+            { code: "TAX", label: "Estimasi Beban Pajak Penghasilan", actual: m.tax, budget: m.taxBudget, isCost: true, total: false, noYoY: false },
+            { code: "NET", label: "Laba Bersih Periode Berjalan", actual: m.net, budget: m.netBudget, isCost: false, total: true, noYoY: false }
+          ];
+          if (state.unit === "konsolidasi") {
+            rows.splice(2, 0, { code: "ELIM", label: "Eliminasi Pendapatan Antar-Unit (Grup)", actual: -m.eliminasi, budget: -m.eliminasi, isCost: false, total: false, noYoY: false });
+          }
+          return rows.map(function (r) { return Object.assign({}, r, makeCmp(r.actual, r.budget, r.isCost, r.noYoY)); });
+        }
+
+        if (state.analystSub === "arus_kas") {
+          const cfo = Math.round(m.ebitda * 0.88);
+          const cfi = -Math.round(m.dep * 1.45);
+          const cff = 0;
+          const netCf = cfo + cfi + cff;
+          return [
+            { code: "CFO", label: "Arus Kas dari Aktivitas Operasi (CFO)", actual: cfo, budget: Math.round(m.ebitdaBudget * 0.86), isCost: false, total: false, noYoY: false },
+            { code: "CFI", label: "Arus Kas dari Aktivitas Investasi (Belanja Modal)", actual: cfi, budget: Math.round(cfi * 0.92), isCost: false, total: false, noYoY: false },
+            { code: "CFF", label: "Arus Kas dari Aktivitas Pendanaan", actual: cff, budget: 0, isCost: false, total: false, noYoY: false },
+            { code: "NCF", label: "Kenaikan (Penurunan) Kas Bersih", actual: netCf, budget: Math.round(netCf * 0.94), isCost: false, total: true, noYoY: false },
+            { code: "CASH_END", label: "Saldo Kas dan Setara Kas Akhir Periode", actual: m.cash, budget: Math.round(m.cash * 0.96), isCost: false, total: true, noYoY: false }
+          ].map(function (r) { return Object.assign({}, r, makeCmp(r.actual, r.budget, r.isCost, r.noYoY)); });
+        }
+
+        if (state.analystSub === "proyeksi_kas") {
+          const in30 = Math.round(m.rev * 0.94);
+          const out30 = Math.round((m.cogs + m.opex) * 0.91);
+          const end30 = m.cash + in30 - out30;
+          return [
+            { code: "PC_OPEN", label: "Saldo Kas Awal Proyeksi 30 Hari", actual: m.cash, budget: m.floor14, isCost: false, total: false, noYoY: true },
+            { code: "PC_IN", label: "Proyeksi Penerimaan Pelanggan (30 Hari)", actual: in30, budget: Math.round(in30 * 0.97), isCost: false, total: false, noYoY: true },
+            { code: "PC_OUT", label: "Proyeksi Pembayaran Pemasok dan Gaji", actual: out30, budget: Math.round(out30 * 1.02), isCost: true, total: false, noYoY: true },
+            { code: "PC_END", label: "Proyeksi Saldo Kas Akhir 30 Hari", actual: end30, budget: m.floor14, isCost: false, total: true, noYoY: true }
+          ].map(function (r) { return Object.assign({}, r, makeCmp(r.actual, r.budget, r.isCost, r.noYoY)); });
+        }
+
+        if (state.analystSub === "pajak") {
+          const pph21 = Math.round(m.opex * 0.045);
+          const ppn = Math.round(m.rev * 0.032);
+          const pphBadan = m.tax;
+          return [
+            { code: "TAX_PPN", label: "Estimasi PPN Keluaran Neto", actual: ppn, budget: Math.round(ppn * 0.98), isCost: true, total: false, noYoY: false },
+            { code: "TAX_21", label: "Estimasi PPh Pasal 21 Karyawan", actual: pph21, budget: Math.round(pph21 * 1.01), isCost: true, total: false, noYoY: false },
+            { code: "TAX_25", label: "Cadangan PPh Badan (Estimasi Internal)", actual: pphBadan, budget: m.taxBudget, isCost: true, total: false, noYoY: false },
+            { code: "TAX_TOT", label: "Total Cadangan Kas Pajak Internal", actual: ppn + pph21 + pphBadan, budget: Math.round(ppn * 0.98) + Math.round(pph21 * 1.01) + m.taxBudget, isCost: true, total: true, noYoY: false }
+          ].map(function (r) { return Object.assign({}, r, makeCmp(r.actual, r.budget, r.isCost, r.noYoY)); });
+        }
+
+        return [];
+      }
+
+      function renderAnalyst() {
+        document.querySelectorAll("#panel-analyst .subtabs [data-sub]").forEach(function (btn) {
+          btn.setAttribute("aria-selected", String(btn.getAttribute("data-sub") === state.analystSub));
+        });
+        document.querySelectorAll("#comparator-wrap [data-cmp]").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", String(btn.getAttribute("data-cmp") === state.comparator));
+        });
+
+        const fatCard = document.getElementById("analyst-fat-card");
+        const simCard = document.getElementById("analyst-sim-card");
+        const tieCard = document.getElementById("analyst-tieout-card");
+        const cmpWrap = document.getElementById("comparator-wrap");
+
+        fatCard.hidden = state.analystSub === "simulasi" || state.analystSub === "tieout";
+        simCard.hidden = state.analystSub !== "simulasi";
+        tieCard.hidden = state.analystSub !== "tieout";
+        cmpWrap.style.display = state.analystSub === "neraca" ? "none" : "inline-flex";
+
+        if (!fatCard.hidden) {
+          const titleMap = {
+            laba_rugi: "Laporan Laba Rugi (5 FAT)",
+            arus_kas: "Laporan Arus Kas (5 FAT)",
+            proyeksi_kas: "Proyeksi Kas 30 Hari (5 FAT)",
+            neraca: "Neraca Komparatif 3 Periode (5 FAT)",
+            pajak: "Estimasi Cadangan Pajak Internal (5 FAT)"
+          };
+          document.getElementById("fat-title").textContent = titleMap[state.analystSub];
+          document.getElementById("fat-note").textContent = state.analystSub === "pajak"
+            ? "Estimasi internal untuk pencadangan kas pajak. Tidak terhubung pelaporan SPT otomatis ke otoritas pajak."
+            : "Klik nama pos akun untuk membuka panel rincian sumber, koreksi resmi, dan catatan akun.";
+
+          if (state.analystSub === "neraca") {
+            renderNeracaTable();
+          } else {
+            renderFatTable();
+          }
+        }
+
+        if (!simCard.hidden) renderSimulation();
+        if (!tieCard.hidden) renderTieOut();
+        renderCuration();
+      }
+
+      function renderFatTable() {
+        const rows = getFatRows();
+        const cmpLabels = {
+          BvA: ["Anggaran", "Selisih BvA", "BvA (%)"],
+          FvA: ["Prakiraan", "Selisih FvA", "FvA (%)"],
+          MoM: ["Bulan Lalu", "Selisih MoM", "MoM (%)"],
+          YoY: ["Tahun Lalu", "Selisih YoY", "YoY (%)"],
+          YTD: ["Acuan YTD", "Selisih YTD", "YTD (%)"]
+        };
+        const hdr = cmpLabels[state.comparator];
+
+        let body = "";
+        rows.forEach(function (r) {
+          const deltaCls = r.delta === null ? "val-na" : (r.delta > 0 ? "vs-pos" : (r.delta < 0 ? "vs-neg" : ""));
+          const pctCls = r.pct === null ? "val-na" : (r.pct > 0 ? "vs-pos" : (r.pct < 0 ? "vs-neg" : ""));
+          const hasAdj = Boolean(state.corrections[state.unit + ":" + r.code]);
+          const hasNote = Boolean(state.accountNotes[r.code]);
+          body +=
+            '<tr class="' + (r.total ? "is-total" : "") + '">' +
+              '<th scope="row" class="sticky-col">' +
+                '<button type="button" class="row-trigger" data-open-acc="' + r.code + '">' +
+                  '<span>' + r.label + '</span>' +
+                  '<span class="row-hint">' + (hasAdj ? "Koreksi aktif · " : "") + (hasNote ? "Ada catatan · " : "") + 'Buka rincian</span>' +
+                '</button>' +
+              '</th>' +
+              '<td class="num">' + fmtRp(r.actual) + '</td>' +
+              '<td class="num ' + (r.ref === null ? "val-na" : "") + '">' + fmtRp(r.ref) + '</td>' +
+              '<td class="num ' + deltaCls + '">' + fmtSignedRp(r.delta) + '</td>' +
+              '<td class="num ' + pctCls + '">' + fmtPct(r.pct, true) + '</td>' +
+            '</tr>';
+        });
+
+        const host = document.getElementById("analyst-table-host");
+        host.innerHTML =
+          '<table>' +
+            '<thead><tr>' +
+              '<th scope="col" class="sticky-col">Pos Akun</th>' +
+              '<th scope="col" class="num">Aktual (Rp)</th>' +
+              '<th scope="col" class="num">' + hdr[0] + ' (Rp)</th>' +
+              '<th scope="col" class="num">' + hdr[1] + '</th>' +
+              '<th scope="col" class="num">' + hdr[2] + '</th>' +
+            '</tr></thead>' +
+            '<tbody>' + body + '</tbody>' +
+          '</table>';
+
+        host.querySelectorAll("[data-open-acc]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const code = btn.getAttribute("data-open-acc");
+            const row = rows.find(function (x) { return x.code === code; });
+            if (row) openAccountDrawer(row, btn);
+          });
+        });
+      }
+
+      function renderNeracaTable() {
+        const m = getUnitMetrics();
+        const p2 = state.periodIdx >= 2 ? MONTH_SHORT[state.periodIdx - 2] + " 2026" : "M-2 (2025)";
+        const p1 = state.periodIdx >= 1 ? MONTH_SHORT[state.periodIdx - 1] + " 2026" : "M-1 (2025)";
+        const p0 = MONTH_SHORT[state.periodIdx] + " 2026";
+        const noP2 = state.periodIdx < 2;
+        const noP1 = state.periodIdx < 1;
+
+        const rows = [
+          { code: "BS_CASH", label: "Kas dan Setara Kas", v2: noP2 ? null : Math.round(m.cash * 0.91), v1: noP1 ? null : Math.round(m.cash * 0.96), v0: m.cash, total: false },
+          { code: "BS_AR", label: "Piutang Usaha Lancar", v2: noP2 ? null : Math.round(m.rev * 0.31), v1: noP1 ? null : Math.round(m.rev * 0.34), v0: Math.round(m.rev * 0.33), total: false },
+          { code: "BS_INV", label: "Persediaan Operasional", v2: noP2 ? null : Math.round(m.cogs * 0.28), v1: noP1 ? null : Math.round(m.cogs * 0.30), v0: Math.round(m.cogs * 0.29), total: false },
+          { code: "BS_ADV", label: "Uang Muka Ekspansi Gerai (Pos Baru)", v2: null, v1: 0, v0: 125000000, total: false },
+          { code: "BS_FIX", label: "Aset Tetap Bersih", v2: noP2 ? null : Math.round(m.dep * 38), v1: noP1 ? null : Math.round(m.dep * 37.5), v0: Math.round(m.dep * 37), total: false },
+          { code: "BS_AP", label: "Utang Usaha Pemasok", v2: noP2 ? null : 790000000, v1: noP1 ? null : 825000000, v0: 866500000, total: false },
+          { code: "BS_DEBT", label: "Pinjaman Bank Jangka Pendek", v2: noP2 ? null : 0, v1: noP1 ? null : 0, v0: 0, total: false },
+          { code: "BS_EQ", label: "Total Ekuitas", v2: noP2 ? null : Math.round(m.cash * 3.1), v1: noP1 ? null : Math.round(m.cash * 3.22), v0: Math.round(m.cash * 3.35), total: true }
+        ];
+
+        let body = "";
+        rows.forEach(function (r) {
+          body +=
+            '<tr class="' + (r.total ? "is-total" : "") + '">' +
+              '<th scope="row" class="sticky-col">' +
+                '<button type="button" class="row-trigger" data-open-bs="' + r.code + '">' +
+                  '<span>' + r.label + '</span>' +
+                  '<span class="row-hint">Klik untuk rincian saldo dan catatan</span>' +
+                '</button>' +
+              '</th>' +
+              '<td class="num ' + (r.v2 === null ? "val-na" : "") + '">' + fmtRp(r.v2) + '</td>' +
+              '<td class="num ' + (r.v1 === null ? "val-na" : "") + '">' + fmtRp(r.v1) + '</td>' +
+              '<td class="num">' + fmtRp(r.v0) + '</td>' +
+            '</tr>';
+        });
+
+        const host = document.getElementById("analyst-table-host");
+        host.innerHTML =
+          '<table>' +
+            '<thead><tr>' +
+              '<th scope="col" class="sticky-col">Pos Neraca (3 Periode)</th>' +
+              '<th scope="col" class="num">' + p2 + '</th>' +
+              '<th scope="col" class="num">' + p1 + '</th>' +
+              '<th scope="col" class="num">' + p0 + '</th>' +
+            '</tr></thead>' +
+            '<tbody>' + body + '</tbody>' +
+          '</table>';
+
+        host.querySelectorAll("[data-open-bs]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const code = btn.getAttribute("data-open-bs");
+            const r = rows.find(function (x) { return x.code === code; });
+            if (r) openAccountDrawer({ code: r.code, label: r.label, actual: r.v0, budget: r.v1 }, btn);
+          });
+        });
+      }
+
+      function renderSimulation() {
+        const m = getUnitMetrics();
+        document.getElementById("sim-price-val").textContent = (state.simPrice > 0 ? "+" : "") + state.simPrice + "%";
+        document.getElementById("sim-vol-val").textContent = (state.simVol > 0 ? "+" : "") + state.simVol + "%";
+        document.getElementById("sim-opex-val").textContent = (state.simOpex > 0 ? "+" : "") + state.simOpex + "%";
+
+        const simRev = Math.round(m.rev * (1 + state.simPrice / 100) * (1 + state.simVol / 100));
+        const simCogs = Math.round(m.cogs * (1 + state.simVol / 100));
+        const simOpex = Math.round(m.opex * (1 - state.simOpex / 100));
+        const simEbitda = simRev - simCogs - simOpex;
+        const simTax = Math.max(0, Math.round((simEbitda - m.dep) * 0.22));
+        const simNet = simEbitda - m.dep - simTax;
+
+        const simRows = [
+          { label: "Pendapatan (Simulasi)", base: m.rev, adj: simRev, isCost: false },
+          { label: "Beban Pokok Pendapatan (Simulasi)", base: m.cogs, adj: simCogs, isCost: true },
+          { label: "Beban Operasional (Simulasi)", base: m.opex, adj: simOpex, isCost: true },
+          { label: "EBITDA (Simulasi)", base: m.ebitda, adj: simEbitda, isCost: false, total: true },
+          { label: "Laba Bersih (Simulasi)", base: m.net, adj: simNet, isCost: false, total: true }
+        ];
+
+        let html = "";
+        simRows.forEach(function (r) {
+          const favDelta = r.isCost ? (r.base - r.adj) : (r.adj - r.base);
+          const pct = r.base === 0 ? null : (favDelta / Math.abs(r.base)) * 100;
+          const cls = favDelta > 0 ? "vs-pos" : (favDelta < 0 ? "vs-neg" : "");
+          html +=
+            '<tr class="' + (r.total ? "is-total" : "") + '">' +
+              '<th scope="row" class="sticky-col">' + r.label + '</th>' +
+              '<td class="num">' + fmtRp(r.base) + '</td>' +
+              '<td class="num">' + fmtRp(r.adj) + '</td>' +
+              '<td class="num ' + cls + '">' + fmtSignedRp(favDelta) + '</td>' +
+              '<td class="num ' + cls + '">' + fmtPct(pct, true) + '</td>' +
+            '</tr>';
+        });
+
+        document.getElementById("sim-table-host").innerHTML =
+          '<table><thead><tr>' +
+            '<th scope="col" class="sticky-col">Pos Dampak (Label: Simulasi)</th>' +
+            '<th scope="col" class="num">Aktual Resmi (Rp)</th>' +
+            '<th scope="col" class="num">Hasil Simulasi (Rp)</th>' +
+            '<th scope="col" class="num">Delta Dampak (Rp)</th>' +
+            '<th scope="col" class="num">Delta (%)</th>' +
+          '</tr></thead><tbody>' + html + '</tbody></table>';
+      }
+
+      function renderTieOut() {
+        const m = getUnitMetrics();
+        const mismatchAmt = state.tieoutIssueSimulated ? 12500000 : 0;
+        const checks = [
+          { name: "1. Kas Akhir Neraca vs Laporan Arus Kas", left: m.cash, right: m.cash },
+          { name: "2. Laba Bersih Laba Rugi vs Ekuitas Neraca", left: m.net, right: m.net },
+          { name: "3. Total Aset vs Total Kewajiban dan Ekuitas", left: Math.round(m.cash * 4.2), right: Math.round(m.cash * 4.2) },
+          { name: "4. Arus Kas Operasi vs Rekonsiliasi EBITDA", left: Math.round(m.ebitda * 0.88), right: Math.round(m.ebitda * 0.88) },
+          { name: "5. Eliminasi Transaksi Antar-Unit Grup", left: m.eliminasi, right: m.eliminasi - mismatchAmt },
+          { name: "6. Cadangan Pajak Internal vs Utang Pajak Neraca", left: m.tax, right: m.tax }
+        ];
+
+        let rows = "";
+        checks.forEach(function (c) {
+          const diff = c.left - c.right;
+          const ok = diff === 0;
+          rows +=
+            '<tr>' +
+              '<th scope="row" class="sticky-col">' + c.name + '</th>' +
+              '<td class="num">' + fmtRp(c.left) + '</td>' +
+              '<td class="num">' + fmtRp(c.right) + '</td>' +
+              '<td class="num ' + (ok ? "" : "vs-neg") + '">' + fmtRp(diff) + '</td>' +
+              '<td><span class="status-pill ' + (ok ? "is-ok" : "is-warn") + '">' + (ok ? "COCOK" : "BELUM COCOK") + '</span></td>' +
+            '</tr>';
+        });
+
+        document.getElementById("tieout-table-host").innerHTML =
+          '<table><thead><tr>' +
+            '<th scope="col" class="sticky-col">Titik Pemeriksaan Tie-Out</th>' +
+            '<th scope="col" class="num">Nilai Sisi Kiri (Rp)</th>' +
+            '<th scope="col" class="num">Nilai Sisi Kanan (Rp)</th>' +
+            '<th scope="col" class="num">Selisih (Delta)</th>' +
+            '<th scope="col">Status</th>' +
+          '</tr></thead><tbody>' + rows + '</tbody></table>';
+      }
+
+      function renderCuration() {
+        const pickedCount = CANDIDATE_FINDINGS.filter(function (f) { return f.picked; }).length;
+        document.getElementById("curation-counter").textContent = pickedCount + " dari " + CANDIDATE_FINDINGS.length + " dipilih (aturan 1 sampai 3)";
+
+        const host = document.getElementById("curation-host");
+        host.innerHTML = "";
+        CANDIDATE_FINDINGS.forEach(function (item) {
+          const card = document.createElement("div");
+          card.className = "finding-card" + (item.picked ? " is-picked" : "");
+          card.innerHTML =
+            '<label class="finding-check">' +
+              '<input type="checkbox" ' + (item.picked ? "checked" : "") + ' data-find-id="' + item.id + '">' +
+              '<span>' + item.title + '</span>' +
+            '</label>' +
+            '<p style="margin:0; font-size:0.86rem; color:var(--ink-muted);">' + item.finding + '</p>' +
+            '<div><span class="evidence-tag">' + item.evidence + '</span></div>';
+          host.appendChild(card);
+        });
+
+        host.querySelectorAll("[data-find-id]").forEach(function (cb) {
+          cb.addEventListener("change", function () {
+            const id = cb.getAttribute("data-find-id");
+            const item = CANDIDATE_FINDINGS.find(function (x) { return x.id === id; });
+            const currentPicked = CANDIDATE_FINDINGS.filter(function (f) { return f.picked; }).length;
+            if (cb.checked && currentPicked >= 3) {
+              cb.checked = false;
+              announce("Batas maksimum 3 temuan untuk Laporan Direksi sudah terpenuhi. Hapus centang satu temuan terlebih dahulu.");
+              return;
+            }
+            if (!cb.checked && currentPicked <= 1) {
+              cb.checked = true;
+              announce("Minimal 1 temuan harus dipilih untuk Laporan Direksi.");
+              return;
+            }
+            item.picked = cb.checked;
+            renderCuration();
+            renderBoard();
+            announce("Daftar kurasi temuan diperbarui. Laporan Direksi kini menampilkan " + CANDIDATE_FINDINGS.filter(function (f) { return f.picked; }).length + " temuan.");
+          });
+        });
+      }
+
+      function renderBoard() {
+        const m = getUnitMetrics();
+        const isV1 = state.boardVersion === 1;
+        const vFactor = isV1 ? 0.985 : 1;
+        const rev = Math.round(m.rev * vFactor);
+        const ebitda = Math.round(m.ebitda * vFactor);
+        const net = Math.round(m.net * vFactor);
+
+        document.getElementById("btn-ver-2").setAttribute("aria-pressed", String(!isV1));
+        document.getElementById("btn-ver-1").setAttribute("aria-pressed", String(isV1));
+        document.getElementById("version-warning").hidden = !isV1;
+
+        document.getElementById("pdf-disabled-note").hidden = state.pdfEnabled;
+        document.getElementById("pdf-status-indicator").textContent = state.pdfEnabled ? "Ekspor PDF: Aktif (Ya)" : "Ekspor PDF: Nonaktif (Tidak)";
+        document.getElementById("pdf-status-indicator").className = "status-pill " + (state.pdfEnabled ? "is-ok" : "is-warn");
+        document.getElementById("btn-open-pdf").disabled = !state.pdfEnabled;
+
+        const revDelta = rev - m.revBudget;
+        const revPct = (revDelta / m.revBudget) * 100;
+        const ebitdaDelta = ebitda - m.ebitdaBudget;
+        const ebitdaPct = (ebitdaDelta / m.ebitdaBudget) * 100;
+        const netDelta = net - m.netBudget;
+        const netPct = (netDelta / m.netBudget) * 100;
+
+        document.getElementById("board-kpi-row").innerHTML =
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>Pendapatan Usaha</span><span>' + (isV1 ? "Versi 1" : "Versi 2") + '</span></div>' +
+            '<div class="kpi-value">' + fmtRp(rev) + '</div>' +
+            '<div class="kpi-meta">BvA: <span class="' + (revDelta >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtSignedRp(revDelta) + ' (' + fmtPct(revPct, true) + ')</span></div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>EBITDA</span><span>Margin ' + fmtPct((ebitda / rev) * 100, false) + '</span></div>' +
+            '<div class="kpi-value">' + fmtRp(ebitda) + '</div>' +
+            '<div class="kpi-meta">BvA: <span class="' + (ebitdaDelta >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtSignedRp(ebitdaDelta) + ' (' + fmtPct(ebitdaPct, true) + ')</span></div>' +
+          '</div>' +
+          '<div class="kpi-card">' +
+            '<div class="kpi-label"><span>Laba Bersih</span><span>Margin ' + fmtPct((net / rev) * 100, false) + '</span></div>' +
+            '<div class="kpi-value">' + fmtRp(net) + '</div>' +
+            '<div class="kpi-meta">BvA: <span class="' + (netDelta >= 0 ? "vs-pos" : "vs-neg") + '">' + fmtSignedRp(netDelta) + ' (' + fmtPct(netPct, true) + ')</span></div>' +
+          '</div>';
+
+        renderWaterfallChart(rev, Math.round(m.cogs * vFactor), Math.round(m.opex * vFactor), m.dep + Math.round(m.tax * vFactor), net);
+        renderTrendChart(m);
+
+        const picked = CANDIDATE_FINDINGS.filter(function (f) { return f.picked; });
+        document.getElementById("board-findings-list").innerHTML = picked.map(function (f) {
+          return '<div class="decision-item">' +
+            '<h3>' + f.title + '</h3>' +
+            '<p style="margin:0; font-size:0.9rem; color:var(--ink-muted);">' + f.finding + '</p>' +
+            '<span class="evidence-tag">Bukti: ' + f.evidence + '</span>' +
+          '</div>';
+        }).join("");
+
+        document.getElementById("board-actions-list").innerHTML = picked.map(function (f) {
+          return '<div class="decision-item">' +
+            '<h3>' + f.owner + '</h3>' +
+            '<p style="margin:0; font-size:0.9rem; color:var(--ink-muted);">' + f.action + '</p>' +
+          '</div>';
+        }).join("");
+      }
+
+      function renderWaterfallChart(rev, cogs, opex, other, net) {
+        const steps = [
+          { label: "Pendapatan", start: 0, end: rev, val: rev, fill: "#123F3D" },
+          { label: "HPP", start: rev - cogs, end: rev, val: -cogs, fill: "#9E6B52" },
+          { label: "Operasional", start: rev - cogs - opex, end: rev - cogs, val: -opex, fill: "#B08968" },
+          { label: "Pajak & Lain", start: net, end: rev - cogs - opex, val: -other, fill: "#8B7E6A" },
+          { label: "Laba Bersih", start: 0, end: net, val: net, fill: "#15633E" }
+        ];
+        const w = 480, h = 220, padL = 16, padR = 16, padT = 28, padB = 34;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+        const maxV = rev * 1.12;
+        const slot = plotW / steps.length;
+        const barW = slot * 0.56;
+
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik aliran laba dari pendapatan ke laba bersih">';
+        steps.forEach(function (st, idx) {
+          const x = padL + idx * slot + (slot - barW) / 2;
+          const yTop = padT + plotH - (Math.max(st.start, st.end) / maxV) * plotH;
+          const yBot = padT + plotH - (Math.min(st.start, st.end) / maxV) * plotH;
+          const bh = Math.max(4, yBot - yTop);
+          svg += '<rect x="' + x.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + st.fill + '"/>';
+          svg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (yTop - 6).toFixed(1) + '" text-anchor="middle" font-size="10.5" font-weight="600" fill="#1B2422">' + Math.round(st.val / 1000000) + ' jt</text>';
+          svg += '<text x="' + (x + barW / 2).toFixed(1) + '" y="' + (h - 10) + '" text-anchor="middle" font-size="11" fill="#4C5955">' + st.label + '</text>';
+        });
+        svg += '</svg>';
+        document.getElementById("waterfall-chart-host").innerHTML = svg;
+      }
+
+      function renderTrendChart(m) {
+        const base = UNITS[state.unit];
+        const items = [];
+        for (let k = 5; k >= 0; k--) {
+          const mIdx = state.periodIdx - k;
+          if (mIdx < 0) {
+            items.push({ label: "2025", rev: null, net: null });
+          } else {
+            const s = SEASONALITY[mIdx];
+            const rev = Math.round(base.rev * s);
+            const ebitda = Math.round((base.rev - base.cogs - base.opex) * s);
+            const net = Math.round((ebitda - base.dep) * 0.78);
+            items.push({ label: MONTH_SHORT[mIdx], rev, net });
+          }
+        }
+        if (state.trendSelectedIdx >= items.length) state.trendSelectedIdx = items.length - 1;
+
+        const validRevs = items.filter(function (x) { return x.rev !== null; }).map(function (x) { return x.rev; });
+        const maxV = Math.max.apply(null, validRevs) * 1.15;
+        const w = 480, h = 210, padL = 44, padR = 16, padT = 22, padB = 34;
+        const plotW = w - padL - padR, plotH = h - padT - padB;
+        const slot = plotW / items.length;
+
+        let svg = '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Grafik tren 6 bulan pendapatan dan laba bersih">';
+        items.forEach(function (it, idx) {
+          const cx = padL + (idx + 0.5) * slot;
+          const isSel = idx === state.trendSelectedIdx;
+          svg += '<g data-tr-idx="' + idx + '" style="cursor:pointer;">';
+          if (it.rev === null) {
+            svg += '<text x="' + cx.toFixed(1) + '" y="' + (padT + plotH / 2).toFixed(1) + '" text-anchor="middle" font-size="11" font-style="italic" fill="#4C5955">n.a.</text>';
+          } else {
+            const hRev = (it.rev / maxV) * plotH;
+            const hNet = Math.max(4, (it.net / maxV) * plotH);
+            svg += '<rect x="' + (cx - 16).toFixed(1) + '" y="' + (padT + plotH - hRev).toFixed(1) + '" width="14" height="' + hRev.toFixed(1) + '" rx="2" fill="' + (isSel ? "#123F3D" : "#7E9D99") + '"/>';
+            svg += '<rect x="' + (cx + 2).toFixed(1) + '" y="' + (padT + plotH - hNet).toFixed(1) + '" width="14" height="' + hNet.toFixed(1) + '" rx="2" fill="' + (isSel ? "#1B2422" : "#B5A894") + '"/>';
+          }
+          svg += '<text x="' + cx.toFixed(1) + '" y="' + (h - 10) + '" text-anchor="middle" font-size="11" font-weight="' + (isSel ? "700" : "400") + '" fill="#1B2422">' + it.label + '</text>';
+          svg += '</g>';
+        });
+        svg += '</svg>';
+
+        const host = document.getElementById("trend-chart-host");
+        host.innerHTML = svg;
+        host.querySelectorAll("[data-tr-idx]").forEach(function (g) {
+          g.addEventListener("click", function () {
+            state.trendSelectedIdx = Number(g.getAttribute("data-tr-idx"));
+            renderTrendChart(m);
+          });
+        });
+
+        const pick = items[state.trendSelectedIdx];
+        document.getElementById("trend-inspector").innerHTML = pick.rev === null
+          ? '<span><strong>' + pick.label + '</strong>: Data historis di luar cakupan 2026 (<span class="val-na">n.a.</span>)</span>'
+          : '<span><strong>' + pick.label + ' 2026</strong></span><span>Pendapatan: <strong>' + fmtRp(pick.rev) + '</strong></span><span>Laba Bersih: <strong>' + fmtRp(pick.net) + '</strong></span>';
+      }
+
+      function openDrawer(title, sub, htmlContent, triggerEl) {
+        state.lastTriggerEl = triggerEl || document.activeElement;
+        document.getElementById("drawer-title").textContent = title;
+        document.getElementById("drawer-sub").textContent = sub;
+        document.getElementById("drawer-body").innerHTML = htmlContent;
+        document.getElementById("drawer-backdrop").classList.add("is-open");
+        const dr = document.getElementById("detail-drawer");
+        dr.classList.add("is-open");
+        dr.setAttribute("aria-hidden", "false");
+        document.getElementById("btn-close-drawer").focus();
+      }
+
+      function closeDrawer() {
+        document.getElementById("drawer-backdrop").classList.remove("is-open");
+        const dr = document.getElementById("detail-drawer");
+        dr.classList.remove("is-open");
+        dr.setAttribute("aria-hidden", "true");
+        if (state.lastTriggerEl && typeof state.lastTriggerEl.focus === "function") {
+          state.lastTriggerEl.focus();
+        }
+      }
+
+      function openInvoiceDrawer(inv, triggerEl) {
+        const html =
+          '<div class="kv-grid">' +
+            '<div class="kv-box"><span>Nomor Faktur</span><strong>' + inv.id + '</strong></div>' +
+            '<div class="kv-box"><span>Nominal Tagihan</span><strong>' + fmtRp(inv.amount) + '</strong></div>' +
+            '<div class="kv-box"><span>Jatuh Tempo</span><strong>' + inv.due + '</strong></div>' +
+            '<div class="kv-box"><span>Status Tempo</span><strong>' + inv.status + '</strong></div>' +
+          '</div>' +
+          '<div><h3>Catatan Operasional</h3><p style="margin:0; color:var(--ink-muted); font-size:0.9rem;">' + inv.note + '</p></div>' +
+          '<div style="display:flex; gap:10px; flex-wrap:wrap;">' +
+            '<button type="button" class="btn btn-primary" id="btn-toggle-inv-prio">' + (inv.priority ? "Hapus Tanda Prioritas Bayar" : "Tandai Prioritas Bayar") + '</button>' +
+          '</div>';
+        openDrawer(inv.supplier, UNITS[inv.unit].name, html, triggerEl);
+        document.getElementById("btn-toggle-inv-prio").addEventListener("click", function () {
+          inv.priority = !inv.priority;
+          renderInvoiceTable();
+          openInvoiceDrawer(inv, state.lastTriggerEl);
+          announce("Status prioritas pembayaran untuk " + inv.supplier + " telah diperbarui.");
+        });
+      }
+
+      function openAccountDrawer(row, triggerEl) {
+        const key = state.unit + ":" + row.code;
+        const adj = state.corrections[key] || 0;
+        const sourceVal = row.actual - adj;
+        const noteVal = state.accountNotes[row.code] || "";
+        const editable = row.code === "REV" || row.code === "COGS" || row.code === "OPEX";
+
+        const html =
+          '<div class="kv-grid">' +
+            '<div class="kv-box"><span>Nilai Sumber (DuckDB)</span><strong>' + fmtRp(sourceVal) + '</strong></div>' +
+            '<div class="kv-box"><span>Koreksi Resmi</span><strong>' + fmtSignedRp(adj) + '</strong></div>' +
+            '<div class="kv-box"><span>Saldo Efektif</span><strong>' + fmtRp(row.actual) + '</strong></div>' +
+            '<div class="kv-box"><span>Kode Pos</span><strong>' + row.code + '</strong></div>' +
+          '</div>' +
+          (editable
+            ? '<form id="form-correction" style="display:flex; flex-direction:column; gap:10px; padding:14px; background:var(--bg); border:1px solid var(--border); border-radius:6px;">' +
+                '<h3 style="margin:0;">Usulkan Koreksi Saldo (Prototype)</h3>' +
+                '<div class="field"><label for="inp-adj-val">Nilai Koreksi Tambahan (Rp, boleh negatif)</label><input id="inp-adj-val" type="number" step="1000000" value="' + adj + '"></div>' +
+                '<div class="field"><label for="inp-adj-reason">Alasan dan Rujukan Bukti</label><input id="inp-adj-reason" type="text" placeholder="Contoh: Penyesuaian nota retur #44"></div>' +
+                '<button type="submit" class="btn btn-primary">Simpan Koreksi Resmi</button>' +
+              '</form>'
+            : '<p style="margin:0; font-size:0.86rem; color:var(--ink-muted);">Pos subtotal atau pos turunan dihitung otomatis dari akun penyusunnya dan tidak dikoreksi langsung.</p>') +
+          '<form id="form-note" style="display:flex; flex-direction:column; gap:10px;">' +
+            '<div class="field"><label for="inp-acc-note">Catatan Akun Internal (Analyst)</label><textarea id="inp-acc-note">' + noteVal + '</textarea></div>' +
+            '<button type="submit" class="btn">Simpan Catatan Akun</button>' +
+          '</form>';
+
+        openDrawer(row.label, UNITS[state.unit].name + " · " + MONTHS[state.periodIdx], html, triggerEl);
+
+        const formCorr = document.getElementById("form-correction");
+        if (formCorr) {
+          formCorr.addEventListener("submit", function (e) {
+            e.preventDefault();
+            const val = Number(document.getElementById("inp-adj-val").value || 0);
+            const reason = document.getElementById("inp-adj-reason").value.trim();
+            if (val !== 0 && !reason) {
+              announce("Masukkan alasan dan rujukan bukti sebelum menyimpan koreksi saldo.");
+              document.getElementById("inp-adj-reason").focus();
+              return;
+            }
+            state.corrections[key] = val;
+            renderAll();
+            closeDrawer();
+            announce("Koreksi saldo pada pos " + row.label + " sebesar " + fmtSignedRp(val) + " telah diterapkan tanpa mengubah nilai sumber.");
+          });
+        }
+
+        document.getElementById("form-note").addEventListener("submit", function (e) {
+          e.preventDefault();
+          state.accountNotes[row.code] = document.getElementById("inp-acc-note").value.trim();
+          renderAnalyst();
+          announce("Catatan akun untuk " + row.label + " tersimpan di draf prototype.");
+        });
+      }
+
+      function openPdfModal() {
+        if (!state.pdfEnabled) return;
+        const m = getUnitMetrics();
+        const picked = CANDIDATE_FINDINGS.filter(function (f) { return f.picked; });
+        document.getElementById("pdf-modal-body").innerHTML =
+          '<div class="a4-sheet">' +
+            '<div style="display:flex; justify-content:space-between; border-bottom:2px solid #123F3D; padding-bottom:10px; margin-bottom:16px;">' +
+              '<div><strong style="font-family:Georgia,serif; font-size:1.25rem;">veriFAT · Laporan Direksi (' + (state.boardVersion === 2 ? "Versi 2" : "Versi 1") + ')</strong><div style="font-size:0.85rem; color:#4C5955;">' + m.name + ' · ' + MONTHS[state.periodIdx] + ' · ' + state.cycle + '</div></div>' +
+              '<span class="proto-badge" style="align-self:flex-start;">PROTOTYPE A4 LANDSCAPE</span>' +
+            '</div>' +
+            '<div class="kv-grid" style="grid-template-columns:repeat(3,minmax(0,1fr)); margin-bottom:16px;">' +
+              '<div class="kv-box"><span>Pendapatan</span><strong>' + fmtRp(m.rev) + '</strong></div>' +
+              '<div class="kv-box"><span>EBITDA</span><strong>' + fmtRp(m.ebitda) + '</strong></div>' +
+              '<div class="kv-box"><span>Laba Bersih</span><strong>' + fmtRp(m.net) + '</strong></div>' +
+            '</div>' +
+            '<h3>Temuan Utama Terkurasi (' + picked.length + ')</h3>' +
+            '<ul style="margin:0 0 12px; padding-left:18px; font-size:0.88rem;">' +
+              picked.map(function (f) { return '<li><strong>' + f.title + ':</strong> ' + f.finding + '</li>'; }).join("") +
+            '</ul>' +
+            '<p style="margin:0; font-size:0.8rem; color:#4C5955;">Catatan: Urutan blok mengikuti standar workbook Reporting veriFAT (Data Contoh Prototype).</p>' +
+          '</div>';
+        document.getElementById("pdf-modal").hidden = false;
+        document.getElementById("btn-close-pdf").focus();
+      }
+
+      function setWorkspace(ws) {
+        state.ws = ws;
+        ["monitoring", "analyst", "board"].forEach(function (id) {
+          document.getElementById("panel-" + id).hidden = id !== ws;
+        });
+        document.querySelectorAll("[data-ws]").forEach(function (btn) {
+          btn.setAttribute("aria-selected", String(btn.getAttribute("data-ws") === ws));
+        });
+        renderAll();
+      }
+
+      function renderAll() {
+        renderHeader();
+        renderMonitoring();
+        renderAnalyst();
+        renderBoard();
+      }
+
+      initPeriods();
+      renderAll();
+
+      document.querySelectorAll("[data-ws]").forEach(function (btn) {
+        btn.addEventListener("click", function () { setWorkspace(btn.getAttribute("data-ws")); });
+      });
+
+      document.getElementById("sel-unit").addEventListener("change", function (e) {
+        state.unit = e.target.value;
+        renderAll();
+        announce("Entitas dialihkan ke " + UNITS[state.unit].name + ".");
+      });
+
+      document.getElementById("sel-period").addEventListener("change", function (e) {
+        state.periodIdx = Number(e.target.value);
+        renderAll();
+        announce("Periode diperbarui ke " + MONTHS[state.periodIdx] + ".");
+      });
+
+      document.getElementById("sel-cycle").addEventListener("change", function (e) {
+        state.cycle = e.target.value;
+        renderAll();
+        announce("Siklus laporan diubah menjadi " + state.cycle + ".");
+      });
+
+      document.getElementById("btn-pdf-ya").addEventListener("click", function () {
+        state.pdfEnabled = true;
+        document.getElementById("btn-pdf-ya").setAttribute("aria-pressed", "true");
+        document.getElementById("btn-pdf-tidak").setAttribute("aria-pressed", "false");
+        renderBoard();
+        announce("Preferensi ekspor PDF diaktifkan (Ya).");
+      });
+
+      document.getElementById("btn-pdf-tidak").addEventListener("click", function () {
+        state.pdfEnabled = false;
+        document.getElementById("btn-pdf-ya").setAttribute("aria-pressed", "false");
+        document.getElementById("btn-pdf-tidak").setAttribute("aria-pressed", "true");
+        renderBoard();
+        announce("Preferensi ekspor PDF dinonaktifkan (Tidak). Pratinjau cetak A4 dikunci.");
+      });
+
+      document.getElementById("btn-mobile-context").addEventListener("click", function () {
+        const bar = document.getElementById("context-bar");
+        const isOpen = bar.classList.toggle("is-open");
+        this.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      document.getElementById("btn-cf-daily").addEventListener("click", function () {
+        state.cfMode = "daily";
+        state.cfSelectedIdx = 13;
+        renderCashChart(getUnitMetrics());
+      });
+
+      document.getElementById("btn-cf-weekly").addEventListener("click", function () {
+        state.cfMode = "weekly";
+        state.cfSelectedIdx = 7;
+        renderCashChart(getUnitMetrics());
+      });
+
+      document.getElementById("flt-inv-status").addEventListener("change", function (e) { state.invStatus = e.target.value; renderInvoiceTable(); });
+      document.getElementById("flt-inv-unit").addEventListener("change", function (e) { state.invUnit = e.target.value; renderInvoiceTable(); });
+      document.getElementById("flt-inv-search").addEventListener("input", function (e) { state.invSearch = e.target.value; renderInvoiceTable(); });
+
+      document.querySelectorAll("#panel-analyst .subtabs [data-sub]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state.analystSub = btn.getAttribute("data-sub");
+          renderAnalyst();
+        });
+      });
+
+      document.querySelectorAll("#comparator-wrap [data-cmp]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state.comparator = btn.getAttribute("data-cmp");
+          renderAnalyst();
+        });
+      });
+
+      ["sim-price", "sim-vol", "sim-opex"].forEach(function (id) {
+        document.getElementById(id).addEventListener("input", function (e) {
+          if (id === "sim-price") state.simPrice = Number(e.target.value);
+          if (id === "sim-vol") state.simVol = Number(e.target.value);
+          if (id === "sim-opex") state.simOpex = Number(e.target.value);
+          renderSimulation();
+        });
+      });
+
+      document.getElementById("btn-sim-reset").addEventListener("click", function () {
+        state.simPrice = 0; state.simVol = 0; state.simOpex = 0;
+        document.getElementById("sim-price").value = "0";
+        document.getElementById("sim-vol").value = "0";
+        document.getElementById("sim-opex").value = "0";
+        renderSimulation();
+        announce("Asumsi simulasi dikembalikan ke 0%.");
+      });
+
+      document.getElementById("btn-tieout-simulate-issue").addEventListener("click", function () {
+        state.tieoutIssueSimulated = !state.tieoutIssueSimulated;
+        this.textContent = state.tieoutIssueSimulated ? "Pulihkan ke 6/6 Cocok" : "Uji Keadaan Selisih";
+        renderHeader();
+        renderTieOut();
+        announce(state.tieoutIssueSimulated ? "Simulasi selisih eliminasi aktif: penerbitan grup tertahan." : "Seluruh 6 pemeriksaan tie-out kembali berstatus COCOK.");
+      });
+
+      document.getElementById("btn-tieout-rerun").addEventListener("click", function () {
+        state.tieoutIssueSimulated = false;
+        document.getElementById("btn-tieout-simulate-issue").textContent = "Uji Keadaan Selisih";
+        renderHeader();
+        renderTieOut();
+        announce("Pemeriksaan ulang 6 tie-out selesai: seluruh titik uji bernilai Rp 0 (COCOK).");
+      });
+
+      document.getElementById("btn-ver-2").addEventListener("click", function () { state.boardVersion = 2; renderHeader(); renderBoard(); });
+      document.getElementById("btn-ver-1").addEventListener("click", function () { state.boardVersion = 1; renderHeader(); renderBoard(); });
+
+      document.getElementById("btn-open-pdf").addEventListener("click", openPdfModal);
+      document.getElementById("btn-close-pdf").addEventListener("click", function () { document.getElementById("pdf-modal").hidden = true; });
+      document.getElementById("btn-trigger-print").addEventListener("click", function () { window.print(); });
+
+      document.getElementById("btn-close-drawer").addEventListener("click", closeDrawer);
+      document.getElementById("drawer-backdrop").addEventListener("click", closeDrawer);
+
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          if (!document.getElementById("pdf-modal").hidden) {
+            document.getElementById("pdf-modal").hidden = true;
+          } else if (document.getElementById("detail-drawer").classList.contains("is-open")) {
+            closeDrawer();
+          }
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1375 @@
+openapi: 3.1.0
+info:
+  title: veriFAT Web API
+  version: 1.0.0
+  description: >
+    Kontrak API internal privat veriFAT Web untuk pemantauan kas harian,
+    tagihan belum dibayar, kertas kerja analis dan tutup buku 5 FAT,
+    simulasi terisolasi, serta penerbitan arsip laporan direksi terkunci permanen.
+    Seluruh nilai uang dikirim sebagai string desimal dan nilai pembanding
+    yang belum tersedia dikirim sebagai null.
+
+servers:
+  - url: /api/v1
+    description: Server API privat veriFAT Web v1
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: Auth
+    description: Autentikasi operator dan manajemen sesi berbasis PostgreSQL.
+  - name: Monitoring
+    description: Ruang 1 pemantauan kas harian, batas aman kas 14 hari, runway, dan tagihan belum dibayar.
+  - name: Workspace
+    description: Ruang 2 kertas kerja analis, koreksi saldo, simulasi What-If, dan pemeriksaan 6 rekonsiliasi laporan.
+  - name: Publications
+    description: Ruang 3 penerbitan arsip laporan direksi terkunci permanen dan pembacaan bukti verifikasi.
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Masuk operator dan buat sesi token privat
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Autentikasi berhasil dan sesi aktif dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cabut token sesi aktif saat ini
+      responses:
+        "200":
+          description: Sesi berhasil dicabut.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LogoutResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /session:
+    get:
+      tags: [Auth]
+      summary: Ambil profil operator aktif, hak akses, dan daftar cakupan unit serta grup
+      responses:
+        "200":
+          description: Informasi sesi aktif dan cakupan yang diizinkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /monitoring/{company}/{entity}/overview:
+    get:
+      tags: [Monitoring]
+      summary: Ringkasan kas likuid, batas aman kas 14 hari, runway, dan arus kas harian serta mingguan
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - name: start_date
+          in: query
+          required: false
+          description: Tanggal awal filter (YYYY-MM-DD) dalam rentang Jan-Des 2026.
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          required: false
+          description: Tanggal akhir filter (YYYY-MM-DD) dalam rentang Jan-Des 2026.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Ringkasan likuiditas dan deret arus kas harian serta mingguan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /monitoring/{company}/{entity}/payables:
+    get:
+      tags: [Monitoring]
+      summary: Ringkasan tagihan belum dibayar, lewat tempo, jatuh tempo 7 hari, dan rincian faktur
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - name: status
+          in: query
+          required: false
+          description: Filter status faktur (all, open, overdue, due_7d, paid).
+          schema:
+            type: string
+            enum: [all, open, overdue, due_7d, paid]
+            default: all
+        - name: search
+          in: query
+          required: false
+          description: Kata kunci pencarian nomor faktur, pemasok, atau uraian barang.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: Ringkasan AP dan rincian faktur pemasok.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringPayablesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}:
+    get:
+      tags: [Workspace]
+      summary: Muat ruang kerja Analis dan Tutup Buku 5 FAT pada satu cakupan periode
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+      responses:
+        "200":
+          description: Ruang kerja lengkap termasuk revisi, draf, buku besar, 5 FAT, tabel Analyst, dan daftar terbitan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/draft:
+    put:
+      tags: [Workspace]
+      summary: Simpan draf kertas kerja dengan optimistic locking (revision)
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveDraftRequest"
+      responses:
+        "200":
+          description: Draf tersimpan dan nomor revisi dinaikkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevisionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/approve:
+    post:
+      tags: [Workspace]
+      summary: Sahkan paket koreksi saldo secara atomik apabila 6 rekonsiliasi laporan lulus
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveRequest"
+      responses:
+        "200":
+          description: Koreksi resmi disahkan secara atomik dan revisi baru dikembalikan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApproveResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/simulate:
+    post:
+      tags: [Workspace]
+      summary: Jalankan simulasi What-If unit atau portofolio grup secara terisolasi
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SimulationRequest"
+      responses:
+        "200":
+          description: Hasil simulasi terisolasi berlabel Simulasi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimulationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/analyze-findings:
+    post:
+      tags: [Workspace]
+      summary: Bangkitkan 4 kandidat temuan teraudit berbasis data DuckDB untuk satu atau seluruh seksi FAT
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyzeFindingsRequest"
+      responses:
+        "200":
+          description: Daftar 4 kandidat temuan teraudit per seksi (2 terpilih bawaan).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyzeFindingsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/runs:
+    post:
+      tags: [Workspace]
+      summary: Jalankan pemeriksaan 6 rekonsiliasi laporan, audit temuan, prasyarat siklus, dan preferensi PDF
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunRequest"
+      responses:
+        "200":
+          description: Hasil pemeriksaan direkam dan dikembalikan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/publish:
+    post:
+      tags: [Publications]
+      summary: Terbitkan arsip laporan direksi terkunci permanen dari hasil pemeriksaan yang lulus
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRequest"
+      responses:
+        "200":
+          description: Edisi terbitan terkunci permanen dibuat dan diverifikasi ulang.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/{cycle}/{period}/publications/{pub_id}:
+    get:
+      tags: [Publications]
+      summary: Ambil salinan arsip laporan direksi terkunci permanen beserta KPI, grafik tren, temuan, dan bukti verifikasi
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+        - name: pub_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      responses:
+        "200":
+          description: Salinan arsip terbitan terkunci permanen terverifikasi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Token sesi privat yang diperoleh dari POST /api/v1/auth/login.
+
+  parameters:
+    CompanyParam:
+      name: company
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$"
+    EntityParam:
+      name: entity
+      in: path
+      required: true
+      description: Identitas unit bisnis atau sama dengan company untuk ruang kerja konsolidasi grup.
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$"
+    CycleParam:
+      name: cycle
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [monthly, quarterly, annual]
+    PeriodParam:
+      name: period
+      in: path
+      required: true
+      description: Bulan penutup siklus dalam format YYYY-MM.
+      schema:
+        type: string
+        pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Kunci unik (1-160 karakter) untuk menjamin keamanan pengulangan permintaan mutasi.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 160
+
+  responses:
+    Unauthorized:
+      description: Token sesi tidak ada, tidak sah, atau sudah kedaluwarsa.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Operator tidak memiliki hak akses pada perusahaan, unit, atau tindakan ini.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Sumber daya yang diminta tidak ditemukan.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Konflik revisi draf, perubahan buku sumber, atau pemakaian Idempotency-Key dengan isi berbeda.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationError:
+      description: Masukan tidak valid, aturan bisnis tertahan, atau konsolidasi berstatus blocked_mismatch.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    MoneyString:
+      type: string
+      pattern: "^-?\\d{1,16}(?:\\.\\d{1,2})?$"
+      example: "1276486134.10"
+
+    NullableMoneyString:
+      type: [string, "null"]
+      pattern: "^-?\\d{1,16}(?:\\.\\d{1,2})?$"
+      example: "1276486134.10"
+
+    ErrorResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          example: "Draf telah berubah. Muat ulang sebelum menyimpan."
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          minLength: 2
+          maxLength: 80
+        password:
+          type: string
+          minLength: 6
+          maxLength: 128
+
+    ScopeItem:
+      type: object
+      required: [company_id, entity_id, entity_name, is_group, permissions, periods]
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        is_group:
+          type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+            enum: [read, edit, approve, run, publish]
+        periods:
+          type: array
+          items:
+            type: string
+
+    SessionResponse:
+      type: object
+      required: [user_id, username, full_name, company_id, permissions, scopes]
+      properties:
+        user_id:
+          type: string
+        username:
+          type: string
+        full_name:
+          type: string
+        company_id:
+          type: string
+        permissions:
+          type: array
+          items:
+            type: string
+            enum: [read, edit, approve, run, publish]
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScopeItem"
+
+    LoginResponse:
+      type: object
+      required: [access_token, token_type, expires_at, session]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          const: bearer
+        expires_at:
+          type: string
+          format: date-time
+        session:
+          $ref: "#/components/schemas/SessionResponse"
+
+    LogoutResponse:
+      type: object
+      required: [revoked]
+      properties:
+        revoked:
+          type: boolean
+
+    MonitoringSummary:
+      type: object
+      required:
+        - liquid_cash_idr
+        - cash_floor_14d_idr
+        - buffer_above_floor_idr
+        - peak_daily_burn_idr
+        - runway_days
+        - cash_band
+        - period_cash_in_idr
+        - period_cash_out_idr
+        - period_net_cash_idr
+      properties:
+        liquid_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_floor_14d_idr:
+          $ref: "#/components/schemas/MoneyString"
+        buffer_above_floor_idr:
+          $ref: "#/components/schemas/MoneyString"
+        peak_daily_burn_idr:
+          $ref: "#/components/schemas/MoneyString"
+        runway_days:
+          $ref: "#/components/schemas/MoneyString"
+        cash_band:
+          type: string
+          enum: [green, amber, red]
+        period_cash_in_idr:
+          $ref: "#/components/schemas/MoneyString"
+        period_cash_out_idr:
+          $ref: "#/components/schemas/MoneyString"
+        period_net_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+
+    MonitoringUnitCard:
+      type: object
+      required: [entity_id, entity_name, liquid_cash_idr, cash_floor_14d_idr, runway_days, cash_band]
+      properties:
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        liquid_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_floor_14d_idr:
+          $ref: "#/components/schemas/MoneyString"
+        runway_days:
+          $ref: "#/components/schemas/MoneyString"
+        cash_band:
+          type: string
+          enum: [green, amber, red]
+
+    WeeklyCashPoint:
+      type: object
+      required:
+        - week_start_date
+        - week_end_date
+        - period_id
+        - opening_balance
+        - cash_in
+        - cash_out
+        - net_cash
+        - closing_balance
+        - peak_daily_burn
+        - runway_days
+      properties:
+        week_start_date:
+          type: string
+          format: date
+        week_end_date:
+          type: string
+          format: date
+        period_id:
+          type: string
+        opening_balance:
+          $ref: "#/components/schemas/MoneyString"
+        cash_in:
+          $ref: "#/components/schemas/MoneyString"
+        cash_out:
+          $ref: "#/components/schemas/MoneyString"
+        net_cash:
+          $ref: "#/components/schemas/MoneyString"
+        closing_balance:
+          $ref: "#/components/schemas/MoneyString"
+        peak_daily_burn:
+          $ref: "#/components/schemas/MoneyString"
+        runway_days:
+          $ref: "#/components/schemas/MoneyString"
+
+    DailyCashPoint:
+      type: object
+      required: [date, opening_balance, cash_in, cash_out, net_cash, closing_balance]
+      properties:
+        date:
+          type: string
+          format: date
+        opening_balance:
+          $ref: "#/components/schemas/MoneyString"
+        cash_in:
+          $ref: "#/components/schemas/MoneyString"
+        cash_out:
+          $ref: "#/components/schemas/MoneyString"
+        net_cash:
+          $ref: "#/components/schemas/MoneyString"
+        closing_balance:
+          $ref: "#/components/schemas/MoneyString"
+
+    MonitoringOverviewResponse:
+      type: object
+      required:
+        - company_id
+        - entity_id
+        - entity_name
+        - is_group
+        - as_of
+        - start_date
+        - end_date
+        - summary
+        - units
+        - weekly_series
+        - daily_series
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        is_group:
+          type: boolean
+        as_of:
+          type: string
+          format: date
+        start_date:
+          type: string
+          format: date
+        end_date:
+          type: string
+          format: date
+        summary:
+          $ref: "#/components/schemas/MonitoringSummary"
+        units:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonitoringUnitCard"
+        weekly_series:
+          type: array
+          items:
+            $ref: "#/components/schemas/WeeklyCashPoint"
+        daily_series:
+          type: array
+          items:
+            $ref: "#/components/schemas/DailyCashPoint"
+
+    PayablesSummary:
+      type: object
+      required:
+        - total_open_idr
+        - total_open_count
+        - overdue_idr
+        - overdue_count
+        - due_7d_idr
+        - due_7d_count
+        - paid_idr
+        - paid_count
+        - ledger_open_ap_idr
+        - ledger_overdue_ap_idr
+      properties:
+        total_open_idr:
+          $ref: "#/components/schemas/MoneyString"
+        total_open_count:
+          type: integer
+        overdue_idr:
+          $ref: "#/components/schemas/MoneyString"
+        overdue_count:
+          type: integer
+        due_7d_idr:
+          $ref: "#/components/schemas/MoneyString"
+        due_7d_count:
+          type: integer
+        paid_idr:
+          $ref: "#/components/schemas/MoneyString"
+        paid_count:
+          type: integer
+        ledger_open_ap_idr:
+          $ref: "#/components/schemas/MoneyString"
+        ledger_overdue_ap_idr:
+          $ref: "#/components/schemas/MoneyString"
+
+    MonthlySpendApPoint:
+      type: object
+      required: [period_id, total_spend_idr, open_ap_idr, overdue_ap_idr]
+      properties:
+        period_id:
+          type: string
+        total_spend_idr:
+          $ref: "#/components/schemas/MoneyString"
+        open_ap_idr:
+          $ref: "#/components/schemas/MoneyString"
+        overdue_ap_idr:
+          $ref: "#/components/schemas/MoneyString"
+
+    PayableInvoiceItem:
+      type: object
+      required:
+        - invoice_id
+        - entity_id
+        - entity_name
+        - purchase_date
+        - supplier_name
+        - item_category
+        - item_name
+        - amount_idr
+        - term_days
+        - due_date
+        - status
+        - aging_bucket
+        - days_overdue
+        - paid_date
+      properties:
+        invoice_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        purchase_date:
+          type: string
+          format: date
+        supplier_name:
+          type: string
+        item_category:
+          type: string
+        item_name:
+          type: string
+        amount_idr:
+          $ref: "#/components/schemas/MoneyString"
+        term_days:
+          type: integer
+        due_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [open, paid]
+        aging_bucket:
+          type: string
+          enum: [overdue, due_7d, due_later, paid]
+        days_overdue:
+          type: integer
+        paid_date:
+          type: [string, "null"]
+
+    MonitoringPayablesResponse:
+      type: object
+      required:
+        - company_id
+        - entity_id
+        - entity_name
+        - is_group
+        - as_of
+        - status_filter
+        - search_query
+        - summary
+        - monthly_spend_ap
+        - invoices
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        is_group:
+          type: boolean
+        as_of:
+          type: string
+          format: date
+        status_filter:
+          type: string
+          enum: [all, open, overdue, due_7d, paid]
+        search_query:
+          type: string
+        summary:
+          $ref: "#/components/schemas/PayablesSummary"
+        monthly_spend_ap:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthlySpendApPoint"
+        invoices:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayableInvoiceItem"
+
+    ColumnMeta:
+      type: object
+      required: [key, label, is_versus]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        is_versus:
+          type: boolean
+
+    ReportRow:
+      type: object
+      required: [key, label, unit, value]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        unit:
+          type: string
+        higher_is_better:
+          type: boolean
+          default: true
+        value:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prior:
+          $ref: "#/components/schemas/NullableMoneyString"
+        budget:
+          $ref: "#/components/schemas/NullableMoneyString"
+        delta:
+          $ref: "#/components/schemas/NullableMoneyString"
+
+    AnalyzeFindingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        section:
+          type: [string, "null"]
+          enum:
+            - Ringkasan_Grup
+            - Laba_Rugi
+            - Arus_Kas
+            - Proyeksi_Kas
+            - Neraca
+            - Pajak
+            - null
+
+    AnalyzeFindingsResponse:
+      type: object
+      required: [mode, findings]
+      properties:
+        mode:
+          type: string
+          enum: [deterministic, hybrid_llm]
+        findings:
+          type: object
+          additionalProperties:
+            type: array
+            minItems: 4
+            maxItems: 4
+            items:
+              $ref: "#/components/schemas/FindingCandidate"
+
+    CorrectionItem:
+      type: object
+      required: [account, party, source, effective, value, reason, evidence]
+      additionalProperties: false
+      properties:
+        account:
+          type: string
+          minLength: 1
+          maxLength: 256
+        party:
+          type: string
+          minLength: 1
+          maxLength: 256
+        source:
+          $ref: "#/components/schemas/MoneyString"
+        effective:
+          $ref: "#/components/schemas/MoneyString"
+        value:
+          $ref: "#/components/schemas/MoneyString"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 256
+        evidence:
+          type: string
+          minLength: 1
+          maxLength: 256
+
+    FindingCandidate:
+      type: object
+      additionalProperties: false
+      properties:
+        selected:
+          type: boolean
+          default: false
+        priority:
+          type: string
+          enum: [Tinggi, Sedang, Pantau]
+          default: Pantau
+        topic:
+          type: string
+          maxLength: 60
+        finding:
+          type: string
+          maxLength: 260
+        recommendation:
+          type: string
+          maxLength: 240
+        pic_target:
+          type: string
+          maxLength: 60
+        evidence:
+          type: string
+          maxLength: 128
+
+    DraftPayload:
+      type: object
+      additionalProperties: false
+      properties:
+        notes:
+          type: string
+          maxLength: 5000
+        row_notes:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+        findings:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/FindingCandidate"
+        corrections:
+          type: array
+          items:
+            $ref: "#/components/schemas/CorrectionItem"
+        simulation:
+          type: object
+
+    SaveDraftRequest:
+      type: object
+      required: [expected_revision, draft]
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        source_stamp:
+          type: [string, "null"]
+        draft:
+          $ref: "#/components/schemas/DraftPayload"
+
+    RevisionResponse:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+
+    ApproveRequest:
+      type: object
+      required: [expected_revision]
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        source_stamp:
+          type: [string, "null"]
+
+    ApproveResponse:
+      type: object
+      required: [revision, approved_count]
+      properties:
+        revision:
+          type: integer
+        approved_count:
+          type: integer
+
+    UnitAssumptions:
+      type: object
+      required: [scope]
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: "^(\\d{4}-(0[1-9]|1[0-2])|YTD|Q[1-4]|FY)$"
+        harga_pct:
+          type: number
+          minimum: -100
+          default: 0
+        volume_pct:
+          type: number
+          minimum: -100
+          default: 0
+        hpp_pct:
+          type: number
+          minimum: -100
+          default: 0
+        opex_pct:
+          type: number
+          minimum: -100
+          default: 0
+
+    PortfolioAssumptions:
+      type: object
+      required: [scope]
+      additionalProperties: false
+      properties:
+        scope:
+          type: string
+          pattern: "^(Q[1-4]|FY)/[0-9]{2}$"
+        talangan_idr:
+          type: string
+          pattern: "^\\d{1,16}(?:\\.\\d{1,2})?$"
+          default: "0"
+        omzet_top_pct:
+          type: number
+          minimum: -100
+          default: 0
+        efisiensi_opex_pct:
+          type: number
+          minimum: 0
+          maximum: 100
+          default: 0
+        lantai_hari:
+          type: integer
+          minimum: 14
+          default: 14
+
+    SimulationRequest:
+      type: object
+      required: [assumptions]
+      additionalProperties: false
+      properties:
+        assumptions:
+          oneOf:
+            - $ref: "#/components/schemas/UnitAssumptions"
+            - $ref: "#/components/schemas/PortfolioAssumptions"
+
+    SimulationResponse:
+      type: object
+      required: [label, is_simulation, scope, rows]
+      properties:
+        label:
+          type: string
+          const: Simulasi
+        is_simulation:
+          type: boolean
+          const: true
+        kind:
+          type: string
+          enum: [unit, portfolio]
+        scope:
+          type: string
+        rows:
+          type: array
+          items:
+            type: object
+        sensitivity:
+          type: object
+        portfolio_sensitivity:
+          type: object
+        contributors:
+          type: array
+          items:
+            type: object
+        projection_scopes:
+          type: array
+          items:
+            type: string
+        scenario_tax_pct:
+          type: string
+
+    RunRequest:
+      type: object
+      required: [expected_revision, pdf]
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        pdf:
+          type: boolean
+        source_stamp:
+          type: [string, "null"]
+
+    RunResponse:
+      type: object
+      required: [id, revision, ready, pdf, issues, report]
+      properties:
+        id:
+          type: string
+        revision:
+          type: integer
+        ready:
+          type: boolean
+        pdf:
+          type: boolean
+        issues:
+          type: array
+          items:
+            type: string
+        report:
+          type: object
+
+    PublishRequest:
+      type: object
+      required: [expected_revision, run_id]
+      additionalProperties: false
+      properties:
+        expected_revision:
+          type: integer
+          minimum: 0
+        run_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    PublishResponse:
+      type: object
+      required: [id, version, verified_at]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+        verified_at:
+          type: string
+          format: date-time
+
+    PublicationSummaryItem:
+      type: object
+      required: [id, version, verified_at, needs_review]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+        verified_at:
+          type: string
+          format: date-time
+        needs_review:
+          type: boolean
+
+    WorkspaceResponse:
+      type: object
+      required:
+        - revision
+        - draft
+        - report
+        - source_stamp
+        - ledger
+        - adjustments
+        - publications
+        - dependencies
+        - latest_runs
+      properties:
+        revision:
+          type: integer
+        draft:
+          $ref: "#/components/schemas/DraftPayload"
+        report:
+          type: object
+          description: >
+            Berisi sections (masing-masing dengan columns berisi is_versus dan rows),
+            checks (6 rekonsiliasi laporan), ready, status (ready, blocked_mismatch, atau incomplete),
+            comparison (neraca_3p termasuk row_labels 13 pos dan trend_series), group_matrix
+            (matriks konsolidasi 5 baris pada mode grup atau null pada unit), analyst_tables,
+            serta simulation_inputs.
+        source_stamp:
+          type: string
+        ledger:
+          type: array
+          items:
+            type: object
+        adjustments:
+          type: array
+          items:
+            type: object
+        publications:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicationSummaryItem"
+        dependencies:
+          type: array
+          items:
+            type: object
+        latest_runs:
+          type: array
+          items:
+            type: object
+
+    ProfitFlowStep:
+      type: object
+      required: [key, label, value]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        value:
+          $ref: "#/components/schemas/NullableMoneyString"
+        kind:
+          type: string
+          enum: [total, delta]
+          default: total
+
+    GroupMatrixRow:
+      type: object
+      required:
+        - row_key
+        - label
+        - row_type
+        - revenue_idr
+        - revenue_share_pct
+        - net_income_idr
+        - net_margin_pct
+        - ending_cash_idr
+      properties:
+        row_key:
+          type: string
+        label:
+          type: string
+        row_type:
+          type: string
+          enum: [unit, elimination, total]
+        revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        revenue_share_pct:
+          type: [string, "null"]
+        net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        net_margin_pct:
+          type: [string, "null"]
+        ending_cash_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+
+    Neraca3P:
+      type: object
+      required: [period_ids, rows, row_labels]
+      properties:
+        period_ids:
+          type: array
+          items:
+            type: string
+        rows:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: "#/components/schemas/NullableMoneyString"
+        row_labels:
+          type: object
+          additionalProperties:
+            type: string
+
+    PublicationDetailResponse:
+      type: object
+      required: [id, version, verified_at, needs_review, pdf, kpis, profit_flow, report, draft, receipt]
+      properties:
+        id:
+          type: string
+        version:
+          type: integer
+        verified_at:
+          type: string
+          format: date-time
+        needs_review:
+          type: boolean
+        pdf:
+          type: boolean
+        kpis:
+          type: array
+          items:
+            type: object
+            required: [key, label, value, unit, delta, delta_pct, is_versus_delta]
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              value:
+                $ref: "#/components/schemas/NullableMoneyString"
+              unit:
+                type: string
+              delta:
+                $ref: "#/components/schemas/NullableMoneyString"
+              delta_pct:
+                $ref: "#/components/schemas/NullableMoneyString"
+              is_versus_delta:
+                type: boolean
+        profit_flow:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProfitFlowStep"
+        report:
+          type: object
+        draft:
+          type: object
+        receipt:
+          type: object
