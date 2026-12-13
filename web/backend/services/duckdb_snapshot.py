@@ -34,6 +34,15 @@ def _cached_file_sha256(db_path: Path) -> str:
     return computed
 
 
+def invalidate_file_sha256_cache(db_path: Path) -> None:
+    """Menghapus cache sidik jari berkas DuckDB setelah penulisan versi baru."""
+    resolved = str(db_path.resolve())
+    with _SHA256_LOCK:
+        stale = [k for k in _SHA256_CACHE if k[0] == resolved]
+        for k in stale:
+            _SHA256_CACHE.pop(k, None)
+
+
 class SourceConflict(ValueError):
     """Konflik antara dasar koreksi tersimpan dan berkas sumber DuckDB."""
 

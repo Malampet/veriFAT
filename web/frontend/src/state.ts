@@ -2,19 +2,31 @@ import { loadSavedKpiSlots } from "./components/kpi_picker";
 import type {
   Cycle,
   DraftPayload,
+  ErpSyncResponse,
   MonitoringOverviewResponse,
   MonitoringPayablesResponse,
   PayablesStatusFilter,
+  PlanCadence,
+  PlanMode,
+  PlanningDrivers,
+  PlanningMethod,
+  PlanningMethodConfig,
+  PlanningMonthOverride,
+  PlanningScenarioKey,
+  PlanningWorkspaceResponse,
   PublicationDetailResponse,
   RunResponse,
   ScopeItem,
   SectionKey,
   SessionResponse,
   SimulationResponse,
+  SourceStatusResponse,
+  UploadPreviewResponse,
   WorkspaceResponse,
 } from "./api/types";
 
-export type WorkspaceTab = "monitoring" | "analyst" | "reporting";
+export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "reporting";
+export type PlanningDockTab = "drivers" | "sources";
 export type AnalystSubTab =
   | "Laba_Rugi"
   | "Arus_Kas"
@@ -70,6 +82,30 @@ export interface AppState {
   monError: string | null;
   monOverview: MonitoringOverviewResponse | null;
   monPayables: MonitoringPayablesResponse | null;
+
+  // Anggaran & Prakiraan (Ruang 2 / Opsi 2 Matriks Kerja Bergulir)
+  planMode: PlanMode;
+  planFiscalYear: number;
+  planCutoffPeriod: string;
+  planCadence: PlanCadence;
+  planScenarioKey: PlanningScenarioKey;
+  planDockOpen: boolean;
+  planDockTab: PlanningDockTab;
+  planCollapsedGroups: Record<string, boolean>;
+  planLoading: boolean;
+  planSaving: boolean;
+  planError: string | null;
+  planData: PlanningWorkspaceResponse | null;
+  planDraftDrivers: PlanningDrivers;
+  planDraftMethod: PlanningMethod;
+  planDraftMethodConfig: PlanningMethodConfig | null;
+  planDraftOverrides: Record<string, PlanningMonthOverride>;
+  planDirty: boolean;
+  planCommitModalOpen: boolean;
+  planSourceLoading: boolean;
+  planSourceData: SourceStatusResponse | null;
+  planUploadPreview: UploadPreviewResponse | null;
+  planErpResult: ErpSyncResponse | null;
 
   // Ruang Analis (Ruang 2)
   workLoading: boolean;
@@ -131,6 +167,29 @@ export function createInitialState(): AppState {
     monError: null,
     monOverview: null,
     monPayables: null,
+
+    planMode: "forecast",
+    planFiscalYear: 2026,
+    planCutoffPeriod: "2026-09",
+    planCadence: "monthly",
+    planScenarioKey: "base",
+    planDockOpen: false,
+    planDockTab: "drivers",
+    planCollapsedGroups: {},
+    planLoading: false,
+    planSaving: false,
+    planError: null,
+    planData: null,
+    planDraftDrivers: {},
+    planDraftMethod: "driver_based",
+    planDraftMethodConfig: null,
+    planDraftOverrides: {},
+    planDirty: false,
+    planCommitModalOpen: false,
+    planSourceLoading: false,
+    planSourceData: null,
+    planUploadPreview: null,
+    planErpResult: null,
 
     workLoading: false,
     workError: null,

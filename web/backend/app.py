@@ -15,7 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from web.backend.api.deps import AppContext
 from web.backend.api.routes_auth import router as auth_router
 from web.backend.api.routes_monitoring import router as monitoring_router
+from web.backend.api.routes_planning import router as planning_router
 from web.backend.api.routes_publications import router as publications_router
+from web.backend.api.routes_sources import router as sources_router
 from web.backend.api.routes_workspace import router as workspace_router
 from web.backend.db import (
     DatabaseConfigError,
@@ -102,6 +104,8 @@ def create_app(
     app.include_router(monitoring_router)
     app.include_router(workspace_router)
     app.include_router(publications_router)
+    app.include_router(planning_router)
+    app.include_router(sources_router)
 
     dist_dir = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if dist_dir.is_dir():

@@ -5,13 +5,26 @@ import "./styles/print.css";
 
 import { ApiError, api, setAuthToken } from "./api/client";
 import type {
+  AutoFillStrategy,
   CorrectionItem,
   Cycle,
   FindingCandidate,
   PayablesStatusFilter,
+  PlanCadence,
+  PlanMode,
+  PlanningBasisType,
+  PlanningDrivers,
+  PlanningMethod,
+  PlanningMethodConfig,
+  PlanningMonthOverride,
+  PlanningScenarioDetail,
+  PlanningScenarioKey,
   PortfolioAssumptions,
+  SavePlanningScenarioRequest,
   SectionKey,
+  SourceModeType,
   UnitAssumptions,
+  UploadSourceFormat,
 } from "./api/types";
 import { saveKpiSlots } from "./components/kpi_picker";
 import {
@@ -37,12 +50,15 @@ import {
   type AnalystHandlers,
 } from "./views/analyst";
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
+import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
-import { snapPeriodForCycle } from "./utils/format";
+import { parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
 const state = createInitialState();
 let monReqSeq = 0;
+let planReqSeq = 0;
+let srcReqSeq = 0;
 let workReqSeq = 0;
 let pubReqSeq = 0;
 let lastRenderedTab: WorkspaceTab | null = null;
@@ -145,6 +161,12 @@ function handleAuthFailure(err: unknown): boolean {
     state.draft = null;
     state.monOverview = null;
     state.monPayables = null;
+    state.planData = null;
+    state.planSourceData = null;
+    state.planUploadPreview = null;
+    state.planErpResult = null;
+    state.planCommitModalOpen = false;
+    state.planDirty = false;
     state.repPublication = null;
     state.unitPopoverOpen = false;
     state.monDrawerOpen = false;
@@ -293,9 +315,231 @@ async function loadPublication(pubId: string | null): Promise<void> {
   }
 }
 
+function assignDriverValue(target: PlanningDrivers, key: string, value: string): void {
+  const rec = target as Record<string, string | null | undefined>;
+  rec[key] = value;
+}
+
+function mergeUpdatedScenario(
+  updatedScenario: PlanningScenarioDetail,
+  comparison: typeof state.planData extends infer T
+    ? T extends { scenario_comparison: infer C }
+      ? C
+      : never
+    : never,
+): void {
+  if (!state.planData) return;
+  const idx = state.planData.scenarios.findIndex((s) => s.scenario_key === updatedScenario.scenario_key);
+  if (idx >= 0) {
+    state.planData.scenarios[idx] = updatedScenario;
+  } else {
+    state.planData.scenarios.push(updatedScenario);
+  }
+  if (Array.isArray(comparison) && comparison.length > 0) {
+    state.planData.scenario_comparison = comparison;
+  }
+}
+
+function cloneMethodConfig(cfg: PlanningMethodConfig | undefined): PlanningMethodConfig | null {
+  if (!cfg) return null;
+  return {
+    budget_method: cfg.budget_method,
+    forecast_method: cfg.forecast_method,
+    zbb_packages: (cfg.zbb_packages ?? []).map((p) => ({ ...p })),
+    flexible: { ...(cfg.flexible ?? { fixed_opex_monthly_idr: "0.00", variable_opex_pct: "0.00" }) },
+    incremental: { ...(cfg.incremental ?? { revenue_uplift_pct: "5.00", opex_inflation_pct: "2.00" }) },
+    zbb_total_monthly_idr: cfg.zbb_total_monthly_idr,
+    zbb_vs_hist_pct: cfg.zbb_vs_hist_pct,
+  };
+}
+
+function defaultMethodForMode(mode: PlanMode, raw?: PlanningMethod): PlanningMethod {
+  const budgetKeys = new Set<PlanningMethod>(["driver_based", "incremental", "zero_based", "flexible"]);
+  const forecastKeys = new Set<PlanningMethod>(["driver_based", "holt_winters", "hybrid", "linear_trend", "moving_average_3m"]);
+  if (mode === "budget") {
+    return raw && budgetKeys.has(raw) ? raw : "driver_based";
+  }
+  return raw && forecastKeys.has(raw) ? raw : "driver_based";
+}
+
+function syncPlanningDraftFromScenario(): void {
+  const scen =
+    state.planData?.scenarios.find((s) => s.scenario_key === state.planScenarioKey) ??
+    state.planData?.scenarios[0];
+  if (!scen) {
+    state.planDraftDrivers = {};
+    state.planDraftMethod = defaultMethodForMode(state.planMode);
+    state.planDraftMethodConfig = null;
+    state.planDraftOverrides = {};
+    state.planDirty = false;
+    return;
+  }
+  const scored = resolveFourScoredDrivers(scen, {}, state.planData?.scored_drivers);
+  const nextDrivers: PlanningDrivers = { ...scen.drivers };
+  for (const item of scored) {
+    assignDriverValue(nextDrivers, item.key, item.value);
+  }
+  state.planDraftDrivers = nextDrivers;
+  const clonedCfg = cloneMethodConfig(scen.method_config);
+  state.planDraftMethodConfig = clonedCfg;
+  const resolvedMethod =
+    scen.active_method ??
+    (state.planMode === "budget" ? clonedCfg?.budget_method : clonedCfg?.forecast_method) ??
+    scen.method;
+  state.planDraftMethod = defaultMethodForMode(state.planMode, resolvedMethod);
+  const overridesCopy: Record<string, PlanningMonthOverride> = {};
+  for (const [pid, ov] of Object.entries(scen.overrides ?? {})) {
+    overridesCopy[pid] = { ...ov };
+  }
+  state.planDraftOverrides = overridesCopy;
+  state.planDirty = false;
+}
+
+function buildSaveScenarioPayload(scenario: PlanningScenarioDetail): SavePlanningScenarioRequest {
+  const usesScoredSchema =
+    Boolean(scenario.scored_drivers && scenario.scored_drivers.length > 0) ||
+    "revenue_growth_pct" in scenario.drivers;
+
+  const revGrowth = parseNumeric(state.planDraftDrivers.revenue_growth_pct) ?? 0;
+  const cogsPct = parseNumeric(state.planDraftDrivers.cogs_ratio_pct) ?? 40;
+  const opexChange = parseNumeric(state.planDraftDrivers.opex_change_pct) ?? 2;
+  const wcDays = Math.round(parseNumeric(state.planDraftDrivers.working_capital_days) ?? -6);
+
+  const driversPayload: PlanningDrivers = {};
+  const payloadRec = driversPayload as Record<string, string | null | undefined>;
+  const sourceRec = scenario.drivers as Record<string, string | null | undefined>;
+
+  for (const [k, v] of Object.entries(sourceRec)) {
+    if (v !== undefined) payloadRec[k] = v;
+  }
+
+  if (usesScoredSchema) {
+    driversPayload.revenue_growth_pct = revGrowth.toFixed(2);
+    driversPayload.cogs_ratio_pct = cogsPct.toFixed(2);
+    driversPayload.opex_change_pct = opexChange.toFixed(2);
+    driversPayload.working_capital_days = String(wcDays);
+    if ("volume_growth_pct" in sourceRec) {
+      driversPayload.volume_growth_pct = revGrowth.toFixed(2);
+    }
+    if ("variable_cost_ratio" in sourceRec) {
+      driversPayload.variable_cost_ratio = Math.max(0.05, Math.min(0.95, cogsPct / 100)).toFixed(4);
+    }
+    if ("fixed_cost_growth_pct" in sourceRec) {
+      driversPayload.fixed_cost_growth_pct = opexChange.toFixed(2);
+    }
+  } else {
+    if ("volume_growth_pct" in payloadRec) {
+      driversPayload.volume_growth_pct = revGrowth.toFixed(2);
+    }
+    if ("variable_cost_ratio" in payloadRec) {
+      driversPayload.variable_cost_ratio = Math.max(0.05, Math.min(0.95, cogsPct / 100)).toFixed(4);
+    }
+    if ("fixed_cost_growth_pct" in payloadRec) {
+      driversPayload.fixed_cost_growth_pct = opexChange.toFixed(2);
+    }
+    if ("ar_days" in payloadRec && "ap_days" in payloadRec) {
+      const apBase = Math.max(0, Math.round(parseNumeric(driversPayload.ap_days) ?? 24));
+      const nextAr = Math.max(0, Math.min(180, apBase + wcDays));
+      driversPayload.ar_days = String(nextAr);
+    }
+  }
+
+  const body: SavePlanningScenarioRequest = {
+    fiscal_year: state.planFiscalYear,
+    cutoff_period: state.planMode === "forecast" ? state.planCutoffPeriod : `${state.planFiscalYear}-01`,
+    method: state.planDraftMethod,
+    drivers: driversPayload,
+    overrides: state.planDraftOverrides,
+  };
+  if (state.planDraftMethodConfig) {
+    const cleanCfg: Partial<PlanningMethodConfig> = {
+      budget_method: state.planDraftMethodConfig.budget_method,
+      forecast_method: state.planDraftMethodConfig.forecast_method,
+      zbb_packages: state.planDraftMethodConfig.zbb_packages.map((p) => ({
+        key: p.key,
+        label: p.label,
+        coa_code: p.coa_code,
+        monthly_idr: p.monthly_idr,
+        justification: p.justification,
+      })),
+      flexible: { ...state.planDraftMethodConfig.flexible },
+      incremental: { ...state.planDraftMethodConfig.incremental },
+    };
+    body.method_config = cleanCfg;
+  }
+  if (usesScoredSchema) {
+    body.plan_mode = state.planMode;
+    body.cadence = state.planCadence;
+  }
+  return body;
+}
+
+async function loadPlanning(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId) return;
+  const seq = ++planReqSeq;
+  state.planLoading = true;
+  state.planError = null;
+  render();
+
+  try {
+    const res = await api.getPlanning(state.companyId, state.entityId, {
+      fiscal_year: state.planFiscalYear,
+      cutoff_period: state.planMode === "forecast" ? state.planCutoffPeriod : undefined,
+      plan_mode: state.planMode,
+      cadence: state.planCadence,
+    });
+    if (seq !== planReqSeq) return;
+    state.planData = res;
+    if (res.fiscal_year) state.planFiscalYear = res.fiscal_year;
+    if (state.planMode === "forecast" && res.cutoff_period) {
+      state.planCutoffPeriod = res.cutoff_period;
+    }
+    if (!res.scenarios.some((s) => s.scenario_key === state.planScenarioKey) && res.scenarios[0]) {
+      const firstKey = res.scenarios[0].scenario_key;
+      if (firstKey === "base" || firstKey === "upside" || firstKey === "downside") {
+        state.planScenarioKey = firstKey;
+      }
+    }
+    syncPlanningDraftFromScenario();
+  } catch (err) {
+    if (seq !== planReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    state.planError = err instanceof Error ? err.message : "Gagal memuat ruang kerja Anggaran dan Prakiraan.";
+  } finally {
+    if (seq === planReqSeq) {
+      state.planLoading = false;
+      render();
+    }
+  }
+}
+
+async function loadSources(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId) return;
+  const seq = ++srcReqSeq;
+  state.planSourceLoading = true;
+  render();
+
+  try {
+    const res = await api.getSources(state.companyId, state.entityId);
+    if (seq !== srcReqSeq) return;
+    state.planSourceData = res;
+  } catch (err) {
+    if (seq !== srcReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    setFeedback("warn", err instanceof Error ? err.message : "Gagal memuat status sumber data aktual.");
+  } finally {
+    if (seq === srcReqSeq) {
+      state.planSourceLoading = false;
+      render();
+    }
+  }
+}
+
 async function loadActiveTabData(): Promise<void> {
   if (state.activeTab === "monitoring") {
     await loadMonitoring();
+  } else if (state.activeTab === "planning") {
+    await Promise.all([loadPlanning(), loadSources()]);
   } else {
     await loadWorkspace(true);
   }
@@ -401,10 +645,14 @@ const shellHandlers: ShellHandlers = {
     state.unitPopoverOpen = false;
     state.monDrawerOpen = false;
     state.analystDrawerOpen = false;
+    state.planCommitModalOpen = false;
     state.feedback = null;
     render();
     if (tab === "monitoring" && !state.monOverview) {
       void loadMonitoring();
+    } else if (tab === "planning") {
+      if (!state.planData) void loadPlanning();
+      if (!state.planSourceData) void loadSources();
     } else if ((tab === "analyst" || tab === "reporting") && !state.workspace) {
       void loadWorkspace(true);
     }
@@ -416,9 +664,15 @@ const shellHandlers: ShellHandlers = {
     state.unitPopoverOpen = false;
     state.monDrawerOpen = false;
     state.analystDrawerOpen = false;
+    state.planCommitModalOpen = false;
     syncCycleAndPeriodForCurrentScope();
     state.monOverview = null;
     state.monPayables = null;
+    state.planData = null;
+    state.planSourceData = null;
+    state.planUploadPreview = null;
+    state.planErpResult = null;
+    state.planDirty = false;
     state.workspace = null;
     state.draft = null;
     state.repPublication = null;
@@ -441,7 +695,7 @@ const shellHandlers: ShellHandlers = {
     state.repPublication = null;
     state.repSelectedPubId = null;
     render();
-    if (state.activeTab !== "monitoring") {
+    if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
     }
   },
@@ -454,7 +708,7 @@ const shellHandlers: ShellHandlers = {
     state.repPublication = null;
     state.repSelectedPubId = null;
     render();
-    if (state.activeTab !== "monitoring") {
+    if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
     }
   },
@@ -798,6 +1052,308 @@ function renderWorkspace(slot: HTMLElement): void {
     return;
   }
 
+  if (state.activeTab === "planning") {
+    renderPlanningView(slot, state, {
+      onReload: async () => {
+        await Promise.all([loadPlanning(), loadSources()]);
+      },
+      async onSelectMode(mode: PlanMode) {
+        state.planMode = mode;
+        state.planCommitModalOpen = false;
+        state.feedback = null;
+        await loadPlanning();
+      },
+      async onSelectFiscalYear(year: number) {
+        state.planFiscalYear = year;
+        const mm = state.planCutoffPeriod.slice(5, 7) || "09";
+        state.planCutoffPeriod = `${year}-${mm}`;
+        state.planCommitModalOpen = false;
+        await loadPlanning();
+      },
+      async onSelectCutoff(cutoff: string) {
+        state.planCutoffPeriod = cutoff;
+        await loadPlanning();
+      },
+      async onSelectCadence(cadence: PlanCadence) {
+        state.planCadence = cadence;
+        await loadPlanning();
+      },
+      onSelectScenario(key: PlanningScenarioKey) {
+        state.planScenarioKey = key;
+        syncPlanningDraftFromScenario();
+        render();
+      },
+      onToggleDock(open: boolean) {
+        state.planDockOpen = open;
+        render();
+      },
+      onSelectDockTab(tab) {
+        state.planDockTab = tab;
+        render();
+        if (tab === "sources" && !state.planSourceData) {
+          void loadSources();
+        }
+      },
+      onToggleGroup(groupKey: string) {
+        state.planCollapsedGroups[groupKey] = !state.planCollapsedGroups[groupKey];
+        render();
+      },
+      onChangeDriver(key: string, value: string) {
+        assignDriverValue(state.planDraftDrivers, key, value);
+        state.planDirty = true;
+      },
+      onSelectMethod(method: PlanningMethod) {
+        state.planDraftMethod = method;
+        if (state.planDraftMethodConfig) {
+          if (state.planMode === "budget") {
+            state.planDraftMethodConfig.budget_method = method as PlanningMethodConfig["budget_method"];
+          } else {
+            state.planDraftMethodConfig.forecast_method = method as PlanningMethodConfig["forecast_method"];
+          }
+        }
+        state.planDirty = true;
+        render();
+      },
+      onChangeZbbPackage(pkgKey: string, field: "monthly_idr" | "justification", value: string) {
+        if (!state.planDraftMethodConfig) return;
+        const pkg = state.planDraftMethodConfig.zbb_packages.find((p) => p.key === pkgKey);
+        if (!pkg) return;
+        if (field === "monthly_idr") {
+          const numJt = parseNumeric(value);
+          if (numJt === null) return;
+          pkg.monthly_idr = Math.max(0, numJt * 1_000_000).toFixed(2);
+          const total = state.planDraftMethodConfig.zbb_packages.reduce(
+            (acc, item) => acc + (parseNumeric(item.monthly_idr) ?? 0),
+            0,
+          );
+          state.planDraftMethodConfig.zbb_total_monthly_idr = total.toFixed(2);
+        } else {
+          pkg.justification = value.slice(0, 180);
+        }
+        state.planDirty = true;
+      },
+      onChangeFlexibleConfig(field: "fixed_opex_monthly_idr" | "variable_opex_pct", value: string) {
+        if (!state.planDraftMethodConfig) return;
+        const num = parseNumeric(value);
+        if (num === null) return;
+        if (field === "fixed_opex_monthly_idr") {
+          state.planDraftMethodConfig.flexible.fixed_opex_monthly_idr = Math.max(0, num * 1_000_000).toFixed(2);
+        } else {
+          state.planDraftMethodConfig.flexible.variable_opex_pct = Math.max(0, Math.min(75, num)).toFixed(2);
+        }
+        state.planDirty = true;
+      },
+      onChangeIncrementalConfig(field: "revenue_uplift_pct" | "opex_inflation_pct", value: string) {
+        if (!state.planDraftMethodConfig) return;
+        const num = parseNumeric(value);
+        if (num === null) return;
+        state.planDraftMethodConfig.incremental[field] = Math.max(-50, Math.min(100, num)).toFixed(2);
+        state.planDirty = true;
+      },
+      onChangeCellOverride(periodId: string, field: keyof PlanningMonthOverride, millionsValue: string) {
+        const numJt = parseNumeric(millionsValue);
+        if (numJt === null) return;
+        const fullIdr = (numJt * 1_000_000).toFixed(2);
+        const existing = state.planDraftOverrides[periodId] ?? {};
+        state.planDraftOverrides[periodId] = { ...existing, [field]: fullIdr };
+        state.planDirty = true;
+        render();
+      },
+      async onSaveScenario() {
+        const scenario =
+          state.planData?.scenarios.find((s) => s.scenario_key === state.planScenarioKey) ??
+          state.planData?.scenarios[0];
+        if (!scenario) return;
+        state.planSaving = true;
+        render();
+        try {
+          const payload = buildSaveScenarioPayload(scenario);
+          const res = await api.savePlanningScenario(
+            state.companyId,
+            state.entityId,
+            state.planScenarioKey,
+            payload,
+          );
+          mergeUpdatedScenario(res.scenario, res.scenario_comparison);
+          syncPlanningDraftFromScenario();
+          setFeedback("ok", `Draf skenario ${scenario.scenario_name} berhasil disimpan dan dihitung ulang.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan draf perencanaan.");
+        } finally {
+          state.planSaving = false;
+          render();
+        }
+      },
+      async onAutoFill(strategy: AutoFillStrategy, growthPct: string, opexGrowthPct: string) {
+        state.planSaving = true;
+        render();
+        try {
+          const usesScored = Boolean(state.planData?.scored_drivers?.length || state.planData?.plan_mode);
+          const autoReq: {
+            fiscal_year: number;
+            cutoff_period: string;
+            plan_mode?: PlanMode;
+            cadence?: PlanCadence;
+            strategy: AutoFillStrategy;
+            growth_pct: string;
+            opex_growth_pct: string;
+            method_config?: Partial<PlanningMethodConfig>;
+          } = {
+            fiscal_year: state.planFiscalYear,
+            cutoff_period: state.planMode === "forecast" ? state.planCutoffPeriod : `${state.planFiscalYear}-01`,
+            strategy,
+            growth_pct: growthPct,
+            opex_growth_pct: opexGrowthPct,
+          };
+          if (usesScored) {
+            autoReq.plan_mode = state.planMode;
+            autoReq.cadence = state.planCadence;
+          }
+          if (state.planDraftMethodConfig) {
+            autoReq.method_config = {
+              budget_method: state.planDraftMethodConfig.budget_method,
+              forecast_method: state.planDraftMethodConfig.forecast_method,
+              zbb_packages: state.planDraftMethodConfig.zbb_packages.map((p) => ({
+                key: p.key,
+                label: p.label,
+                coa_code: p.coa_code,
+                monthly_idr: p.monthly_idr,
+                justification: p.justification,
+              })),
+              flexible: { ...state.planDraftMethodConfig.flexible },
+              incremental: { ...state.planDraftMethodConfig.incremental },
+            };
+          }
+          const res = await api.autoFillPlanningScenario(
+            state.companyId,
+            state.entityId,
+            state.planScenarioKey,
+            autoReq,
+          );
+          mergeUpdatedScenario(res.scenario, res.scenario_comparison);
+          syncPlanningDraftFromScenario();
+          const activeMonths = res.scenario.summary.active_forecast_months;
+          setFeedback("ok", `Isi cepat (${res.strategy}) selesai diterapkan pada ${activeMonths} bulan.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan isi cepat.");
+        } finally {
+          state.planSaving = false;
+          render();
+        }
+      },
+      onToggleCommitModal(open: boolean) {
+        state.planCommitModalOpen = open;
+        render();
+        if (open) {
+          document.getElementById("inp-commit-note")?.focus();
+        }
+      },
+      async onCommitVersion(basisType: PlanningBasisType, note: string) {
+        state.planSaving = true;
+        render();
+        try {
+          const res = await api.commitPlanningScenario(
+            state.companyId,
+            state.entityId,
+            state.planScenarioKey,
+            {
+              fiscal_year: state.planFiscalYear,
+              cutoff_period: state.planMode === "forecast" ? state.planCutoffPeriod : `${state.planFiscalYear}-01`,
+              basis_type: basisType,
+              note: note || undefined,
+            },
+          );
+          state.planCommitModalOpen = false;
+          state.workspace = null;
+          setFeedback(
+            "ok",
+            basisType === "budget"
+              ? `Anggaran Resmi FY ${state.planFiscalYear} Versi ${res.version_no} ditetapkan (${res.rows_written} pos).`
+              : `Prakiraan Resmi Versi ${res.version_no} ditetapkan (${res.rows_written} pos).`,
+          );
+          await loadPlanning();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menetapkan versi resmi.");
+        } finally {
+          state.planSaving = false;
+          render();
+        }
+      },
+      async onUpdateSourceMode(sourceType: SourceModeType) {
+        try {
+          await api.updateSourceMode(state.companyId, state.entityId, { source_type: sourceType });
+          setFeedback("ok", `Mode sumber data aktual diperbarui ke ${sourceType}.`);
+          await loadSources();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mengganti mode sumber data.");
+          render();
+        }
+      },
+      async onUploadPreview(
+        filename: string,
+        sourceFormat: UploadSourceFormat,
+        defaultPeriodId: string,
+        contentText: string | null,
+        contentBase64: string | null,
+      ) {
+        try {
+          const res = await api.uploadSourcePreview(state.companyId, state.entityId, {
+            filename,
+            source_format: sourceFormat,
+            default_period_id: defaultPeriodId,
+            content_text: contentText,
+            content_base64: contentBase64,
+          });
+          state.planUploadPreview = res;
+          setFeedback(
+            res.ready_to_commit ? "ok" : "warn",
+            `Pratinjau ${res.filename}: ${res.valid_row_count} baris valid, ${res.unmapped_row_count} belum terpetakan.`,
+          );
+          render();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memproses pratinjau berkas.");
+          render();
+        }
+      },
+      async onCommitUpload(batchId: string) {
+        try {
+          const res = await api.commitSourceUpload(state.companyId, state.entityId, batchId, {
+            allow_partial: false,
+          });
+          state.planUploadPreview = null;
+          const rowsCount = res.rows_written ?? res.valid_row_count ?? 0;
+          setFeedback("ok", `Berkas aktual disimpan (${rowsCount} baris ke DuckDB).`);
+          await Promise.all([loadSources(), loadPlanning()]);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan berkas aktual.");
+          render();
+        }
+      },
+      async onSyncErp(sourceType: "accurate_online" | "mekari_jurnal") {
+        try {
+          const res = await api.syncErpSource(state.companyId, state.entityId, {
+            source_type: sourceType,
+            action: "check_connection",
+          });
+          state.planErpResult = res;
+          setFeedback("info", res.message);
+          render();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menguji koneksi ERP.");
+          render();
+        }
+      },
+    });
+    return;
+  }
+
   if (state.activeTab === "analyst") {
     renderAnalystView(slot, state, analystHandlers);
     return;
@@ -895,6 +1451,18 @@ document.addEventListener("keydown", (e) => {
       render();
     }
     restoreAnalystDrawerFocus();
+    return;
+  }
+  if (state.planCommitModalOpen) {
+    state.planCommitModalOpen = false;
+    render();
+    document.getElementById("btn-open-plan-commit")?.focus();
+    return;
+  }
+  if (state.planDockOpen) {
+    state.planDockOpen = false;
+    render();
+    document.getElementById("btn-toggle-plan-dock")?.focus();
     return;
   }
   if (state.mobileSheetOpen) {

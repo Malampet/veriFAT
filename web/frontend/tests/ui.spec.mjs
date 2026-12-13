@@ -178,10 +178,176 @@ function buildMockFixtures() {
     simulation: {},
   };
 
+  const buildPlanWorkspace = ({ fiscalYear = 2026, cutoffPeriod = "2026-09", planMode = "forecast", cadence = "monthly", isGroup = false, versions = [] } = {}) => {
+    const cutoffMonth = Number(String(cutoffPeriod).slice(5, 7)) || 9;
+    const makeScoredDrivers = (revG, cogsP, opexC, wcD) => [
+      { key: "revenue_growth_pct", label: "Pertumbuhan Pendapatan", unit: "%", value: String(revG), min: -30, max: 50, step: 0.5, impact_score: 35, rationale: "Menggerakkan proyeksi penjualan secara langsung dari gabungan volume dan harga jual." },
+      { key: "cogs_ratio_pct", label: "Rasio HPP terhadap Pendapatan", unit: "%", value: String(cogsP), min: 10, max: 85, step: 0.5, impact_score: 25, rationale: "Menentukan margin kotor dan kebutuhan kas pembelian bahan baku bulanan." },
+      { key: "opex_change_pct", label: "Perubahan Beban Operasional", unit: "%", value: String(opexC), min: -25, max: 40, step: 0.5, impact_score: 20, rationale: "Mengendalikan biaya tetap operasional seperti gaji, sewa, dan utilitas." },
+      { key: "working_capital_days", label: "Siklus Kas Bersih", unit: "hari", value: String(wcD), min: -45, max: 60, step: 1, impact_score: 20, rationale: "Selisih hari piutang dikurangi hari utang usaha yang menentukan saldo kas akhir." },
+    ];
+    const makeScenario = (key, name, mult, revG, cogsP, opexC, wcD) => {
+      const months = [];
+      let cash = 610_000_000;
+      let sumRev = 0, sumCogs = 0, sumGp = 0, sumOpex = 0, sumEbitda = 0, sumTax = 0, sumNi = 0, sumBRev = 0, sumBNi = 0;
+      let lockedCount = 0;
+      const floor = 420_000_000;
+      for (let m = 1; m <= 12; m++) {
+        const pid = `${fiscalYear}-${String(m).padStart(2, "0")}`;
+        const locked = planMode === "forecast" && fiscalYear <= 2026 && m <= cutoffMonth;
+        if (locked) lockedCount += 1;
+        const baseRev = (1_320_000_000 + m * 15_000_000) * (fiscalYear >= 2027 ? 1.08 : 1);
+        const rev = Math.round(locked ? baseRev : baseRev * mult);
+        const cogs = Math.round(rev * (cogsP / 100));
+        const gp = rev - cogs;
+        const opex = Math.round(520_000_000 * (1 + opexC / 100));
+        const ebitda = gp - opex;
+        const tax = Math.max(0, Math.round(ebitda * 0.22));
+        const ni = ebitda - tax;
+        const bRev = Math.round(baseRev * 0.98);
+        const bNi = Math.round(ni * 0.94);
+        const openCash = cash;
+        const netCash = Math.round(ni * 0.35);
+        cash = openCash + netCash;
+        sumRev += rev; sumCogs += cogs; sumGp += gp; sumOpex += opex; sumEbitda += ebitda; sumTax += tax; sumNi += ni; sumBRev += bRev; sumBNi += bNi;
+        months.push({
+          period_id: pid,
+          month_no: m,
+          is_peak_month: m === 12,
+          is_locked_actual: locked,
+          row_origin: locked ? "actual_locked" : "forecast_active",
+          revenue_idr: rev.toFixed(2),
+          cogs_idr: cogs.toFixed(2),
+          gross_profit_idr: gp.toFixed(2),
+          opex_idr: opex.toFixed(2),
+          ebitda_idr: ebitda.toFixed(2),
+          ebit_idr: ebitda.toFixed(2),
+          tax_idr: tax.toFixed(2),
+          net_income_idr: ni.toFixed(2),
+          net_margin_pct: ((ni / rev) * 100).toFixed(2),
+          opening_cash_idr: openCash.toFixed(2),
+          net_cash_flow_idr: netCash.toFixed(2),
+          ending_cash_idr: cash.toFixed(2),
+          cash_floor_14d_idr: floor.toFixed(2),
+          cash_buffer_idr: (cash - floor).toFixed(2),
+          cash_status: cash >= floor * 1.15 ? "aman" : cash >= floor ? "waspada" : "di_bawah_batas_aman",
+          budget_revenue_idr: bRev.toFixed(2),
+          budget_net_income_idr: bNi.toFixed(2),
+          variance_revenue_idr: (rev - bRev).toFixed(2),
+          variance_net_income_idr: (ni - bNi).toFixed(2),
+        });
+      }
+      return {
+        id: `sc-${key}-${fiscalYear}`,
+        scenario_key: key,
+        scenario_name: name,
+        method: "hybrid",
+        status: "draft",
+        revision: 1,
+        cutoff_period: cutoffPeriod,
+        active_method: planMode === "budget" ? "driver_based" : "driver_based",
+        method_label: planMode === "budget" ? "Driver-Based Budgeting" : "Driver-Based Rolling Forecast",
+        method_score: planMode === "budget" ? 94 : 95,
+        method_config: {
+          budget_method: "driver_based",
+          forecast_method: "driver_based",
+          zbb_packages: [
+            { key: "sdm_gaji", label: "SDM & Gaji", coa_code: "GRP-6100", monthly_idr: "0.00", justification: "" },
+            { key: "pemasaran", label: "Pemasaran", coa_code: "GRP-6200", monthly_idr: "0.00", justification: "" },
+            { key: "sewa_operasional", label: "Sewa & Operasional", coa_code: "GRP-6300", monthly_idr: "0.00", justification: "" },
+            { key: "umum_lainnya", label: "Umum & Lainnya", coa_code: "GRP-6400", monthly_idr: "0.00", justification: "" },
+          ],
+          flexible: { fixed_opex_monthly_idr: "110000000.00", variable_opex_pct: "5.50" },
+          incremental: { revenue_uplift_pct: "5.00", opex_inflation_pct: "2.00" },
+          zbb_total_monthly_idr: "0.00",
+          zbb_vs_hist_pct: "-100.00",
+        },
+        drivers: {
+          revenue_growth_pct: String(revG),
+          cogs_ratio_pct: String(cogsP),
+          opex_change_pct: String(opexC),
+          working_capital_days: String(wcD),
+          volume_growth_pct: String(revG),
+          variable_cost_ratio: (cogsP / 100).toFixed(4),
+          fixed_cost_growth_pct: String(opexC),
+          ar_days: "18",
+          ap_days: "24",
+        },
+        scored_drivers: makeScoredDrivers(revG, cogsP, opexC, wcD),
+        overrides: {},
+        summary: {
+          annual_revenue_idr: sumRev.toFixed(2),
+          annual_cogs_idr: sumCogs.toFixed(2),
+          annual_gross_profit_idr: sumGp.toFixed(2),
+          annual_opex_idr: sumOpex.toFixed(2),
+          annual_ebitda_idr: sumEbitda.toFixed(2),
+          annual_tax_idr: sumTax.toFixed(2),
+          annual_net_income_idr: sumNi.toFixed(2),
+          net_margin_pct: ((sumNi / sumRev) * 100).toFixed(2),
+          ending_cash_idr: cash.toFixed(2),
+          min_cash_idr: "630000000.00",
+          cash_floor_14d_idr: floor.toFixed(2),
+          cash_buffer_idr: (cash - floor).toFixed(2),
+          cash_status: "aman",
+          locked_actual_months: lockedCount,
+          active_forecast_months: 12 - lockedCount,
+          budget_revenue_idr: sumBRev.toFixed(2),
+          budget_net_income_idr: sumBNi.toFixed(2),
+          fvb_revenue_pct: (((sumRev - sumBRev) / sumBRev) * 100).toFixed(2),
+          fvb_net_income_pct: (((sumNi - sumBNi) / Math.abs(sumBNi)) * 100).toFixed(2),
+        },
+        months,
+      };
+    };
+
+    const sBase = makeScenario("base", "Dasar", 1.0, 5.0, 41.0, 2.0, -6);
+    const sUp = makeScenario("upside", "Optimis", 1.12, 12.0, 39.5, 1.5, -9);
+    const sDown = makeScenario("downside", "Konservatif", 0.9, -4.0, 43.0, 3.0, -2);
+    const scenarios = [sBase, sUp, sDown];
+    const baseRev = Number(sBase.summary.annual_revenue_idr);
+    const baseNi = Number(sBase.summary.annual_net_income_idr);
+    const scenario_comparison = scenarios.map((sc) => ({
+      scenario_key: sc.scenario_key,
+      scenario_name: sc.scenario_name,
+      method: sc.method,
+      status: sc.status,
+      annual_revenue_idr: sc.summary.annual_revenue_idr,
+      annual_net_income_idr: sc.summary.annual_net_income_idr,
+      net_margin_pct: sc.summary.net_margin_pct,
+      ending_cash_idr: sc.summary.ending_cash_idr,
+      cash_floor_14d_idr: sc.summary.cash_floor_14d_idr,
+      cash_buffer_idr: sc.summary.cash_buffer_idr,
+      cash_status: sc.summary.cash_status,
+      delta_revenue_vs_base_idr: (Number(sc.summary.annual_revenue_idr) - baseRev).toFixed(2),
+      delta_net_income_vs_base_idr: (Number(sc.summary.annual_net_income_idr) - baseNi).toFixed(2),
+    }));
+    return {
+      company_id: "induk_group_01",
+      entity_id: isGroup ? "induk_group_01" : "unit_01",
+      entity_name: isGroup ? "Konsolidasi Grup" : "Unit 01 Kuliner dan Restoran",
+      sector: "fnb",
+      is_group: isGroup,
+      fiscal_year: fiscalYear,
+      cutoff_period: cutoffPeriod,
+      plan_mode: planMode,
+      cadence,
+      available_fiscal_years: [2025, 2026, 2027, 2028],
+      driver_profile: {},
+      scored_drivers: sBase.scored_drivers,
+      active_scenario_key: "base",
+      scenarios,
+      scenario_comparison,
+      versions,
+    };
+  };
+
   const state = {
     revision: 0,
     conflictNextDraft: false,
     idempotencyHeaders: [],
+    planVersions: [],
+    planSourceMode: "dummy_seeded",
+    buildPlanWorkspace,
     session: {
       user_id: "u1",
       username: "analis_uji",
@@ -469,6 +635,122 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       if (pathname.includes("/publications/pub-v1")) {
         return reply(200, fx.publicationV1);
       }
+      if (/^\/api\/v1\/planning\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        const fy = Number(urlObj.searchParams.get("fiscal_year") || "2026");
+        const cutoff = urlObj.searchParams.get("cutoff_period") || `${fy}-09`;
+        const planMode = urlObj.searchParams.get("plan_mode") || "forecast";
+        const cadence = urlObj.searchParams.get("cadence") || "monthly";
+        const isGroup = pathname.endsWith("/induk_group_01");
+        return reply(200, fx.buildPlanWorkspace({ fiscalYear: fy, cutoffPeriod: cutoff, planMode, cadence, isGroup, versions: fx.planVersions }));
+      }
+      if (/^\/api\/v1\/planning\/[^/]+\/[^/]+\/scenarios\/[^/]+$/.test(pathname) && req.method === "PUT") {
+        const scenKey = pathname.split("/").pop();
+        const ws = fx.buildPlanWorkspace({ fiscalYear: body.fiscal_year || 2026, cutoffPeriod: body.cutoff_period || "2026-09", planMode: body.plan_mode || "forecast", cadence: body.cadence || "monthly", versions: fx.planVersions });
+        const sc = ws.scenarios.find((s) => s.scenario_key === scenKey) || ws.scenarios[0];
+        sc.drivers = { ...sc.drivers, ...(body.drivers || {}) };
+        sc.overrides = body.overrides || {};
+        return reply(200, { scenario: sc, scenario_comparison: ws.scenario_comparison });
+      }
+      if (/^\/api\/v1\/planning\/[^/]+\/[^/]+\/scenarios\/[^/]+\/auto-fill$/.test(pathname) && req.method === "POST") {
+        const parts = pathname.split("/");
+        const scenKey = parts[parts.length - 2];
+        const ws = fx.buildPlanWorkspace({ fiscalYear: body.fiscal_year || 2026, cutoffPeriod: body.cutoff_period || "2026-09", planMode: body.plan_mode || "forecast", versions: fx.planVersions });
+        const sc = ws.scenarios.find((s) => s.scenario_key === scenKey) || ws.scenarios[0];
+        return reply(200, { strategy: body.strategy || "historical_trend", scenario: sc, scenario_comparison: ws.scenario_comparison });
+      }
+      if (/^\/api\/v1\/planning\/[^/]+\/[^/]+\/scenarios\/[^/]+\/commit$/.test(pathname) && req.method === "POST") {
+        fx.idempotencyHeaders.push(req.headers["idempotency-key"]);
+        const parts = pathname.split("/");
+        const scenKey = parts[parts.length - 2];
+        const verNo = fx.planVersions.filter((v) => v.basis_type === body.basis_type).length + 1;
+        const ver = {
+          id: `ver-${body.basis_type}-${verNo}`,
+          company_id: "induk_group_01",
+          entity_id: "unit_01",
+          fiscal_year: body.fiscal_year || 2026,
+          basis_type: body.basis_type,
+          version_no: verNo,
+          scenario_id: `sc-${scenKey}`,
+          scenario_key: scenKey,
+          cutoff_period: body.cutoff_period || "2026-09",
+          snapshot_sha256: "sha256-mock-001",
+          duckdb_ingestion_run_id: "ing-mock-001",
+          rows_written: 60,
+          summary: {},
+          note: body.note || "",
+          committed_by: "analis_uji",
+          committed_at: "2026-12-31T10:00:00Z",
+        };
+        fx.planVersions.unshift(ver);
+        return reply(200, ver);
+      }
+      if (/^\/api\/v1\/sources\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        const isGroup = pathname.endsWith("/induk_group_01");
+        return reply(200, {
+          company_id: "induk_group_01",
+          entity_id: isGroup ? "induk_group_01" : "unit_01",
+          is_group: isGroup,
+          active_source: { source_type: fx.planSourceMode, connection_status: "active", profile_name: "Default", mapped_accounts_count: 13 },
+          available_connectors: [
+            { source_type: "dummy_seeded", provider: "veriFAT Dummy", connection_status: fx.planSourceMode === "dummy_seeded" ? "active" : "configured" },
+            { source_type: "spreadsheet_upload", provider: "CSV / XLSX", connection_status: fx.planSourceMode === "spreadsheet_upload" ? "active" : "configured" },
+            { source_type: "accurate_online", provider: "Accurate Online", connection_status: "pending_oauth" },
+            { source_type: "mekari_jurnal", provider: "Mekari Jurnal", connection_status: "pending_oauth" },
+          ],
+          coa_mappings: [
+            { local_account_code: "4100", local_account_name: "Pendapatan Utama", group_account_code: "GRP-4100", statement_category: "laba_rugi", normal_sign: "credit" },
+            { local_account_code: "5100", local_account_name: "HPP Bahan Baku", group_account_code: "GRP-5100", statement_category: "laba_rugi", normal_sign: "debit" },
+          ],
+          allowed_group_accounts: [
+            { code: "GRP-4100", name: "Pendapatan Usaha", statement_category: "laba_rugi", normal_sign: "credit" },
+          ],
+          recent_batches: [],
+        });
+      }
+      if (/^\/api\/v1\/sources\/[^/]+\/[^/]+\/mode$/.test(pathname) && req.method === "PUT") {
+        fx.planSourceMode = body.source_type || "dummy_seeded";
+        return reply(200, { source_type: fx.planSourceMode, connection_status: "active" });
+      }
+      if (/^\/api\/v1\/sources\/[^/]+\/[^/]+\/upload-preview$/.test(pathname) && req.method === "POST") {
+        return reply(200, {
+          batch_id: "batch-mock-01",
+          status: "preview",
+          source_type: "spreadsheet_upload",
+          source_format: body.source_format || "auto",
+          filename: body.filename || "contoh.csv",
+          source_sha256: "sha256-up-01",
+          periods: ["2026-09"],
+          valid_row_count: 2,
+          unmapped_row_count: 0,
+          error_row_count: 0,
+          ready_to_commit: true,
+          valid_preview: [
+            { local_account_code: "4100", local_account_name: "Pendapatan Utama", group_account_code: "GRP-4100", amount_idr: "1480000000.00" },
+          ],
+          unmapped_accounts: [],
+          error_rows: [],
+        });
+      }
+      if (/^\/api\/v1\/sources\/[^/]+\/[^/]+\/upload-commit\/[^/]+$/.test(pathname) && req.method === "POST") {
+        fx.idempotencyHeaders.push(req.headers["idempotency-key"]);
+        return reply(200, {
+          batch_id: pathname.split("/").pop(),
+          status: "committed",
+          rows_written: 2,
+          valid_row_count: 2,
+          duckdb_ingestion_run_id: "ing-up-01",
+          already_committed: false,
+        });
+      }
+      if (/^\/api\/v1\/sources\/[^/]+\/[^/]+\/erp-sync$/.test(pathname) && req.method === "POST") {
+        return reply(200, {
+          source_type: body.source_type || "accurate_online",
+          provider: body.source_type === "mekari_jurnal" ? "Mekari Jurnal" : "Accurate Online",
+          connection_status: "pending_oauth",
+          synced: false,
+          message: "Token OAuth ERP belum dikonfigurasi pada server.",
+        });
+      }
       return reply(404, { detail: "Rute uji tidak ditemukan." });
     }
 
@@ -538,6 +820,27 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await cdp.send("Page.navigate", { url: origin });
     await waitMs(350);
 
+    // Pastikan halaman masuk lebar penuh putih (#FFFFFF) tanpa celah kiri-kanan dan kartu glassy
+    const loginVisualCheck = await cdp.evalJS(`
+      const page = document.querySelector("main.login-page");
+      const card = document.querySelector(".login-card");
+      const pageRect = page ? page.getBoundingClientRect() : null;
+      const pageStyle = page ? getComputedStyle(page) : null;
+      const cardStyle = card ? getComputedStyle(card) : null;
+      const bf = cardStyle ? (cardStyle.backdropFilter || cardStyle.webkitBackdropFilter || "") : "";
+      return {
+        fullWidth: Boolean(pageRect && Math.abs(pageRect.width - window.innerWidth) <= 1),
+        whiteBg: pageStyle?.backgroundColor === "rgb(255, 255, 255)",
+        glassyBlur: bf.includes("blur("),
+        glassyAlpha: Boolean(cardStyle?.backgroundColor.startsWith("rgba(255, 255, 255,")),
+      };
+    `);
+    assert.deepEqual(
+      loginVisualCheck,
+      { fullWidth: true, whiteBg: true, glassyBlur: true, glassyAlpha: true },
+      "Halaman masuk wajib satu warna putih penuh selebar layar dengan kartu kaca buram (glassy)",
+    );
+
     // Wrong password -> 401
     await cdp.evalJS(`
       document.getElementById("inp-username").value = "analis_uji";
@@ -574,9 +877,22 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const stackRect = document.querySelector(".kpi-compact-stack")?.getBoundingClientRect();
       const split6040Ok = Boolean(heroRect && stackRect && heroRect.width > stackRect.width * 1.35);
       const heroNumColor = getComputedStyle(document.querySelector(".kpi-hero-num")).color;
+      const heroNumWeight = getComputedStyle(document.querySelector(".kpi-hero-num")).fontWeight;
       const heroFootColor = getComputedStyle(document.querySelector(".kpi-hero-foot")).color;
       const compactValColor = getComputedStyle(document.querySelector(".kpi-compact-val")).color;
-      const contrastOk = heroNumColor === "rgb(255, 255, 255)" && heroFootColor === "rgb(226, 232, 240)" && compactValColor === "rgb(15, 23, 42)";
+      const navBg = getComputedStyle(document.querySelector("header.focus-nav")).backgroundColor;
+      const logoutColor = getComputedStyle(document.getElementById("btn-logout")).color;
+      const cardRadius = getComputedStyle(document.querySelector(".card")).borderRadius;
+      const inputRadius = getComputedStyle(document.querySelector(".field input, .field select")).borderRadius;
+      const contrastOk =
+        heroNumColor === "rgb(255, 255, 255)" &&
+        heroNumWeight === "500" &&
+        heroFootColor === "rgb(199, 212, 242)" &&
+        compactValColor === "rgb(28, 27, 41)" &&
+        navBg === "rgb(20, 29, 46)" &&
+        logoutColor === "rgb(255, 255, 255)" &&
+        cardRadius === "16px" &&
+        inputRadius === "12px";
       const dictionClean = txt.includes("di atas batas aman kas") && txt.includes("Tren Saldo Kas Mingguan") && !txt.includes("lantai 14 hari") && !txt.includes("Bagaimana ");
       return {
         contentOk: txt.includes("Rp 685.400.000") && txt.includes("PT Pangan Nusantara") && Boolean(document.querySelector("svg.chart-svg")),
@@ -784,7 +1100,214 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.equal(popoverOk, true, "Popover pemilih unit di navbar atas harus terbuka dan tertutup dengan Escape");
 
-    // Verify Ruang 2 (Analyst): kontrol Siklus bersegmen + opsi periode adaptif (Triwulanan -> Q1-Q4, Tahunan -> FY)
+    // Verify Ruang 2 Baru (Anggaran & Prakiraan - Kanvas Penuh + Laci Geser Kanan 2 Tab adaptasi Mercury)
+    await cdp.evalJS(`document.querySelector('[data-ws="planning"]').click();`);
+    await waitMs(400);
+    const planInitCheck = await cdp.evalJS(`
+      const mainTxt = document.querySelector("main").innerText;
+      const grid = document.querySelector(".plan-workspace-grid");
+      const dock = document.getElementById("plan-side-dock");
+      const saveBtn = document.getElementById("btn-plan-save");
+      const commitBtn = document.getElementById("btn-open-plan-commit");
+      const startsCollapsed = Boolean(grid?.classList.contains("is-dock-collapsed")) &&
+                              document.getElementById("btn-toggle-plan-dock")?.getAttribute("aria-expanded") === "false";
+      const dockFixed = dock ? getComputedStyle(dock).position === "fixed" : false;
+      const saveIsSoft = Boolean(saveBtn?.classList.contains("btn-soft") && !saveBtn.classList.contains("btn-primary"));
+      const commitIsIndigoPill = Boolean(
+        commitBtn &&
+        getComputedStyle(commitBtn).backgroundColor === "rgb(82, 102, 235)" &&
+        getComputedStyle(commitBtn).borderRadius === "999px"
+      );
+      const lockedCols = document.querySelectorAll("thead th.col-locked").length;
+      const editCols = document.querySelectorAll("thead th.col-edit").length;
+      const noLantaiKas = !mainTxt.toLowerCase().includes("lantai kas") && !mainTxt.toLowerCase().includes("lantai 14 hari");
+      const hasBatasAman = mainTxt.includes("Batas Aman Kas 14 Hari");
+      const hasSvg = Boolean(document.querySelector("svg.chart-svg"));
+      return { startsCollapsed, dockFixed, saveIsSoft, commitIsIndigoPill, lockedCols, editCols, noLantaiKas, hasBatasAman, hasSvg };
+    `);
+    assert.deepEqual(planInitCheck, {
+      startsCollapsed: true,
+      dockFixed: true,
+      saveIsSoft: true,
+      commitIsIndigoPill: true,
+      lockedCols: 9,
+      editCols: 3,
+      noLantaiKas: true,
+      hasBatasAman: true,
+      hasSvg: true,
+    }, "Tab Prakiraan Bulanan harus mulai kanvas penuh (laci geser fixed tertutup), Simpan Draf lembut, 1 tombol utama indigo 999px, 9 bulan aktual terkunci, dan 3 bulan proyeksi");
+
+    // Uji ritme Prakiraan Triwulanan (4 kuartal + FvB) lalu kembali ke Bulanan
+    await cdp.evalJS(`document.querySelector('[data-plan-cadence="quarterly"]').click();`);
+    await waitMs(250);
+    const planQuarterCheck = await cdp.evalJS(`
+      const thTexts = Array.from(document.querySelectorAll(".plan-matrix-table thead th")).map((th) => (th.textContent || "").trim());
+      return {
+        hasFourQuarters:
+          thTexts.some((t) => t.includes("Q1")) &&
+          thTexts.some((t) => t.includes("Q2")) &&
+          thTexts.some((t) => t.includes("Q3")) &&
+          thTexts.some((t) => t.includes("Q4")),
+        hasFvb: thTexts.some((t) => t.includes("FvB")),
+      };
+    `);
+    assert.deepEqual(planQuarterCheck, { hasFourQuarters: true, hasFvb: true }, "Prakiraan Triwulanan wajib menampilkan Q1-Q4 dan FvB");
+    await cdp.evalJS(`document.querySelector('[data-plan-cadence="monthly"]').click();`);
+    await waitMs(250);
+
+    // Uji buka laci geser kanan 2 tab (4 Pendorong & Sumber Data, tanpa tab ganda 3 Skenario), tutup dengan Tutup & Escape
+    const planDockCheck = await cdp.evalJS(`
+      document.getElementById("btn-toggle-plan-dock").click();
+      const expanded = !document.querySelector(".plan-workspace-grid").classList.contains("is-dock-collapsed") &&
+                       document.getElementById("btn-toggle-plan-dock").getAttribute("aria-expanded") === "true";
+      const dockTabs = document.querySelectorAll("#plan-side-dock [data-dock-tab]").length;
+      const noScenariosTab = document.querySelector('#plan-side-dock [data-dock-tab="scenarios"]') === null;
+      const scoredCards = Array.from(document.querySelectorAll("[data-scored-driver]"));
+      const scoredText = scoredCards.map((el) => el.innerText);
+      const hasFourScores =
+        scoredCards.length === 4 &&
+        scoredText[0].includes("Skor 35") &&
+        scoredText[1].includes("Skor 25") &&
+        scoredText[2].includes("Skor 20") &&
+        scoredText[3].includes("Skor 20");
+      document.querySelector('[data-dock-tab="sources"]').click();
+      const srcCards = document.querySelectorAll(".plan-source-card").length;
+      return { expanded, dockTabs, noScenariosTab, hasFourScores, srcCards };
+    `);
+    assert.deepEqual(planDockCheck, { expanded: true, dockTabs: 2, noScenariosTab: true, hasFourScores: true, srcCards: 4 });
+
+    const idempBeforePlan = fx.idempotencyHeaders.length;
+    await cdp.evalJS(`document.getElementById("btn-upload-preview").click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.getElementById("btn-commit-upload").click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.querySelector('[data-erp-check="accurate_online"]').click();`);
+    await waitMs(250);
+    const planSourceFlowOk = await cdp.evalJS(`
+      const txt = document.getElementById("plan-dock-body").innerText;
+      return txt.includes("Token OAuth ERP belum dikonfigurasi");
+    `);
+    assert.equal(planSourceFlowOk, true, "Uji koneksi ERP harus menampilkan status jujur dari API");
+    assert.ok(fx.idempotencyHeaders.length > idempBeforePlan, "Konfirmasi unggah COA wajib mengirim header Idempotency-Key");
+    const dockCloseCheck = await cdp.evalJS(`
+      document.querySelector('[data-dock-tab="drivers"]').click();
+      document.getElementById("btn-close-plan-dock").click();
+      const closedByBtn = document.querySelector(".plan-workspace-grid").classList.contains("is-dock-collapsed");
+      document.getElementById("btn-toggle-plan-dock").click();
+      const reopened = !document.querySelector(".plan-workspace-grid").classList.contains("is-dock-collapsed");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const closedByEsc = document.querySelector(".plan-workspace-grid").classList.contains("is-dock-collapsed");
+      const forecastMethodOpts = Array.from(document.querySelectorAll("#sel-plan-method option")).map((o) => o.value);
+      return { closedByBtn, reopened, closedByEsc, forecastMethodOpts };
+    `);
+    assert.deepEqual(
+      dockCloseCheck,
+      {
+        closedByBtn: true,
+        reopened: true,
+        closedByEsc: true,
+        forecastMethodOpts: ["driver_based", "holt_winters", "hybrid", "linear_trend", "moving_average_3m"],
+      },
+      "Laci geser kanan harus dapat ditutup melalui tombol Tutup & Escape, dan mode Prakiraan wajib menampilkan tepat 5 metode",
+    );
+
+    // Uji Tab Anggaran (Budget): cek tepat 4 metode Budgeting + formulir ZBB 4 paket & Flexible di laci geser kanan
+    await cdp.evalJS(`document.getElementById("tab-plan-budget").click();`);
+    await waitMs(300);
+    const budgetMethodsCheck = await cdp.evalJS(`
+      const sel = document.getElementById("sel-plan-method");
+      const opts = Array.from(sel.querySelectorAll("option")).map((o) => o.value);
+      sel.value = "zero_based";
+      sel.dispatchEvent(new Event("change"));
+      document.getElementById("btn-open-method-params").click();
+      const zbbCards = document.querySelectorAll("[data-zbb-pkg]").length;
+      const sel2 = document.getElementById("sel-plan-method");
+      sel2.value = "flexible";
+      sel2.dispatchEvent(new Event("change"));
+      const hasFlexBox = Boolean(document.getElementById("box-method-flexible"));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      return { opts, zbbCards, hasFlexBox };
+    `);
+    assert.deepEqual(
+      budgetMethodsCheck,
+      {
+        opts: ["driver_based", "incremental", "zero_based", "flexible"],
+        zbbCards: 4,
+        hasFlexBox: true,
+      },
+      "Mode Anggaran wajib menampilkan 4 metode Budgeting, 4 paket pos ZBB, dan formulir Flexible di laci geser kanan",
+    );
+
+    // Uji interaksi hover grafik Mercury Dark Glass & Spotlight pada kolom paling kanan (Desember) + Escape dismiss
+    const chartHoverCheck = await cdp.evalJS(`
+      const stage = document.querySelector(".chart-stage");
+      const svg = stage?.querySelector("svg.chart-svg");
+      const cols = Array.from(svg?.querySelectorAll(".vf-chart-col") || []);
+      const lastCol = cols[cols.length - 1];
+      lastCol.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true, pointerType: "mouse", clientY: lastCol.getBoundingClientRect().top + 20 }));
+      const hasHover = svg.classList.contains("has-hover");
+      const colHovered = lastCol.classList.contains("is-hovered");
+      const crosshairVisible = Boolean(svg.querySelector(".vf-crosshair.is-visible"));
+      const tip = stage.querySelector(".vf-chart-tooltip");
+      const tipVisible = Boolean(tip?.classList.contains("is-visible"));
+      const tipStyle = tip ? getComputedStyle(tip) : null;
+      const tipBgDark = Boolean(tipStyle?.backgroundColor.startsWith("rgba(20, 29, 46,"));
+      const tipBlur = Boolean((tipStyle?.backdropFilter || tipStyle?.webkitBackdropFilter || "").includes("blur("));
+      const stageRect = stage.getBoundingClientRect();
+      const tipRect = tip.getBoundingClientRect();
+      const tipInsideStage = tipRect.left >= stageRect.left + 4 && tipRect.right <= stageRect.right - 4;
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const dismissedByEsc = !tip.classList.contains("is-visible") && !svg.classList.contains("has-hover");
+      return { hasHover, colHovered, crosshairVisible, tipVisible, tipBgDark, tipBlur, tipInsideStage, dismissedByEsc };
+    `);
+    assert.deepEqual(
+      chartHoverCheck,
+      {
+        hasHover: true,
+        colHovered: true,
+        crosshairVisible: true,
+        tipVisible: true,
+        tipBgDark: true,
+        tipBlur: true,
+        tipInsideStage: true,
+        dismissedByEsc: true,
+      },
+      "Grafik interaktif Mercury wajib menampilkan spotlight, crosshair, dark glass tooltip tidak terpotong tepi kanan, dan tertutup dengan Escape",
+    );
+    await cdp.evalJS(`
+      const sel = document.getElementById("sel-plan-year");
+      sel.value = "2027";
+      sel.dispatchEvent(new Event("change"));
+    `);
+    await waitMs(300);
+    const budget2027Check = await cdp.evalJS(`
+      const lockedCols = document.querySelectorAll("thead th.col-locked").length;
+      const editCols = document.querySelectorAll("thead th.col-edit").length;
+      const txt = document.querySelector("main").innerText;
+      return {
+        lockedCols,
+        editCols,
+        hasTitle2027: txt.includes("FY 2027"),
+        hasCommitBtn2027: Boolean(document.getElementById("btn-open-plan-commit")?.innerText.includes("2027")),
+      };
+    `);
+    assert.deepEqual(budget2027Check, { lockedCols: 0, editCols: 12, hasTitle2027: true, hasCommitBtn2027: true }, "Tab Anggaran FY 2027 wajib membuka 12 bulan dapat disunting tanpa kolom terkunci");
+
+    const idempBeforeCommit = fx.idempotencyHeaders.length;
+    await cdp.evalJS(`
+      document.getElementById("btn-open-plan-commit").click();
+    `);
+    await waitMs(150);
+    await cdp.evalJS(`
+      document.getElementById("inp-commit-note").value = "Disetujui rapat direksi";
+      document.getElementById("btn-confirm-plan-commit").click();
+    `);
+    await waitMs(300);
+    const commitDone = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Anggaran Resmi V1");`);
+    assert.equal(commitDone, true, "Penetapan Anggaran Resmi 2027 wajib memperbarui penanda versi resmi");
+    assert.ok(fx.idempotencyHeaders.length > idempBeforeCommit, "Penetapan Anggaran Resmi wajib mengirim header Idempotency-Key");
+
+    // Verify Ruang 3 (Analyst): kontrol Siklus bersegmen + opsi periode adaptif (Triwulanan -> Q1-Q4, Tahunan -> FY)
     await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
     await waitMs(400);
 
@@ -953,7 +1476,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         hasHighlights: txt.includes("Temuan Utama dan Tindak Lanjut"),
         kpiPctOnlyNoRpDelta: kpiFoots.length === 4 && kpiFoots.every((f) => !f.includes("Rp ")),
         split6040Ok: Boolean(heroRect && stackRect && heroRect.width > stackRect.width * 1.35),
-        contrastOk: repHeroNumColor === "rgb(255, 255, 255)" && repCompactValColor === "rgb(15, 23, 42)"
+        contrastOk: repHeroNumColor === "rgb(255, 255, 255)" && repCompactValColor === "rgb(28, 27, 41)"
       };
     `);
     assert.deepEqual(v1Checks, {
@@ -1270,7 +1793,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     for (const vp of viewports) {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile });
       await waitMs(150);
-      for (const tab of ["monitoring", "analyst", "reporting"]) {
+      for (const tab of ["monitoring", "planning", "analyst", "reporting"]) {
         await cdp.evalJS(`
           const btns = Array.from(document.querySelectorAll('[data-ws="${tab}"]'));
           const vis = btns.find((b) => b.offsetParent !== null);
@@ -1297,6 +1820,12 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           return { nowrap: st?.flexWrap === "nowrap", heightOk: rect ? rect.height <= 64 : false };
         `);
         assert.deepEqual(rail1Row, { nowrap: true, heightOk: true }, "Strip sub-tab Ruang Analis di ponsel 390px wajib 1 baris horizontal geser");
+
+        const mobThemeOk = await cdp.evalJS(`
+          const mobBar = document.querySelector("nav.mobile-bottom-bar");
+          return mobBar ? getComputedStyle(mobBar).backgroundColor === "rgb(20, 29, 46)" : false;
+        `);
+        assert.equal(mobThemeOk, true, "Bilah bawah ponsel wajib menggunakan latar biru malam #141D2E sesuai DESIGN.md");
 
         const sheetOk = await cdp.evalJS(`
           document.getElementById("btn-mob-sheet").click();

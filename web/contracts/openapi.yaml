@@ -25,6 +25,10 @@ tags:
     description: Ruang 2 kertas kerja analis, koreksi saldo, simulasi What-If, dan pemeriksaan 6 rekonsiliasi laporan.
   - name: Publications
     description: Ruang 3 penerbitan arsip laporan direksi terkunci permanen dan pembacaan bukti verifikasi.
+  - name: Planning
+    description: Anggaran dan prakiraan bergulir 12 bulan berbasis pendorong bisnis, 3 skenario, dan penetapan versi resmi ke 5 laporan keuangan.
+  - name: Sources
+    description: Pengelolaan sumber data aktual (simulasi, unggah CSV/XLSX, konektor OAuth Accurate Online dan Mekari Jurnal) serta pemetaan COA.
 
 paths:
   /auth/login:
@@ -393,6 +397,280 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
 
+  /planning/{company_id}/{entity_id}:
+    get:
+      tags: [Planning]
+      summary: Ambil ruang kerja Anggaran dan Prakiraan 12 bulan, 3 skenario, dan daftar versi resmi
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - name: fiscal_year
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 2020
+            maximum: 2100
+            default: 2026
+        - name: cutoff_period
+          in: query
+          required: false
+          description: Batas bulan aktual terkunci dalam format YYYY-MM.
+          schema:
+            type: string
+            pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        - name: plan_mode
+          in: query
+          required: false
+          description: Mode kerja perencanaan (budget untuk penyusunan anggaran 12 bulan penuh, forecast untuk prakiraan bergulir).
+          schema:
+            type: string
+            enum: [budget, forecast]
+            default: forecast
+        - name: cadence
+          in: query
+          required: false
+          description: Ritme tampilan matriks prakiraan (monthly bulanan atau quarterly 4 kuartal).
+          schema:
+            type: string
+            enum: [monthly, quarterly]
+            default: monthly
+      responses:
+        "200":
+          description: Matriks 12 bulan, 3 skenario, perbandingan skenario, dan riwayat versi resmi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanningWorkspaceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /planning/{company_id}/{entity_id}/scenarios/{scenario_key}:
+    put:
+      tags: [Planning]
+      summary: Simpan draf skenario anggaran/prakiraan dan hitung ulang secara deterministik
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - $ref: "#/components/parameters/ScenarioKeyParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavePlanningScenarioRequest"
+      responses:
+        "200":
+          description: Draf skenario tersimpan beserta hasil hitung ulang 12 bulan dan ringkasan perbandingan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavePlanningScenarioResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /planning/{company_id}/{entity_id}/scenarios/{scenario_key}/auto-fill:
+    post:
+      tags: [Planning]
+      summary: Isi cepat bulan prakiraan dari tren historis, Holt-Winters, target pertumbuhan, atau pendorong bisnis
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - $ref: "#/components/parameters/ScenarioKeyParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoFillScenarioRequest"
+      responses:
+        "200":
+          description: Bulan prakiraan berhasil diisi otomatis dan dihitung ulang.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutoFillScenarioResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /planning/{company_id}/{entity_id}/scenarios/{scenario_key}/commit:
+    post:
+      tags: [Planning]
+      summary: Tetapkan skenario sebagai Anggaran Resmi (budget) atau Prakiraan Resmi (forecast) ke DuckDB dan PostgreSQL
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - $ref: "#/components/parameters/ScenarioKeyParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitPlanningRequest"
+      responses:
+        "200":
+          description: Versi resmi terkunci permanen dan angka target aktif pada 5 laporan keuangan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitPlanningResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /sources/{company_id}/{entity_id}:
+    get:
+      tags: [Sources]
+      summary: Ambil status sumber data aktual aktif, daftar konektor, pemetaan COA, dan riwayat unggahan
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      responses:
+        "200":
+          description: Status sumber data aktual dan konfigurasi pemetaan COA entitas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /sources/{company_id}/{entity_id}/mode:
+    put:
+      tags: [Sources]
+      summary: Ubah mode sumber data aktual dan simpan penyesuaian pemetaan COA entitas
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSourceModeRequest"
+      responses:
+        "200":
+          description: Mode sumber data dan pemetaan COA berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /sources/{company_id}/{entity_id}/upload-preview:
+    post:
+      tags: [Sources]
+      summary: Unggah berkas CSV/XLSX neraca saldo untuk validasi dan pratinjau pemetaan COA
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadPreviewRequest"
+      responses:
+        "200":
+          description: Pratinjau baris valid, akun belum terpetakan, dan galat format tersimpan sebagai batch pratinjau.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadPreviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /sources/{company_id}/{entity_id}/upload-commit/{batch_id}:
+    post:
+      tags: [Sources]
+      summary: Simpan batch unggahan aktual tervalidasi secara idempoten ke DuckDB
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - $ref: "#/components/parameters/BatchIdParam"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommitUploadRequest"
+      responses:
+        "200":
+          description: Batch aktual berhasil ditulis secara atomik dan idempoten ke DuckDB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitUploadResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /sources/{company_id}/{entity_id}/erp-sync:
+    post:
+      tags: [Sources]
+      summary: Uji koneksi OAuth atau tarik COA dan neraca saldo dari Accurate Online atau Mekari Jurnal
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErpSyncRequest"
+      responses:
+        "200":
+          description: Hasil pemeriksaan koneksi atau penarikan data ERP secara terstruktur.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErpSyncResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
 components:
   securitySchemes:
     BearerAuth:
@@ -440,6 +718,37 @@ components:
         type: string
         minLength: 1
         maxLength: 160
+    CompanyIdParam:
+      name: company_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$"
+    EntityIdParam:
+      name: entity_id
+      in: path
+      required: true
+      description: Identitas unit bisnis atau sama dengan company_id untuk tampilan konsolidasi grup.
+      schema:
+        type: string
+        pattern: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$"
+    ScenarioKeyParam:
+      name: scenario_key
+      in: path
+      required: true
+      description: Kunci skenario seperti base, upside, downside, atau kustom.
+      schema:
+        type: string
+        pattern: "^[a-z0-9][a-z0-9_-]{0,47}$"
+    BatchIdParam:
+      name: batch_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
 
   responses:
     Unauthorized:
@@ -1373,3 +1682,805 @@ components:
           type: object
         receipt:
           type: object
+
+    PlanningDrivers:
+      type: object
+      properties:
+        revenue_growth_pct:
+          type: [string, "null"]
+        cogs_ratio_pct:
+          type: [string, "null"]
+        opex_change_pct:
+          type: [string, "null"]
+        working_capital_days:
+          type: [string, "null"]
+        volume:
+          $ref: "#/components/schemas/NullableMoneyString"
+        price:
+          $ref: "#/components/schemas/NullableMoneyString"
+        volume_growth_pct:
+          type: [string, "null"]
+        price_growth_pct:
+          type: [string, "null"]
+        variable_cost_ratio:
+          type: [string, "null"]
+        fixed_cost_growth_pct:
+          type: [string, "null"]
+        tax_rate_pct:
+          type: [string, "null"]
+        ar_days:
+          type: [string, "null"]
+        ap_days:
+          type: [string, "null"]
+        seasonal_uplift_pct:
+          type: [string, "null"]
+        cash_floor_days:
+          type: [string, "null"]
+
+    ScoredDriver:
+      type: object
+      required: [key, label, unit, impact_score, min_val, max_val, step, value, rationale]
+      properties:
+        key:
+          type: string
+          enum: [revenue_growth_pct, cogs_ratio_pct, opex_change_pct, working_capital_days]
+        label:
+          type: string
+        unit:
+          type: string
+        impact_score:
+          type: integer
+        min_val:
+          type: number
+        max_val:
+          type: number
+        step:
+          type: number
+        value:
+          type: string
+        rationale:
+          type: string
+
+    PlanningFvbSummary:
+      type: object
+      required: [budget_revenue_idr, budget_net_income_idr, fvb_revenue_pct, fvb_net_income_pct]
+      properties:
+        budget_revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        budget_net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        fvb_revenue_pct:
+          type: [string, "null"]
+        fvb_net_income_pct:
+          type: [string, "null"]
+
+    PlanningQuarterRow:
+      type: object
+      required:
+        - quarter_label
+        - period_ids
+        - is_locked_actual
+        - revenue_idr
+        - cogs_idr
+        - gross_profit_idr
+        - opex_idr
+        - ebitda_idr
+        - tax_idr
+        - net_income_idr
+        - ending_cash_idr
+      properties:
+        quarter_label:
+          type: string
+          enum: [Q1, Q2, Q3, Q4]
+        period_ids:
+          type: array
+          items:
+            type: string
+        is_locked_actual:
+          type: boolean
+        revenue_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cogs_idr:
+          $ref: "#/components/schemas/MoneyString"
+        gross_profit_idr:
+          $ref: "#/components/schemas/MoneyString"
+        opex_idr:
+          $ref: "#/components/schemas/MoneyString"
+        ebitda_idr:
+          $ref: "#/components/schemas/MoneyString"
+        tax_idr:
+          $ref: "#/components/schemas/MoneyString"
+        net_income_idr:
+          $ref: "#/components/schemas/MoneyString"
+        net_margin_pct:
+          type: string
+        ending_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_floor_14d_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_buffer_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_status:
+          type: string
+          enum: [aman, waspada, di_bawah_batas_aman]
+        budget_revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        budget_net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        fvb_revenue_pct:
+          type: [string, "null"]
+        fvb_net_income_pct:
+          type: [string, "null"]
+
+    PlanningMonthOverride:
+      type: object
+      additionalProperties: false
+      properties:
+        revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        cogs_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        opex_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        tax_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        capex_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+
+    PlanningMonthRow:
+      type: object
+      required:
+        - period_id
+        - month_no
+        - is_peak_month
+        - is_locked_actual
+        - row_origin
+        - revenue_idr
+        - cogs_idr
+        - gross_profit_idr
+        - opex_idr
+        - ebitda_idr
+        - ebit_idr
+        - tax_idr
+        - net_income_idr
+        - net_margin_pct
+        - opening_cash_idr
+        - net_cash_flow_idr
+        - ending_cash_idr
+        - cash_floor_14d_idr
+        - cash_buffer_idr
+        - cash_status
+      properties:
+        period_id:
+          type: string
+        month_no:
+          type: integer
+        is_peak_month:
+          type: boolean
+        is_locked_actual:
+          type: boolean
+        row_origin:
+          type: string
+          enum: [actual_locked, forecast_active, manual_override]
+        revenue_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cogs_idr:
+          $ref: "#/components/schemas/MoneyString"
+        gross_profit_idr:
+          $ref: "#/components/schemas/MoneyString"
+        opex_idr:
+          $ref: "#/components/schemas/MoneyString"
+        ebitda_idr:
+          $ref: "#/components/schemas/MoneyString"
+        ebit_idr:
+          $ref: "#/components/schemas/MoneyString"
+        tax_idr:
+          $ref: "#/components/schemas/MoneyString"
+        net_income_idr:
+          $ref: "#/components/schemas/MoneyString"
+        net_margin_pct:
+          type: string
+        opening_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+        net_cash_flow_idr:
+          $ref: "#/components/schemas/MoneyString"
+        ending_cash_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_floor_14d_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_buffer_idr:
+          $ref: "#/components/schemas/MoneyString"
+        cash_status:
+          type: string
+          enum: [aman, waspada, di_bawah_batas_aman]
+        planned_revenue_idr:
+          $ref: "#/components/schemas/MoneyString"
+        planned_cogs_idr:
+          $ref: "#/components/schemas/MoneyString"
+        planned_opex_idr:
+          $ref: "#/components/schemas/MoneyString"
+        planned_tax_idr:
+          $ref: "#/components/schemas/MoneyString"
+        planned_net_income_idr:
+          $ref: "#/components/schemas/MoneyString"
+        budget_revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        budget_net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        variance_revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        variance_net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+
+    PlanningScenarioDetail:
+      type: object
+      required: [scenario_key, scenario_name, method, status, revision, cutoff_period, drivers, overrides, summary, months]
+      properties:
+        id:
+          type: [string, "null"]
+        scenario_key:
+          type: string
+        scenario_name:
+          type: string
+        method:
+          type: string
+          enum:
+            - driver_based
+            - incremental
+            - zero_based
+            - flexible
+            - hybrid
+            - holt_winters
+            - linear_trend
+            - moving_average_3m
+            - historical_growth
+        active_method:
+          type: string
+        method_label:
+          type: string
+        method_score:
+          type: integer
+        method_config:
+          type: object
+        status:
+          type: string
+          enum: [draft, committed]
+        revision:
+          type: integer
+        cutoff_period:
+          type: string
+        updated_by:
+          type: string
+        updated_at:
+          type: [string, "null"]
+        drivers:
+          $ref: "#/components/schemas/PlanningDrivers"
+        scored_drivers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoredDriver"
+        overrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/PlanningMonthOverride"
+        summary:
+          type: object
+        months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningMonthRow"
+        quarters:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningQuarterRow"
+
+    PlanningWorkspaceResponse:
+      type: object
+      required:
+        - company_id
+        - entity_id
+        - entity_name
+        - is_group
+        - plan_mode
+        - cadence
+        - fiscal_year
+        - available_fiscal_years
+        - cutoff_period
+        - driver_profile
+        - scored_drivers
+        - fvb_summary
+        - quarters
+        - active_scenario_key
+        - scenarios
+        - scenario_comparison
+        - versions
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        sector:
+          type: string
+        is_group:
+          type: boolean
+        plan_mode:
+          type: string
+          enum: [budget, forecast]
+        cadence:
+          type: string
+          enum: [monthly, quarterly]
+        fiscal_year:
+          type: integer
+        available_fiscal_years:
+          type: array
+          items:
+            type: integer
+        available_methods:
+          type: array
+          items:
+            type: object
+        cutoff_period:
+          type: string
+        driver_profile:
+          type: object
+        scored_drivers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoredDriver"
+        fvb_summary:
+          $ref: "#/components/schemas/PlanningFvbSummary"
+        quarters:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningQuarterRow"
+        active_scenario_key:
+          type: string
+        scenarios:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanningScenarioDetail"
+        scenario_comparison:
+          type: array
+          items:
+            type: object
+        versions:
+          type: array
+          items:
+            type: object
+
+    SavePlanningScenarioRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fiscal_year:
+          type: integer
+          minimum: 2020
+          maximum: 2100
+          default: 2026
+        cutoff_period:
+          type: [string, "null"]
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        plan_mode:
+          type: string
+          enum: [budget, forecast]
+          default: forecast
+        cadence:
+          type: string
+          enum: [monthly, quarterly]
+          default: monthly
+        scenario_name:
+          type: [string, "null"]
+        method:
+          type: string
+          enum:
+            - driver_based
+            - incremental
+            - zero_based
+            - flexible
+            - hybrid
+            - holt_winters
+            - linear_trend
+            - moving_average_3m
+            - historical_growth
+          default: hybrid
+        drivers:
+          $ref: "#/components/schemas/PlanningDrivers"
+        method_config:
+          type: object
+        overrides:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/PlanningMonthOverride"
+
+    SavePlanningScenarioResponse:
+      type: object
+      required: [scenario, scenario_comparison]
+      properties:
+        scenario:
+          $ref: "#/components/schemas/PlanningScenarioDetail"
+        scenario_comparison:
+          type: array
+          items:
+            type: object
+
+    AutoFillScenarioRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fiscal_year:
+          type: integer
+          minimum: 2020
+          maximum: 2100
+          default: 2026
+        cutoff_period:
+          type: [string, "null"]
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        plan_mode:
+          type: string
+          enum: [budget, forecast]
+          default: forecast
+        cadence:
+          type: string
+          enum: [monthly, quarterly]
+          default: monthly
+        strategy:
+          type: string
+          enum:
+            - historical_trend
+            - holt_winters
+            - target_growth
+            - driver_based
+            - incremental
+            - zero_based
+            - flexible
+            - hybrid
+            - linear_trend
+            - moving_average_3m
+          default: historical_trend
+        growth_pct:
+          type: string
+          default: "5.00"
+        opex_growth_pct:
+          type: string
+          default: "2.00"
+        drivers:
+          $ref: "#/components/schemas/PlanningDrivers"
+        method_config:
+          type: object
+        preserve_overrides:
+          type: boolean
+          default: false
+
+    AutoFillScenarioResponse:
+      type: object
+      required: [strategy, scenario, scenario_comparison]
+      properties:
+        strategy:
+          type: string
+        scenario:
+          $ref: "#/components/schemas/PlanningScenarioDetail"
+        scenario_comparison:
+          type: array
+          items:
+            type: object
+
+    CommitPlanningRequest:
+      type: object
+      required: [basis_type]
+      additionalProperties: false
+      properties:
+        fiscal_year:
+          type: integer
+          minimum: 2020
+          maximum: 2100
+          default: 2026
+        cutoff_period:
+          type: string
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+          default: "2026-09"
+        basis_type:
+          type: string
+          enum: [budget, forecast]
+        note:
+          type: string
+          maxLength: 240
+          default: ""
+
+    CommitPlanningResponse:
+      type: object
+      required:
+        - id
+        - company_id
+        - entity_id
+        - fiscal_year
+        - basis_type
+        - version_no
+        - scenario_id
+        - scenario_key
+        - cutoff_period
+        - snapshot_sha256
+        - duckdb_ingestion_run_id
+        - rows_written
+        - summary
+        - committed_by
+        - committed_at
+      properties:
+        id:
+          type: string
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        fiscal_year:
+          type: integer
+        basis_type:
+          type: string
+          enum: [budget, forecast]
+        version_no:
+          type: integer
+        scenario_id:
+          type: string
+        scenario_key:
+          type: string
+        cutoff_period:
+          type: string
+        snapshot_sha256:
+          type: string
+        duckdb_ingestion_run_id:
+          type: string
+        rows_written:
+          type: integer
+        summary:
+          type: object
+        note:
+          type: string
+        committed_by:
+          type: string
+        committed_at:
+          type: string
+          format: date-time
+
+    CoaMappingOverrideInput:
+      type: object
+      required: [local_account_code, group_account_code]
+      additionalProperties: false
+      properties:
+        local_account_code:
+          type: string
+        local_account_name:
+          type: string
+          default: ""
+        group_account_code:
+          type: string
+          pattern: "^GRP-[A-Z0-9-]{2,20}$"
+        statement_category:
+          type: string
+          enum: [laba_rugi, arus_kas, proyeksi_kas, neraca, pajak]
+          default: laba_rugi
+        normal_sign:
+          type: string
+          enum: [debit, credit, positive, negative]
+          default: debit
+
+    SourceStatusResponse:
+      type: object
+      required: [company_id, entity_id, is_group, active_source, available_connectors, coa_mappings, allowed_group_accounts, recent_batches]
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        is_group:
+          type: boolean
+        active_source:
+          type: object
+        available_connectors:
+          type: array
+          items:
+            type: object
+        coa_mappings:
+          type: array
+          items:
+            type: object
+        allowed_group_accounts:
+          type: array
+          items:
+            type: object
+        recent_batches:
+          type: array
+          items:
+            type: object
+
+    UpdateSourceModeRequest:
+      type: object
+      required: [source_type]
+      additionalProperties: false
+      properties:
+        source_type:
+          type: string
+          enum: [dummy_seeded, spreadsheet_upload, accurate_online, mekari_jurnal]
+        profile_name:
+          type: [string, "null"]
+        metadata:
+          type: object
+        coa_overrides:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoaMappingOverrideInput"
+
+    UploadPreviewRequest:
+      type: object
+      required: [filename]
+      additionalProperties: false
+      properties:
+        filename:
+          type: string
+        source_format:
+          type: string
+          enum: [auto, spreadsheet, accurate, jurnal]
+          default: auto
+        default_period_id:
+          type: [string, "null"]
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        content_text:
+          type: [string, "null"]
+        content_base64:
+          type: [string, "null"]
+
+    UploadPreviewResponse:
+      type: object
+      required:
+        - batch_id
+        - status
+        - source_type
+        - source_format
+        - filename
+        - source_sha256
+        - periods
+        - valid_row_count
+        - unmapped_row_count
+        - error_row_count
+        - ready_to_commit
+        - valid_preview
+        - unmapped_accounts
+        - error_rows
+      properties:
+        batch_id:
+          type: string
+        status:
+          type: string
+          enum: [preview, committed, rejected]
+        source_type:
+          type: string
+        source_format:
+          type: string
+        filename:
+          type: string
+        source_sha256:
+          type: string
+        periods:
+          type: array
+          items:
+            type: string
+        valid_row_count:
+          type: integer
+        unmapped_row_count:
+          type: integer
+        error_row_count:
+          type: integer
+        ready_to_commit:
+          type: boolean
+        valid_preview:
+          type: array
+          items:
+            type: object
+        unmapped_accounts:
+          type: array
+          items:
+            type: object
+        error_rows:
+          type: array
+          items:
+            type: object
+
+    CommitUploadRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        allow_partial:
+          type: boolean
+          default: false
+
+    CommitUploadResponse:
+      type: object
+      required: [batch_id, status, duckdb_ingestion_run_id, already_committed]
+      properties:
+        batch_id:
+          type: string
+        status:
+          type: string
+          enum: [committed]
+        periods:
+          type: array
+          items:
+            type: string
+        rows_written:
+          type: integer
+        valid_row_count:
+          type: integer
+        unmapped_row_count:
+          type: integer
+        error_row_count:
+          type: integer
+        duckdb_ingestion_run_id:
+          type: string
+        committed_by:
+          type: [string, "null"]
+        committed_at:
+          type: [string, "null"]
+        already_committed:
+          type: boolean
+
+    ErpSyncRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        source_type:
+          type: [string, "null"]
+          enum: [accurate_online, mekari_jurnal, null]
+        period_id:
+          type: string
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+          default: "2026-09"
+        action:
+          type: string
+          enum: [check_connection, fetch_coa, fetch_trial_balance]
+          default: check_connection
+
+    ErpSyncResponse:
+      type: object
+      required: [source_type, connection_status, synced, message]
+      properties:
+        source_type:
+          type: string
+        connection_status:
+          type: string
+          enum: [active, configured, pending_oauth, error]
+        synced:
+          type: boolean
+        provider:
+          type: string
+        period_id:
+          type: string
+        required_env_vars:
+          type: array
+          items:
+            type: string
+        missing_env_vars:
+          type: array
+          items:
+            type: string
+        batch_id:
+          type: string
+        valid_row_count:
+          type: integer
+        unmapped_row_count:
+          type: integer
+        error_row_count:
+          type: integer
+        unmapped_accounts:
+          type: array
+          items:
+            type: object
+        accounts:
+          type: array
+          items:
+            type: object
+        rows:
+          type: array
+          items:
+            type: object
+        message:
+          type: string

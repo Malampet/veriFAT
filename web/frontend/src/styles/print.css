@@ -41,7 +41,9 @@ body.is-measuring-print[data-print-orientation="landscape"] #print-report {
   .skip-link,
   .no-print,
   .kpi-popover,
-  .kpi-popover-backdrop {
+  .kpi-popover-backdrop,
+  .vf-chart-tooltip,
+  .vf-crosshair {
     display: none !important;
   }
 

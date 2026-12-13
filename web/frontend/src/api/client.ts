@@ -3,13 +3,24 @@ import type {
   AnalyzeFindingsResponse,
   ApproveRequest,
   ApproveResponse,
+  AutoFillScenarioRequest,
+  AutoFillScenarioResponse,
+  CommitPlanningRequest,
+  CommitPlanningResponse,
+  CommitUploadRequest,
+  CommitUploadResponse,
   Cycle,
+  ErpSyncRequest,
+  ErpSyncResponse,
   LoginRequest,
   LoginResponse,
   LogoutResponse,
   MonitoringOverviewResponse,
   MonitoringPayablesResponse,
   PayablesStatusFilter,
+  PlanCadence,
+  PlanMode,
+  PlanningWorkspaceResponse,
   PublicationDetailResponse,
   PublishRequest,
   PublishResponse,
@@ -17,10 +28,16 @@ import type {
   RunRequest,
   RunResponse,
   SaveDraftRequest,
+  SavePlanningScenarioRequest,
+  SavePlanningScenarioResponse,
   SectionKey,
   SessionResponse,
   SimulationRequest,
   SimulationResponse,
+  SourceStatusResponse,
+  UpdateSourceModeRequest,
+  UploadPreviewRequest,
+  UploadPreviewResponse,
   WorkspaceResponse,
 } from "./types";
 
@@ -314,6 +331,146 @@ export const api = {
   ): Promise<PublicationDetailResponse> {
     return requestJson<PublicationDetailResponse>(
       `${workBase(company, entity, cycle, period)}/publications/${encodeURIComponent(pubId)}`,
+    );
+  },
+
+  getPlanning(
+    company: string,
+    entity: string,
+    params?: {
+      fiscal_year?: number;
+      cutoff_period?: string;
+      plan_mode?: PlanMode;
+      cadence?: PlanCadence;
+    },
+  ): Promise<PlanningWorkspaceResponse> {
+    const qs = new URLSearchParams();
+    if (params?.fiscal_year) qs.set("fiscal_year", String(params.fiscal_year));
+    if (params?.cutoff_period) qs.set("cutoff_period", params.cutoff_period);
+    if (params?.plan_mode) qs.set("plan_mode", params.plan_mode);
+    if (params?.cadence) qs.set("cadence", params.cadence);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson<PlanningWorkspaceResponse>(
+      `/planning/${encodeURIComponent(company)}/${encodeURIComponent(entity)}${suffix}`,
+    );
+  },
+
+  savePlanningScenario(
+    company: string,
+    entity: string,
+    scenarioKey: string,
+    payload: SavePlanningScenarioRequest,
+  ): Promise<SavePlanningScenarioResponse> {
+    return requestJson<SavePlanningScenarioResponse>(
+      `/planning/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/scenarios/${encodeURIComponent(scenarioKey)}`,
+      {
+        method: "PUT",
+        body: payload,
+        lockKey: `planning:save:${scenarioKey}`,
+      },
+    );
+  },
+
+  autoFillPlanningScenario(
+    company: string,
+    entity: string,
+    scenarioKey: string,
+    payload: AutoFillScenarioRequest,
+  ): Promise<AutoFillScenarioResponse> {
+    return requestJson<AutoFillScenarioResponse>(
+      `/planning/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/scenarios/${encodeURIComponent(scenarioKey)}/auto-fill`,
+      {
+        method: "POST",
+        body: payload,
+        lockKey: `planning:autofill:${scenarioKey}`,
+      },
+    );
+  },
+
+  commitPlanningScenario(
+    company: string,
+    entity: string,
+    scenarioKey: string,
+    payload: CommitPlanningRequest,
+  ): Promise<CommitPlanningResponse> {
+    const slot = `planning:commit:${company}:${entity}:${payload.fiscal_year}:${payload.basis_type}:${scenarioKey}`;
+    return requestJson<CommitPlanningResponse>(
+      `/planning/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/scenarios/${encodeURIComponent(scenarioKey)}/commit`,
+      {
+        method: "POST",
+        body: payload,
+        idempotencySlot: slot,
+        lockKey: `planning:commit:${scenarioKey}`,
+      },
+    );
+  },
+
+  getSources(company: string, entity: string): Promise<SourceStatusResponse> {
+    return requestJson<SourceStatusResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}`,
+    );
+  },
+
+  updateSourceMode(
+    company: string,
+    entity: string,
+    payload: UpdateSourceModeRequest,
+  ): Promise<SourceStatusResponse> {
+    return requestJson<SourceStatusResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/mode`,
+      {
+        method: "PUT",
+        body: payload,
+        lockKey: "sources:mode",
+      },
+    );
+  },
+
+  uploadSourcePreview(
+    company: string,
+    entity: string,
+    payload: UploadPreviewRequest,
+  ): Promise<UploadPreviewResponse> {
+    return requestJson<UploadPreviewResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/upload-preview`,
+      {
+        method: "POST",
+        body: payload,
+        lockKey: "sources:preview",
+      },
+    );
+  },
+
+  commitSourceUpload(
+    company: string,
+    entity: string,
+    batchId: string,
+    payload?: CommitUploadRequest,
+  ): Promise<CommitUploadResponse> {
+    const slot = `sources:commit:${company}:${entity}:${batchId}`;
+    return requestJson<CommitUploadResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/upload-commit/${encodeURIComponent(batchId)}`,
+      {
+        method: "POST",
+        body: payload ?? { allow_partial: false },
+        idempotencySlot: slot,
+        lockKey: `sources:commit:${batchId}`,
+      },
+    );
+  },
+
+  syncErpSource(
+    company: string,
+    entity: string,
+    payload: ErpSyncRequest,
+  ): Promise<ErpSyncResponse> {
+    return requestJson<ErpSyncResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/erp-sync`,
+      {
+        method: "POST",
+        body: payload,
+        lockKey: "sources:erp-sync",
+      },
     );
   },
 };

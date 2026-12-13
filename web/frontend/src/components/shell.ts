@@ -134,14 +134,17 @@ export function renderAppShell(
   const availablePeriods = scope && scope.periods.length > 0 ? scope.periods : DEFAULT_PERIODS;
   const periodOptionsList = periodOptionsForCycle(availablePeriods, state.cycle);
   const isMonitoring = state.activeTab === "monitoring";
+  const isPlanning = state.activeTab === "planning";
 
   const tieChecks = state.workspace?.report.checks ?? [];
   const passedCount = tieChecks.filter((c) => c.passed).length;
   const statusChipHtml = isMonitoring
     ? `<span class="badge is-ok">Rentang aktif: ${esc(fmtDateId(state.monStartDate))} s.d. ${esc(fmtDateId(state.monEndDate))}</span>`
-    : tieChecks.length > 0
-      ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
-      : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
+    : isPlanning
+      ? `<span class="badge is-ok">FY ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bulanan"}</span>`
+      : tieChecks.length > 0
+        ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
+        : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
 
   const popoverItemsHtml = session.scopes
     .map((s) => {
@@ -169,7 +172,7 @@ export function renderAppShell(
     )
     .join("");
 
-  const contextualControlsHtml = isMonitoring
+  const contextualControlsHtml = isMonitoring || isPlanning
     ? `<div class="ctx-right">${statusChipHtml}</div>`
     : `
       <div class="ctx-controls">
@@ -187,7 +190,9 @@ export function renderAppShell(
 
   const subtitleText = isMonitoring
     ? `${scope?.entity_name ?? state.entityId} | Rentang ${fmtDateId(state.monStartDate)} s.d. ${fmtDateId(state.monEndDate)}`
-    : `${scope?.entity_name ?? state.entityId} | ${fmtCyclePeriodLabel(state.period, state.cycle)} | Siklus ${fmtCycleLabel(state.cycle)}`;
+    : isPlanning
+      ? `${scope?.entity_name ?? state.entityId} | Tahun Fiskal ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bergulir Bulanan"}`
+      : `${scope?.entity_name ?? state.entityId} | ${fmtCyclePeriodLabel(state.period, state.cycle)} | Siklus ${fmtCycleLabel(state.cycle)}`;
 
   const feedbackClass = state.feedback ? `is-${state.feedback.tone}` : "";
   const feedbackHtml = state.feedback
@@ -196,6 +201,7 @@ export function renderAppShell(
 
   const titles: Record<WorkspaceTab, string> = {
     monitoring: "Ikhtisar dan Monitoring Harian",
+    planning: "Anggaran dan Prakiraan",
     analyst: "Ruang Analis 5 Laporan FAT",
     reporting: "Laporan Resmi Direksi",
   };
@@ -221,6 +227,7 @@ export function renderAppShell(
 
           <nav class="nav-tabs" role="tablist" aria-label="Ruang kerja utama">
             <button type="button" role="tab" class="nav-tab" data-ws="monitoring" aria-selected="${state.activeTab === "monitoring"}">Monitoring Harian</button>
+            <button type="button" role="tab" class="nav-tab" data-ws="planning" aria-selected="${state.activeTab === "planning"}">Anggaran &amp; Prakiraan</button>
             <button type="button" role="tab" class="nav-tab" data-ws="analyst" aria-selected="${state.activeTab === "analyst"}">Ruang Analis</button>
             <button type="button" role="tab" class="nav-tab" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan Resmi</button>
           </nav>
@@ -272,9 +279,10 @@ export function renderAppShell(
 
     <nav class="mobile-bottom-bar" aria-label="Navigasi ponsel">
       <button type="button" class="mob-btn" data-ws="monitoring" aria-selected="${state.activeTab === "monitoring"}">Monitoring</button>
+      <button type="button" class="mob-btn" data-ws="planning" aria-selected="${state.activeTab === "planning"}">Anggaran</button>
       <button type="button" class="mob-btn" data-ws="analyst" aria-selected="${state.activeTab === "analyst"}">Analis</button>
       <button type="button" class="mob-btn" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan</button>
-      <button type="button" class="mob-btn" id="btn-mob-sheet" aria-expanded="${state.mobileSheetOpen}" aria-controls="mobile-unit-sheet">Menu Unit</button>
+      <button type="button" class="mob-btn" id="btn-mob-sheet" aria-expanded="${state.mobileSheetOpen}" aria-controls="mobile-unit-sheet">Unit</button>
     </nav>
 
     <div class="sheet-backdrop ${state.mobileSheetOpen ? "is-open" : ""}" id="sheet-backdrop" aria-hidden="${!state.mobileSheetOpen}"></div>

@@ -51,6 +51,11 @@ def pg_dsn() -> str:
         conn.execute(
             """
             TRUNCATE TABLE
+                planning_versions,
+                planning_scenarios,
+                actuals_import_batches,
+                coa_mapping_overrides,
+                actuals_data_sources,
                 publications,
                 verification_runs,
                 correction_audits,

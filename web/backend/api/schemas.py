@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictModel(BaseModel):
@@ -161,3 +168,167 @@ class AnalyzeFindingsRequest(StrictModel):
         "Neraca",
         "Pajak",
     ] | None = None
+
+
+PeriodId = Annotated[str, StringConstraints(pattern=r"^[1-9]\d{3}-(0[1-9]|1[0-2])$")]
+PctNumber = Annotated[str, StringConstraints(pattern=r"^-?\d{1,4}(?:\.\d{1,2})?$")]
+RatioNumber = Annotated[str, StringConstraints(pattern=r"^0(?:\.\d{1,4})?$|^1(?:\.0{1,4})?$")]
+DaysNumber = Annotated[str, StringConstraints(pattern=r"^\d{1,3}(?:\.\d{1,2})?$")]
+SignedDaysNumber = Annotated[str, StringConstraints(pattern=r"^-?\d{1,3}(?:\.\d{1,2})?$")]
+GroupAccountCode = Annotated[str, StringConstraints(pattern=r"^GRP-[A-Z0-9-]{2,20}$")]
+
+
+class PlanningDriversInput(StrictModel):
+    revenue_growth_pct: PctNumber | None = None
+    cogs_ratio_pct: PctNumber | None = None
+    opex_change_pct: PctNumber | None = None
+    working_capital_days: SignedDaysNumber | None = None
+    volume: Money | None = None
+    price: Money | None = None
+    volume_growth_pct: PctNumber | None = None
+    price_growth_pct: PctNumber | None = None
+    variable_cost_ratio: RatioNumber | None = None
+    fixed_cost_growth_pct: PctNumber | None = None
+    tax_rate_pct: PctNumber | None = None
+    ar_days: DaysNumber | None = None
+    ap_days: DaysNumber | None = None
+    seasonal_uplift_pct: PctNumber | None = None
+    cash_floor_days: Annotated[str, StringConstraints(pattern=r"^\d{1,3}$")] | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def coerce_numeric_to_str(cls, val: Any) -> Any:
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            return str(val)
+        return val
+
+
+class PlanningMonthOverride(StrictModel):
+    revenue_idr: Money | None = None
+    cogs_idr: Money | None = None
+    opex_idr: Money | None = None
+    tax_idr: Money | None = None
+    capex_idr: Money | None = None
+
+
+PlanningMethodKey = Literal[
+    "driver_based",
+    "incremental",
+    "zero_based",
+    "flexible",
+    "hybrid",
+    "holt_winters",
+    "linear_trend",
+    "moving_average_3m",
+    "historical_growth",
+]
+
+
+class ZbbPackageInput(StrictModel):
+    key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
+    coa_code: GroupAccountCode | None = None
+    monthly_idr: Money = "0.00"
+    justification: str = Field("", max_length=180)
+
+
+class FlexibleConfigInput(StrictModel):
+    fixed_opex_monthly_idr: Money | None = None
+    variable_opex_pct: PctNumber | None = None
+
+
+class IncrementalConfigInput(StrictModel):
+    revenue_uplift_pct: PctNumber | None = None
+    opex_inflation_pct: PctNumber | None = None
+
+
+class PlanningMethodConfigInput(StrictModel):
+    budget_method: Literal["driver_based", "incremental", "zero_based", "flexible"] | None = None
+    forecast_method: (
+        Literal["driver_based", "holt_winters", "hybrid", "linear_trend", "moving_average_3m"] | None
+    ) = None
+    zbb_packages: list[ZbbPackageInput] | None = Field(default=None, max_length=8)
+    flexible: FlexibleConfigInput | None = None
+    incremental: IncrementalConfigInput | None = None
+
+
+class SavePlanningScenarioRequest(StrictModel):
+    fiscal_year: int = Field(2026, ge=2020, le=2100)
+    cutoff_period: PeriodId | None = None
+    plan_mode: Literal["budget", "forecast"] = "forecast"
+    cadence: Literal["monthly", "quarterly"] = "monthly"
+    scenario_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)] | None = None
+    method: PlanningMethodKey = "hybrid"
+    drivers: PlanningDriversInput = Field(default_factory=PlanningDriversInput)
+    method_config: PlanningMethodConfigInput | None = None
+    overrides: dict[PeriodId, PlanningMonthOverride] = Field(default_factory=dict, max_length=12)
+
+
+class AutoFillScenarioRequest(StrictModel):
+    fiscal_year: int = Field(2026, ge=2020, le=2100)
+    cutoff_period: PeriodId | None = None
+    plan_mode: Literal["budget", "forecast"] = "forecast"
+    cadence: Literal["monthly", "quarterly"] = "monthly"
+    strategy: Literal[
+        "historical_trend",
+        "holt_winters",
+        "target_growth",
+        "driver_based",
+        "incremental",
+        "zero_based",
+        "flexible",
+        "hybrid",
+        "linear_trend",
+        "moving_average_3m",
+    ] = "historical_trend"
+    growth_pct: PctNumber = "5.00"
+    opex_growth_pct: PctNumber = "2.00"
+    drivers: PlanningDriversInput | None = None
+    method_config: PlanningMethodConfigInput | None = None
+    preserve_overrides: bool = False
+
+
+class CommitPlanningRequest(StrictModel):
+    fiscal_year: int = Field(2026, ge=2020, le=2100)
+    cutoff_period: PeriodId | None = None
+    basis_type: Literal["budget", "forecast"]
+    note: str = Field("", max_length=240)
+
+
+class CoaMappingOverrideInput(StrictModel):
+    local_account_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    local_account_name: str = Field("", max_length=160)
+    group_account_code: GroupAccountCode
+    statement_category: Literal["laba_rugi", "arus_kas", "proyeksi_kas", "neraca", "pajak"] = "laba_rugi"
+    normal_sign: Literal["debit", "credit", "positive", "negative"] = "debit"
+
+
+class UpdateSourceModeRequest(StrictModel):
+    source_type: Literal["dummy_seeded", "spreadsheet_upload", "accurate_online", "mekari_jurnal"]
+    profile_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    coa_overrides: list[CoaMappingOverrideInput] = Field(default_factory=list, max_length=200)
+
+
+class UploadPreviewRequest(StrictModel):
+    filename: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=180)]
+    source_format: Literal["auto", "spreadsheet", "accurate", "jurnal"] = "auto"
+    default_period_id: PeriodId | None = None
+    content_text: str | None = Field(default=None, max_length=6_000_000)
+    content_base64: str | None = Field(default=None, max_length=8_000_000)
+
+    @model_validator(mode="after")
+    def validate_content_present(self) -> UploadPreviewRequest:
+        if not (self.content_text or self.content_base64):
+            raise ValueError("Sertakan isi berkas pada content_text atau content_base64.")
+        return self
+
+
+class CommitUploadRequest(StrictModel):
+    allow_partial: bool = False
+
+
+class ErpSyncRequest(StrictModel):
+    source_type: Literal["accurate_online", "mekari_jurnal"] | None = None
+    period_id: PeriodId = "2026-09"
+    action: Literal["check_connection", "fetch_coa", "fetch_trial_balance"] = "check_connection"

@@ -14,6 +14,7 @@ import {
   renderProjectionChartHtml,
   renderTrendDualChartHtml,
 } from "../components/charts";
+import { bindInteractiveCharts } from "../components/chart_interact";
 import {
   bindInteractiveKpiSplit6040,
   renderInteractiveKpiSplit6040,
@@ -1682,4 +1683,6 @@ export function renderReportingView(
   slot.querySelector("#btn-print-all")?.addEventListener("click", () => {
     if (pdfAllowed) handlers.onTriggerPrint("all");
   });
+
+  bindInteractiveCharts(slot);
 }

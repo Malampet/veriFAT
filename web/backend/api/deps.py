@@ -44,6 +44,10 @@ class MonitoringScope:
     def is_group(self) -> bool:
         return self.entity == self.company
 
+    def permit(self, permission: str) -> None:
+        if not self.operator.has_permission(self.company, self.entity, permission):
+            raise HTTPException(403, "Akun tidak memiliki hak untuk tindakan ini.")
+
 
 @dataclass(frozen=True)
 class WorkspaceContext:
@@ -117,6 +121,19 @@ def require_monitoring_scope(
     if not _has_configured_entity_access(ctx.root, operator, company, entity):
         raise HTTPException(403, "Cakupan pemantauan berada di luar hak akses.")
     return MonitoringScope(operator=operator, company=company, entity=entity)
+
+
+def require_entity_scope(
+    company_id: str,
+    entity_id: str,
+    operator: Annotated[Operator, Depends(require_operator)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> MonitoringScope:
+    if not IDENTIFIER_RE.fullmatch(company_id) or not IDENTIFIER_RE.fullmatch(entity_id):
+        raise HTTPException(422, "Identitas perusahaan atau unit tidak sah.")
+    if not _has_configured_entity_access(ctx.root, operator, company_id, entity_id):
+        raise HTTPException(403, "Cakupan perusahaan atau unit berada di luar hak akses.")
+    return MonitoringScope(operator=operator, company=company_id, entity=entity_id)
 
 
 def require_workspace(

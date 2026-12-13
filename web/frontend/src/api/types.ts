@@ -493,3 +493,450 @@ export interface PublicationDetailResponse {
   draft: DraftPayload;
   receipt: Record<string, unknown>;
 }
+
+// --- Anggaran dan Prakiraan (Planning) & Sumber Data Aktual (Sources) ---
+
+export type PlanMode = "budget" | "forecast";
+export type PlanCadence = "monthly" | "quarterly";
+export type PlanningScenarioKey = "base" | "upside" | "downside";
+export type PlanningMethod =
+  | "driver_based"
+  | "incremental"
+  | "zero_based"
+  | "flexible"
+  | "hybrid"
+  | "holt_winters"
+  | "linear_trend"
+  | "moving_average_3m"
+  | "historical_growth";
+export type AutoFillStrategy =
+  | "historical_trend"
+  | "holt_winters"
+  | "target_growth"
+  | "driver_based"
+  | "incremental"
+  | "zero_based"
+  | "flexible"
+  | "hybrid"
+  | "linear_trend"
+  | "moving_average_3m";
+export type PlanningBasisType = "budget" | "forecast";
+export type SourceModeType = "dummy_seeded" | "spreadsheet_upload" | "accurate_online" | "mekari_jurnal";
+export type UploadSourceFormat = "auto" | "spreadsheet" | "accurate" | "jurnal";
+
+export interface PlanningMethodCatalogItem {
+  key: PlanningMethod;
+  label: string;
+  score: number;
+  recommended: boolean;
+  summary: string;
+}
+
+export interface ZbbPackageItem {
+  key: string;
+  label: string;
+  coa_code: string;
+  monthly_idr: MoneyString;
+  justification: string;
+}
+
+export interface FlexibleMethodConfig {
+  fixed_opex_monthly_idr: MoneyString;
+  variable_opex_pct: string;
+}
+
+export interface IncrementalMethodConfig {
+  revenue_uplift_pct: string;
+  opex_inflation_pct: string;
+}
+
+export interface PlanningMethodConfig {
+  budget_method: "driver_based" | "incremental" | "zero_based" | "flexible";
+  forecast_method: "driver_based" | "holt_winters" | "hybrid" | "linear_trend" | "moving_average_3m";
+  zbb_packages: ZbbPackageItem[];
+  flexible: FlexibleMethodConfig;
+  incremental: IncrementalMethodConfig;
+  zbb_total_monthly_idr?: MoneyString;
+  zbb_vs_hist_pct?: NullableMoneyString;
+}
+
+export interface ScoredDriverItem {
+  key: "revenue_growth_pct" | "cogs_ratio_pct" | "opex_change_pct" | "working_capital_days" | string;
+  label: string;
+  unit: string;
+  value: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  impact_score: number;
+  rationale: string;
+}
+
+export interface PlanningDrivers {
+  volume?: NullableMoneyString;
+  price?: NullableMoneyString;
+  volume_growth_pct?: string;
+  price_growth_pct?: string;
+  variable_cost_ratio?: string | null;
+  fixed_cost_growth_pct?: string;
+  tax_rate_pct?: string | null;
+  ar_days?: string | null;
+  ap_days?: string | null;
+  seasonal_uplift_pct?: string;
+  cash_floor_days?: string;
+  // 4 indikator berskor utama
+  revenue_growth_pct?: string;
+  cogs_ratio_pct?: string;
+  opex_change_pct?: string;
+  working_capital_days?: string;
+}
+
+export interface PlanningMonthOverride {
+  revenue_idr?: NullableMoneyString;
+  cogs_idr?: NullableMoneyString;
+  opex_idr?: NullableMoneyString;
+  tax_idr?: NullableMoneyString;
+  capex_idr?: NullableMoneyString;
+}
+
+export interface PlanningMonthRow {
+  period_id: string;
+  month_no: number;
+  is_peak_month: boolean;
+  is_locked_actual: boolean;
+  row_origin: "actual_locked" | "forecast_active" | "manual_override";
+  revenue_idr: MoneyString;
+  cogs_idr: MoneyString;
+  gross_profit_idr: MoneyString;
+  opex_idr: MoneyString;
+  ebitda_idr: MoneyString;
+  ebit_idr: MoneyString;
+  tax_idr: MoneyString;
+  net_income_idr: MoneyString;
+  net_margin_pct: string;
+  opening_cash_idr: MoneyString;
+  net_cash_flow_idr: MoneyString;
+  ending_cash_idr: MoneyString;
+  cash_floor_14d_idr: MoneyString;
+  cash_buffer_idr: MoneyString;
+  cash_status: "aman" | "waspada" | "di_bawah_batas_aman";
+  planned_revenue_idr?: MoneyString;
+  planned_cogs_idr?: MoneyString;
+  planned_opex_idr?: MoneyString;
+  planned_tax_idr?: MoneyString;
+  planned_net_income_idr?: MoneyString;
+  budget_revenue_idr?: NullableMoneyString;
+  budget_net_income_idr?: NullableMoneyString;
+  variance_revenue_idr?: NullableMoneyString;
+  variance_net_income_idr?: NullableMoneyString;
+}
+
+export interface PlanningQuarterRow {
+  quarter: string;
+  label?: string;
+  period_ids?: string[];
+  is_locked_actual?: boolean;
+  revenue_idr: MoneyString;
+  cogs_idr: MoneyString;
+  gross_profit_idr: MoneyString;
+  opex_idr: MoneyString;
+  ebitda_idr: MoneyString;
+  tax_idr: MoneyString;
+  net_income_idr: MoneyString;
+  ending_cash_idr: MoneyString;
+  budget_revenue_idr?: NullableMoneyString;
+  budget_net_income_idr?: NullableMoneyString;
+  variance_revenue_idr?: NullableMoneyString;
+  variance_net_income_idr?: NullableMoneyString;
+}
+
+export interface PlanningScenarioSummary {
+  annual_revenue_idr: MoneyString;
+  annual_cogs_idr: MoneyString;
+  annual_gross_profit_idr: MoneyString;
+  annual_opex_idr: MoneyString;
+  annual_ebitda_idr: MoneyString;
+  annual_tax_idr: MoneyString;
+  annual_net_income_idr: MoneyString;
+  net_margin_pct: string;
+  ending_cash_idr: MoneyString;
+  min_cash_idr: MoneyString;
+  cash_floor_14d_idr: MoneyString;
+  cash_buffer_idr: MoneyString;
+  cash_status: "aman" | "waspada" | "di_bawah_batas_aman";
+  locked_actual_months: number;
+  active_forecast_months: number;
+  budget_revenue_idr?: NullableMoneyString;
+  budget_net_income_idr?: NullableMoneyString;
+  fvb_revenue_pct?: NullableMoneyString;
+  fvb_net_income_pct?: NullableMoneyString;
+}
+
+export interface PlanningScenarioDetail {
+  id?: string | null;
+  scenario_key: PlanningScenarioKey | string;
+  scenario_name: string;
+  method: PlanningMethod;
+  active_method?: PlanningMethod;
+  method_label?: string;
+  method_score?: number;
+  method_config?: PlanningMethodConfig;
+  status: "draft" | "committed";
+  revision: number;
+  cutoff_period: string;
+  updated_by?: string;
+  updated_at?: string | null;
+  drivers: PlanningDrivers;
+  scored_drivers?: ScoredDriverItem[];
+  overrides: Record<string, PlanningMonthOverride>;
+  summary: PlanningScenarioSummary;
+  months: PlanningMonthRow[];
+  quarters?: PlanningQuarterRow[];
+}
+
+export interface PlanningScenarioComparisonItem {
+  scenario_key: PlanningScenarioKey | string;
+  scenario_name: string;
+  method: string;
+  status: string;
+  annual_revenue_idr: MoneyString;
+  annual_net_income_idr: MoneyString;
+  net_margin_pct: string;
+  ending_cash_idr: MoneyString;
+  cash_floor_14d_idr: MoneyString;
+  cash_buffer_idr: MoneyString;
+  cash_status: "aman" | "waspada" | "di_bawah_batas_aman";
+  delta_revenue_vs_base_idr: MoneyString;
+  delta_net_income_vs_base_idr: MoneyString;
+}
+
+export interface PlanningVersionItem {
+  id: string;
+  basis_type: PlanningBasisType;
+  version_no: number;
+  scenario_id?: string;
+  scenario_key: string;
+  cutoff_period: string;
+  snapshot_sha256?: string;
+  summary?: Partial<PlanningScenarioSummary>;
+  note?: string;
+  committed_by?: string;
+  committed_at?: string;
+  duckdb_ingestion_run_id?: string;
+}
+
+export interface PlanningWorkspaceResponse {
+  company_id: string;
+  entity_id: string;
+  entity_name: string;
+  sector?: string;
+  is_group: boolean;
+  fiscal_year: number;
+  cutoff_period: string;
+  plan_mode?: PlanMode;
+  cadence?: PlanCadence;
+  available_fiscal_years?: number[];
+  available_methods?: PlanningMethodCatalogItem[];
+  driver_profile: Record<string, unknown>;
+  scored_drivers?: ScoredDriverItem[];
+  active_scenario_key: PlanningScenarioKey | string;
+  scenarios: PlanningScenarioDetail[];
+  scenario_comparison: PlanningScenarioComparisonItem[];
+  versions: PlanningVersionItem[];
+}
+
+export interface SavePlanningScenarioRequest {
+  fiscal_year: number;
+  cutoff_period: string;
+  plan_mode?: PlanMode;
+  cadence?: PlanCadence;
+  scenario_name?: string | null;
+  method?: PlanningMethod;
+  drivers: PlanningDrivers;
+  method_config?: Partial<PlanningMethodConfig>;
+  overrides: Record<string, PlanningMonthOverride>;
+}
+
+export interface SavePlanningScenarioResponse {
+  scenario: PlanningScenarioDetail;
+  scenario_comparison: PlanningScenarioComparisonItem[];
+}
+
+export interface AutoFillScenarioRequest {
+  fiscal_year: number;
+  cutoff_period: string;
+  plan_mode?: PlanMode;
+  cadence?: PlanCadence;
+  strategy: AutoFillStrategy;
+  growth_pct?: string;
+  opex_growth_pct?: string;
+  method_config?: Partial<PlanningMethodConfig>;
+  preserve_overrides?: boolean;
+}
+
+export interface AutoFillScenarioResponse {
+  strategy: string;
+  scenario: PlanningScenarioDetail;
+  scenario_comparison: PlanningScenarioComparisonItem[];
+}
+
+export interface CommitPlanningRequest {
+  fiscal_year: number;
+  cutoff_period: string;
+  basis_type: PlanningBasisType;
+  note?: string;
+}
+
+export interface CommitPlanningResponse {
+  id: string;
+  company_id: string;
+  entity_id: string;
+  fiscal_year: number;
+  basis_type: PlanningBasisType;
+  version_no: number;
+  scenario_id: string;
+  scenario_key: string;
+  cutoff_period: string;
+  snapshot_sha256: string;
+  duckdb_ingestion_run_id: string;
+  rows_written: number;
+  summary: Partial<PlanningScenarioSummary>;
+  note?: string;
+  committed_by: string;
+  committed_at: string;
+}
+
+export interface CoaMappingItem {
+  local_account_code: string;
+  local_account_name: string;
+  group_account_code: string;
+  statement_category: string;
+  normal_sign: string;
+  source?: string;
+}
+
+export interface AllowedGroupAccountItem {
+  code: string;
+  name: string;
+  statement_category: string;
+  normal_sign: string;
+}
+
+export interface SourceConnectorInfo {
+  source_type: SourceModeType | string;
+  provider?: string;
+  label?: string;
+  connection_status: "active" | "configured" | "pending_oauth" | "error" | string;
+  message?: string;
+  required_env_vars?: string[];
+  missing_env_vars?: string[];
+  mapped_accounts_count?: number;
+}
+
+export interface SourceBatchSummary {
+  batch_id: string;
+  filename: string;
+  source_format?: string;
+  status: string;
+  valid_row_count: number;
+  unmapped_row_count: number;
+  error_row_count: number;
+  committed_at?: string | null;
+}
+
+export interface SourceStatusResponse {
+  company_id: string;
+  entity_id: string;
+  is_group: boolean;
+  active_source: {
+    source_type: SourceModeType;
+    connection_status: string;
+    profile_name: string;
+    metadata?: Record<string, unknown>;
+    last_sync_at?: string | null;
+    mapped_accounts_count: number;
+  };
+  available_connectors: SourceConnectorInfo[];
+  coa_mappings: CoaMappingItem[];
+  allowed_group_accounts: AllowedGroupAccountItem[];
+  recent_batches: SourceBatchSummary[];
+}
+
+export interface CoaMappingOverrideInput {
+  local_account_code: string;
+  local_account_name?: string;
+  group_account_code: string;
+  statement_category?: "laba_rugi" | "arus_kas" | "proyeksi_kas" | "neraca" | "pajak";
+  normal_sign?: "debit" | "credit" | "positive" | "negative";
+}
+
+export interface UpdateSourceModeRequest {
+  source_type: SourceModeType;
+  profile_name?: string | null;
+  metadata?: Record<string, unknown>;
+  coa_overrides?: CoaMappingOverrideInput[];
+}
+
+export interface UploadPreviewRequest {
+  filename: string;
+  source_format?: UploadSourceFormat;
+  default_period_id?: string | null;
+  content_text?: string | null;
+  content_base64?: string | null;
+}
+
+export interface UploadPreviewResponse {
+  batch_id: string;
+  status: "preview" | "committed" | "rejected";
+  source_type: string;
+  source_format: string;
+  filename: string;
+  source_sha256: string;
+  periods: string[];
+  valid_row_count: number;
+  unmapped_row_count: number;
+  error_row_count: number;
+  ready_to_commit: boolean;
+  valid_preview: Array<Record<string, unknown>>;
+  unmapped_accounts: Array<Record<string, unknown>>;
+  error_rows: Array<Record<string, unknown>>;
+}
+
+export interface CommitUploadRequest {
+  allow_partial?: boolean;
+}
+
+export interface CommitUploadResponse {
+  batch_id: string;
+  status: "committed";
+  periods?: string[];
+  rows_written?: number;
+  valid_row_count?: number;
+  unmapped_row_count?: number;
+  error_row_count?: number;
+  duckdb_ingestion_run_id: string;
+  committed_by?: string | null;
+  committed_at?: string | null;
+  already_committed: boolean;
+}
+
+export interface ErpSyncRequest {
+  source_type?: "accurate_online" | "mekari_jurnal" | null;
+  period_id?: string;
+  action?: "check_connection" | "fetch_coa" | "fetch_trial_balance";
+}
+
+export interface ErpSyncResponse {
+  source_type: string;
+  connection_status: "active" | "configured" | "pending_oauth" | "error";
+  synced: boolean;
+  provider?: string;
+  period_id?: string;
+  required_env_vars?: string[];
+  missing_env_vars?: string[];
+  batch_id?: string;
+  valid_row_count?: number;
+  unmapped_row_count?: number;
+  error_row_count?: number;
+  message: string;
+}

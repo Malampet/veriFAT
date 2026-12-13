@@ -1,5 +1,6 @@
 import type { PayableInvoiceItem, PayablesStatusFilter } from "../api/types";
 import { renderCashflowChartHtml } from "../components/charts";
+import { bindInteractiveCharts } from "../components/chart_interact";
 import {
   bindInteractiveKpiSplit6040,
   renderInteractiveKpiSplit6040,
@@ -521,4 +522,6 @@ export function renderMonitoringView(
 
   slot.querySelector("#btn-close-mon-drawer")?.addEventListener("click", () => handlers.onCloseInvoiceDrawer());
   slot.querySelector("#mon-drawer-backdrop")?.addEventListener("click", () => handlers.onCloseInvoiceDrawer());
+
+  bindInteractiveCharts(slot);
 }
