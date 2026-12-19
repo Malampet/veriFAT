@@ -17,7 +17,7 @@ Percakapan utama bertindak sebagai **Orchestrator**. Orchestrator bertugas menet
 | :--- | :--- | :--- |
 | **Orchestrator** | `.agents/skills/verifat-web/SKILL.md`, koordinasi persetujuan `web/contracts/openapi.yaml`, dan tinjauan lintas peran. | Dilarang mengedit kode aplikasi frontend maupun backend. |
 | **`agent-frontend`** | `web/frontend/` (kode produksi `approved` di `src/`, pengujian Playwright, dan eksplorasi `prototype` di `prototypes/`). Kontrak: [web/frontend/KONTRAK.md](../../../web/frontend/KONTRAK.md). | Dilarang menyentuh `web/backend/`, `web/infra/`, kueri DuckDB/PostgreSQL, atau `engine/`. |
-| **`agent-backend`** | `web/backend/`, `web/infra/`, `web/contracts/openapi.yaml`, serta penyiapan data DuckDB lokal dan profil unit yang ditugaskan. Kontrak: [web/backend/KONTRAK.md](../../../web/backend/KONTRAK.md). | Dilarang menyentuh HTML, CSS, TypeScript, atau pengujian antarmuka pada `web/frontend/`. |
+| **`agent-backend`** | `web/backend/` (termasuk `web/backend/services/bot_ai/`), `web/infra/`, `web/contracts/openapi.yaml`, `db/schema_verifat_history.sql`, serta `tests/bot_ai/`. Kontrak: [web/backend/KONTRAK.md](../../../web/backend/KONTRAK.md). | Dilarang menyentuh HTML, CSS, TypeScript, atau pengujian antarmuka pada `web/frontend/`. |
 
 ## Aturan Koordinasi dan Handoff
 

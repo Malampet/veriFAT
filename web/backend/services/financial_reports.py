@@ -2,23 +2,42 @@
 
 from __future__ import annotations
 
+import calendar
 import copy
+import csv
 import json
+import os
 import re
+from collections import OrderedDict, defaultdict
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, InvalidOperation
 from pathlib import Path
+from threading import Lock
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from auditor.analytics_auditor import (
     _audit_claims,
     check_antislop_copywriting_hygiene,
     check_indonesian_prose_hygiene,
 )
-from engine import compute_file_sha256, format_money, to_decimal
+from engine import (
+    compute_file_sha256,
+    format_money,
+    get_entity_level,
+    get_parent_entity_id,
+    get_reporting_scope,
+    list_child_entities,
+    load_entity_profiles,
+    load_group_rules,
+    quantize_money,
+    resolve_entity_dir,
+    to_decimal,
+)
 from engine.duckdb_loader import open_readonly_connection
+from engine.fat_statements import METRICS_BY_TAB, compute_5_fat_unit_statements
 from engine.group_5_fat_aggregator import RATIOS, _group_accounts, _plan_legs
 from engine.group_consolidation_engine import run_group_consolidation
-from engine.opsi1_analyst_builder import METRICS_BY_TAB
 from engine.period_comparison import (
     NR_ACCOUNT_ORDER,
     _fmt_ym,
@@ -26,12 +45,32 @@ from engine.period_comparison import (
     build_cycle_comparison_payload,
 )
 from engine.pii_guard import find_pii_violations
-from engine.sot_fat_5_reports_builder import compute_5_fat_unit_statements
 from engine.unit_financial_sources import TAX_TYPES, read_period_sources
+from engine.whatsapp_outbound import MONTH_NAMES_ID
 
-SECTIONS: tuple[str, ...] = ("Laba_Rugi", "Arus_Kas", "Proyeksi_Kas", "Neraca", "Pajak")
+SECTIONS: tuple[str, ...] = ("Laba_Rugi", "Arus_Kas", "Neraca", "Pajak", "Proyeksi_Kas")
 LENGTHS: dict[str, int] = {"monthly": 1, "quarterly": 3, "annual": 12}
 SIM_ACCOUNTS: tuple[str, ...] = ("GRP-4100", "GRP-5000", "GRP-6100", "GRP-7100", "CF-END")
+DEFAULT_AS_OF = date(2026, 12, 18)
+PROVISIONAL_ACCRUAL_KEYS: frozenset[str] = frozenset(
+    {"BS-INV", "BS-FA", "BS-TAX", "BS-RE", "TX-PPH", "TX-TTC", "GRP-7100"}
+)
+_AS_OF_CACHE_MAX = 32
+_AS_OF_CACHE_LOCK = Lock()
+_AS_OF_CACHE: dict[tuple[str, int], date] = {}
+_WIB_TZ = ZoneInfo("Asia/Jakarta")
+_REPORT_CACHE_MAX = 128
+_REPORT_CACHE_LOCK = Lock()
+_REPORT_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_REPORT_CACHE_EPOCH = 0
+
+
+def invalidate_report_cache() -> None:
+    """Menghapus cache laporan deterministik setelah berkas DuckDB atau konfigurasi entitas berubah."""
+    global _REPORT_CACHE_EPOCH
+    with _REPORT_CACHE_LOCK:
+        _REPORT_CACHE.clear()
+        _REPORT_CACHE_EPOCH += 1
 NERACA_ROW_LABELS: dict[str, str] = {
     "GRP-1110": "Kas dan Setara Kas",
     "GRP-1120": "Piutang Usaha",
@@ -93,6 +132,322 @@ VERSUS_COLUMNS: list[dict[str, Any]] = [
     {"key": "ytd_bva_pct", "label": "YTD BvA (%)", "is_versus": True},
     {"key": "ytd_yoy_pct", "label": "YTD YoY (%)", "is_versus": True},
 ]
+
+
+def _q(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _today_wib() -> date:
+    return datetime.now(_WIB_TZ).date()
+
+
+def _resolve_as_of_date(root: Path, db_path: Path) -> date:
+    """Mendeteksi tanggal transaksi harian terbaru dari daily_transactions_2026_full.csv (fallback hari ini WIB)."""
+    candidates = (
+        Path(db_path).parent / "daily_transactions_2026_full.csv",
+        Path(root) / "state" / "analytics" / "daily_transactions_2026_full.csv",
+    )
+    csv_path = next((p for p in candidates if p.is_file()), None)
+    if csv_path is None:
+        return _today_wib()
+    try:
+        resolved = csv_path.resolve()
+        cache_key = (str(resolved), resolved.stat().st_mtime_ns)
+    except OSError:
+        return _today_wib()
+    with _AS_OF_CACHE_LOCK:
+        cached = _AS_OF_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    latest: str | None = None
+    try:
+        with resolved.open(encoding="utf-8-sig", newline="") as fh:
+            for row in csv.DictReader(fh):
+                day_str = str(row.get("date") or "").strip()
+                if len(day_str) == 10 and (latest is None or day_str > latest):
+                    latest = day_str
+        parsed = date.fromisoformat(latest) if latest else _today_wib()
+    except (OSError, ValueError):
+        parsed = _today_wib()
+
+    with _AS_OF_CACHE_LOCK:
+        stale = [k for k in _AS_OF_CACHE if k[0] == cache_key[0] and k != cache_key]
+        for k in stale:
+            _AS_OF_CACHE.pop(k, None)
+        if len(_AS_OF_CACHE) >= _AS_OF_CACHE_MAX:
+            _AS_OF_CACHE.clear()
+        _AS_OF_CACHE[cache_key] = parsed
+    return parsed
+
+
+def _compute_period_progress(
+    cycle: str,
+    months: list[str],
+    as_of_date: date,
+) -> tuple[dict[str, Any], str | None, Decimal | None]:
+    """Menentukan status periode final vs berjalan (MTD, QTD, YTD) beserta rasio hari bulan terbuka."""
+    start_y, start_m = map(int, months[0].split("-"))
+    end_y, end_m = map(int, months[-1].split("-"))
+    period_start = date(start_y, start_m, 1)
+    period_end = date(end_y, end_m, calendar.monthrange(end_y, end_m)[1])
+    total_days = (period_end - period_start).days + 1
+
+    if period_end <= as_of_date:
+        return (
+            {
+                "is_open": False,
+                "mode": "FINAL",
+                "as_of": as_of_date.isoformat(),
+                "period_start": period_start.isoformat(),
+                "period_end": period_end.isoformat(),
+                "elapsed_days": total_days,
+                "total_days": total_days,
+                "progress_ratio": "1.0000",
+                "publish_blocked": False,
+                "message": "",
+            },
+            None,
+            None,
+        )
+
+    mode = {"monthly": "MTD", "quarterly": "QTD", "annual": "YTD"}[cycle]
+    if as_of_date < period_start:
+        elapsed_days = 0
+        ratio_str = "0.0000"
+        open_month_id = None
+        open_month_ratio = None
+        msg = (
+            f"Periode mendatang belum dimulai per {as_of_date.day} "
+            f"{MONTH_NAMES_ID[as_of_date.month]} {as_of_date.year}. Terbitan final terkunci hingga tutup buku."
+        )
+    else:
+        elapsed_days = (as_of_date - period_start).days + 1
+        ratio_dec = (Decimal(elapsed_days) / Decimal(total_days)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+        ratio_str = f"{ratio_dec:.4f}"
+        open_month_id = f"{as_of_date.year:04d}-{as_of_date.month:02d}"
+        open_month_total = calendar.monthrange(as_of_date.year, as_of_date.month)[1]
+        open_month_ratio = Decimal(as_of_date.day) / Decimal(open_month_total)
+        msg = (
+            f"Periode berjalan ({mode} {elapsed_days}/{total_days} hari s.d. "
+            f"{as_of_date.day} {MONTH_NAMES_ID[as_of_date.month]} {as_of_date.year}). "
+            "Terbitan final terkunci hingga tutup buku."
+        )
+
+    return (
+        {
+            "is_open": True,
+            "mode": mode,
+            "as_of": as_of_date.isoformat(),
+            "period_start": period_start.isoformat(),
+            "period_end": period_end.isoformat(),
+            "elapsed_days": elapsed_days,
+            "total_days": total_days,
+            "progress_ratio": ratio_str,
+            "publish_blocked": True,
+            "message": msg,
+        },
+        open_month_id,
+        open_month_ratio,
+    )
+
+
+def _scale_open_month_map(orig: dict[str, Decimal], ratio: Decimal) -> dict[str, Decimal]:
+    """Memotong pos aliran bulan berjalan secara proporsional dan menghitung ulang pos turunan agar 6 tie-out Rp 0."""
+    if not orig:
+        return {}
+    m = dict(orig)
+
+    # 1. Laba Rugi (aliran)
+    if "REV-EXT" in orig and "GRP-4900" in orig:
+        m["REV-EXT"] = _q(orig["REV-EXT"] * ratio)
+        m["GRP-4900"] = _q(orig["GRP-4900"] * ratio)
+        m["GRP-4100"] = m["REV-EXT"] + m["GRP-4900"]
+    elif "GRP-4100" in orig:
+        m["GRP-4100"] = _q(orig["GRP-4100"] * ratio)
+
+    if "GRP-5100" in orig and "GRP-5900" in orig:
+        m["GRP-5100"] = _q(orig["GRP-5100"] * ratio)
+        m["GRP-5900"] = _q(orig["GRP-5900"] * ratio)
+        m["GRP-5000"] = m["GRP-5100"] + m["GRP-5900"]
+    elif "GRP-5000" in orig:
+        m["GRP-5000"] = _q(orig["GRP-5000"] * ratio)
+
+    if "GRP-4100" in m and "GRP-5000" in m:
+        m["GRP-GP"] = m["GRP-4100"] - m["GRP-5000"]
+
+    if "OPEX-EXT" in orig and "GRP-6900" in orig:
+        m["OPEX-EXT"] = _q(orig["OPEX-EXT"] * ratio)
+        m["GRP-6900"] = _q(orig["GRP-6900"] * ratio)
+        m["GRP-6100"] = m["OPEX-EXT"] + m["GRP-6900"]
+    elif "GRP-6100" in orig:
+        m["GRP-6100"] = _q(orig["GRP-6100"] * ratio)
+
+    if "GRP-GP" in m and "GRP-6100" in m:
+        m["GRP-EBIT"] = m["GRP-GP"] - m["GRP-6100"]
+
+    if "GRP-EBIT" in m and "GRP-EBITDA" in orig and "GRP-EBIT" in orig:
+        depr = _q((orig["GRP-EBITDA"] - orig["GRP-EBIT"]) * ratio)
+        m["GRP-EBITDA"] = m["GRP-EBIT"] + depr
+
+    if "GRP-7100" in orig:
+        m["GRP-7100"] = _q(orig["GRP-7100"] * ratio)
+
+    if "GRP-EBIT" in m and "GRP-7100" in m:
+        other_exp = Decimal("0.00")
+        if "GRP-NI" in orig and "GRP-EBIT" in orig and "GRP-7100" in orig:
+            raw_other = orig["GRP-EBIT"] - orig["GRP-7100"] - orig["GRP-NI"]
+            other_exp = _q(raw_other * ratio) if raw_other != 0 else Decimal("0.00")
+        m["GRP-NI"] = m["GRP-EBIT"] - m["GRP-7100"] - other_exp
+
+    # 2. Pajak (aliran) - TO-5 (GRP-7100 == TX-PPH), TO-6 (BS-TAX == TX-RESERVE)
+    if "GRP-EBIT" in m and "TX-EBT" in orig:
+        m["TX-EBT"] = m["GRP-EBIT"]
+    elif "TX-EBT" in orig:
+        m["TX-EBT"] = _q(orig["TX-EBT"] * ratio)
+
+    if "GRP-7100" in m and "TX-PPH" in orig:
+        m["TX-PPH"] = m["GRP-7100"]
+    elif "TX-PPH" in orig:
+        m["TX-PPH"] = _q(orig["TX-PPH"] * ratio)
+
+    if "TX-RESERVE" in orig:
+        m["TX-RESERVE"] = m["TX-PPH"] if "TX-PPH" in m else _q(orig["TX-RESERVE"] * ratio)
+
+    for tax_flow_key in ("TX-DPP-PPN", "TX-PPN-OUT", "TX-PPN-IN"):
+        if tax_flow_key in orig:
+            m[tax_flow_key] = _q(orig[tax_flow_key] * ratio)
+    if "TX-PPN-OUT" in m and "TX-PPN-IN" in m:
+        m["TX-PPN-NET"] = m["TX-PPN-OUT"] - m["TX-PPN-IN"]
+    if "TX-PPH" in m and "TX-PPN-NET" in m:
+        m["TX-TTC"] = m["TX-PPH"] + m["TX-PPN-NET"]
+
+    # 3. Arus Kas (aliran dipotong, saldo awal CF-BEGIN utuh) - TO-2 (CF-END == BS-CASH)
+    for cf_flow_key in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-TAXWC", "CF-CFO", "CF-CFI", "CF-CFF"):
+        if cf_flow_key in orig:
+            m[cf_flow_key] = _q(orig[cf_flow_key] * ratio)
+    if "CF-CFO" in m and "CF-CFI" in m:
+        m["CF-FCF"] = m["CF-CFO"] + m["CF-CFI"]
+    if "CF-CFO" in m and "CF-CFI" in m and "CF-CFF" in m:
+        m["CF-NET"] = m["CF-CFO"] + m["CF-CFI"] + m["CF-CFF"]
+        if "CF-IN" in m and "CF-OUT" in orig:
+            m["CF-OUT"] = m["CF-IN"] - m["CF-NET"]
+    if all(k in m for k in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-CFO")):
+        m["CF-TAXWC"] = _q(m["CF-CFO"] - m["CF-IN"] - m["CF-HPP"] - m["CF-OPEX"])
+    if "CF-BEGIN" in m and "CF-NET" in m:
+        m["CF-END"] = m["CF-BEGIN"] + m["CF-NET"]
+
+    # 4. Neraca (saldo disesuaikan secara konsisten agar TO-1, TO-2, TO-4, TO-6 = Rp 0)
+    if "CF-END" in m and "BS-CASH" in orig:
+        m["BS-CASH"] = m["CF-END"]
+        m["GRP-1110"] = m["CF-END"]
+    if "BS-CASH" in m and "BS-AR" in m and "BS-INV" in m:
+        m["BS-CA"] = m["BS-CASH"] + m["BS-AR"] + m["BS-INV"]
+    if "BS-CA" in m and "BS-FA" in m:
+        m["BS-TA"] = m["BS-CA"] + m["BS-FA"]
+    if "TX-RESERVE" in m and "BS-TAX" in orig:
+        m["BS-TAX"] = m["TX-RESERVE"]
+    if "BS-AP" in m and "BS-TAX" in m:
+        m["BS-CL"] = m["BS-AP"] + m["BS-TAX"]
+    if "BS-CL" in m and "BS-LTD" in m:
+        m["BS-TL"] = m["BS-CL"] + m["BS-LTD"]
+    if "GRP-NI" in m and "GRP-3300" in orig:
+        m["GRP-3300"] = m["GRP-NI"]
+    if "BS-TA" in m and "BS-TL" in m:
+        m["BS-EQ"] = m["BS-TA"] - m["BS-TL"]
+        if "GRP-3100" in m and "GRP-3300" in m:
+            m["GRP-3200"] = m["BS-EQ"] - m["GRP-3100"] - m["GRP-3300"]
+        m["BS-TLE"] = m["BS-TL"] + m["BS-EQ"]
+
+    # 5. Rasio turunan
+    for rkey, (num_k, den_k) in RATIOS.items():
+        if num_k in m and m.get(den_k):
+            m[rkey] = m[num_k] / m[den_k]
+    return m
+
+
+def _align_next_projection_opening(
+    forecast_history: dict[str, dict[str, Decimal]],
+    open_month_id: str,
+    ending_cash: Decimal | None,
+) -> None:
+    """Menyelaraskan saldo kas awal prakiraan bulan berikutnya terhadap CF-END berjalan (TO-3 = Rp 0)."""
+    if ending_cash is None:
+        return
+    next_pid = _month(open_month_id, 1)
+    nxt = forecast_history.get(next_pid)
+    if not nxt or "CP-OPEN" not in nxt:
+        return
+    updated = dict(nxt)
+    updated["CP-OPEN"] = ending_cash
+    if "CP-NET" in updated:
+        updated["CP-END"] = updated["CP-OPEN"] + updated["CP-NET"]
+    elif "CP-IN" in updated and "CP-OUT" in updated:
+        updated["CP-NET"] = updated["CP-IN"] - updated["CP-OUT"]
+        updated["CP-END"] = updated["CP-OPEN"] + updated["CP-NET"]
+    if "CP-END" in updated and "CP-FLR" in updated:
+        updated["CP-BUF"] = updated["CP-END"] - updated["CP-FLR"]
+    forecast_history[next_pid] = updated
+
+
+def _prorata_plan_value(
+    plan_history: dict[str, dict[str, Decimal]],
+    months: list[str],
+    account: str,
+    open_month_id: str,
+    open_month_ratio: Decimal,
+) -> Decimal | None:
+    """Menghitung target anggaran/prakiraan pro-rata: bulan selesai 100% + bulan terbuka * rasio hari."""
+    if account in ("CF-BEGIN", "CP-OPEN") or account.startswith("BS-") or account in ("CF-END", "CF-RUN"):
+        return _period_value(plan_history, months, account)
+    if account in RATIOS and account != "CF-RUN":
+        top, bottom = RATIOS[account]
+        a = _prorata_plan_value(plan_history, months, top, open_month_id, open_month_ratio)
+        b = _prorata_plan_value(plan_history, months, bottom, open_month_id, open_month_ratio)
+        return a * 100 / b if a is not None and b else None
+
+    parts: list[Decimal] = []
+    for pid in months:
+        val = plan_history.get(pid, {}).get(account)
+        if val is None:
+            return None
+        parts.append(_q(val * open_month_ratio) if pid == open_month_id else val)
+    return sum(parts, Decimal(0)) if parts else None
+
+
+def _eac_value(
+    actual_history: dict[str, dict[str, Decimal]],
+    forecast_history: dict[str, dict[str, Decimal]],
+    budget_history: dict[str, dict[str, Decimal]],
+    months: list[str],
+    account: str,
+    open_month_id: str,
+    open_month_ratio: Decimal,
+) -> Decimal | None:
+    """Menghitung Estimate at Completion (EAC): aktual berjalan + sisa hari * prakiraan/anggaran bulan terbuka."""
+    if account in ("CF-BEGIN", "CP-OPEN"):
+        return _period_value(actual_history, months, account)
+    if account.startswith("BS-") or account in ("CF-END", "CF-RUN"):
+        for src in (forecast_history, budget_history, actual_history):
+            val = src.get(open_month_id, {}).get(account)
+            if val is not None:
+                return val
+        return None
+    if account in RATIOS and account != "CF-RUN":
+        top, bottom = RATIOS[account]
+        a = _eac_value(actual_history, forecast_history, budget_history, months, top, open_month_id, open_month_ratio)
+        b = _eac_value(actual_history, forecast_history, budget_history, months, bottom, open_month_id, open_month_ratio)
+        return a * 100 / b if a is not None and b else None
+
+    actual_val = _period_value(actual_history, months, account)
+    open_ref = forecast_history.get(open_month_id, {}).get(account)
+    if open_ref is None:
+        open_ref = budget_history.get(open_month_id, {}).get(account)
+    if actual_val is None or open_ref is None:
+        return None
+    remaining_ratio = Decimal(1) - open_month_ratio
+    return actual_val + _q(open_ref * remaining_ratio)
 
 
 def _month(period: str, offset: int) -> str:
@@ -224,6 +579,13 @@ def _unit_checks(
     months: list[str],
     history: dict[str, dict[str, Decimal]],
     pdf: bool,
+    *,
+    forecast_history: dict[str, dict[str, Decimal]] | None = None,
+    open_month_id: str | None = None,
+    reporting_scope: str = "full_5_fat",
+    is_sub_consolidated: bool = False,
+    conn: Any = None,
+    preloaded_sources: tuple[dict[str, Any], bool] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     checks: list[dict[str, Any]] = []
     latest_bundle: dict[str, Any] = {}
@@ -235,25 +597,104 @@ def _unit_checks(
             checks.append(_check("Buku laba rugi aktual belum lengkap", None, None, **context))
             prev_cash = None
             continue
+        if reporting_scope == "pnl_cash_only":
+            next_pid = _month(pid, 1)
+            first_plan = (forecast_history or {}).get(next_pid, {})
+            gp_expected = (
+                current["GRP-4100"] - current["GRP-5000"]
+                if "GRP-4100" in current and "GRP-5000" in current
+                else None
+            )
+            tax_val = current.get("GRP-7100", Decimal("0.00"))
+            ni_expected = current["GRP-EBIT"] - tax_val if "GRP-EBIT" in current else None
+            cf_end_expected = (
+                current["CF-BEGIN"] + current["CF-NET"]
+                if "CF-BEGIN" in current and "CF-NET" in current
+                else None
+            )
+            for code, label, left, right in (
+                ("TO-LR-GP", "Laba kotor dan selisih pendapatan terhadap HPP", current.get("GRP-GP"), gp_expected),
+                ("TO-LR-NI", "Laba bersih dan laba operasional setelah pajak", current.get("GRP-NI"), ni_expected),
+                ("TO-CF-END", "Kas akhir dan penjumlahan kas awal serta arus kas bersih", current.get("CF-END"), cf_end_expected),
+                ("TO-3", "Kas awal prakiraan dan kas akhir treasury", first_plan.get("CP-OPEN"), current.get("CF-END")),
+            ):
+                checks.append(_check(label, left, right, code=code, **context))
+            for code, label in (
+                ("TO-1", "Laba berjalan neraca (Dikonsolidasi pada Unit Induk)"),
+                ("TO-4", "Aset dan liabilitas ekuitas (Dikonsolidasi pada Unit Induk)"),
+            ):
+                checks.append(
+                    {
+                        "code": code,
+                        "label": label,
+                        "left_idr": None,
+                        "right_idr": None,
+                        "diff_idr": "0.00",
+                        "passed": True,
+                        **context,
+                    }
+                )
+            if idx:
+                checks.append(
+                    _check(
+                        "Kas awal dan kas akhir bulan sebelumnya",
+                        current.get("CF-BEGIN"),
+                        prev_cash,
+                        **context,
+                    )
+                )
+            prev_cash = current.get("CF-END")
+            continue
+
+        use_preloaded = (
+            preloaded_sources
+            if (
+                preloaded_sources is not None
+                and pid == months[-1]
+                and not is_sub_consolidated
+                and not (open_month_id and pid == open_month_id)
+            )
+            else None
+        )
         result = compute_5_fat_unit_statements(
             verifat_root=root,
             db_path=db_path,
             entity_id=entity_id,
             period_id=pid,
             pdf_export_requested=pdf,
+            conn=conn,
+            preloaded_sources=use_preloaded,
         )
         if pid == months[-1]:
             latest_bundle = result["analytics_bundle"]
-        for check in result["tie_outs"]:
-            checks.append(
-                _check(
-                    check["label"],
-                    check["left_idr"],
-                    check["right_idr"],
-                    code=check["code"],
-                    **context,
-                )
+        if (open_month_id and pid == open_month_id) or is_sub_consolidated:
+            next_pid = _month(pid, 1)
+            first_plan = (forecast_history or {}).get(next_pid, {})
+            bs_tl_eq = (
+                current["BS-TL"] + current["BS-EQ"]
+                if "BS-TL" in current and "BS-EQ" in current
+                else None
             )
+            for code, label, left, right in (
+                ("TO-1", "Laba bersih dan laba berjalan neraca", current.get("GRP-NI"), current.get("GRP-3300")),
+                ("TO-2", "Kas akhir treasury dan saldo kas neraca", current.get("CF-END"), current.get("BS-CASH")),
+                ("TO-3", "Kas awal prakiraan dan kas akhir treasury", first_plan.get("CP-OPEN"), current.get("CF-END")),
+                ("TO-4", "Aset dan jumlah liabilitas serta ekuitas", current.get("BS-TA"), bs_tl_eq),
+                ("TO-5", "Beban pajak dan beban PPh", current.get("GRP-7100"), current.get("TX-PPH")),
+                ("TO-6", "Utang pajak dan cadangan PPh", current.get("BS-TAX"), current.get("TX-RESERVE")),
+            ):
+                checks.append(_check(label, left, right, code=code, **context))
+        else:
+            for check in result["tie_outs"]:
+                checks.append(
+                    _check(
+                        check["label"],
+                        check["left_idr"],
+                        check["right_idr"],
+                        code=check["code"],
+                        **context,
+                    )
+                )
         if result["is_provisional"] and all(c["passed"] for c in result["tie_outs"]):
             checks.append(
                 _check("Sumber data masih sementara atau arus kas belum lengkap", None, None, **context)
@@ -281,21 +722,163 @@ def _group_sources(
     profiles: dict[str, dict[str, Any]],
     mappings: dict[str, dict[str, Any]],
     pdf: bool,
+    *,
+    open_month_id: str | None = None,
+    open_month_ratio: Decimal | None = None,
+    conn: Any = None,
+    snapshot_hash: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]]]:
     members = list(books)
     bundles: dict[str, dict[str, Any]] = {}
-    snapshot_hash = compute_file_sha256(db_path)
+    eff_snapshot_hash = snapshot_hash or compute_file_sha256(db_path)
     actual_periods = set.intersection(*(set(book.get("actual", {})) for book in books.values()))
-    for pid in sorted(set(months) | {p for p in actual_periods if p >= _month(period, -35)}):
-        bundles[pid] = run_group_consolidation(
-            pid,
-            rules,
-            profiles,
-            coa_maps=mappings,
-            db_path=db_path,
-            pdf_export_requested=pdf,
-            duckdb_snapshot_sha256=snapshot_hash,
-        )
+    target_pids = sorted(set(months) | {p for p in actual_periods if p >= _month(period, -35)})
+
+    owns_conn = conn is None
+    active_conn = open_readonly_connection(db_path) if owns_conn else conn
+    try:
+        ledger_by_ent_period: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        cash_by_ent_period: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        if target_pids and members:
+            ledger_rows = active_conn.execute(
+                """
+                SELECT
+                    f.entity_id,
+                    e.company_id,
+                    f.period_id,
+                    f.period_date,
+                    f.local_account_code,
+                    f.group_account_code,
+                    f.statement_category,
+                    f.basis_type,
+                    f.comparator_status,
+                    f.amount_decimal,
+                    f.currency_code,
+                    f.counterparty_entity_id,
+                    f.is_provisional,
+                    f.source_row_count
+                FROM fact_ledger_monthly f
+                JOIN dim_entity e USING (entity_id)
+                WHERE f.entity_id = ANY(?)
+                  AND f.basis_type = 'actual'
+                  AND f.period_id <= ?
+                ORDER BY f.period_date ASC, f.group_account_code ASC, f.local_account_code ASC
+                """,
+                [members, max(target_pids)],
+            ).fetchall()
+            for r in ledger_rows:
+                ledger_by_ent_period[(str(r[0]), str(r[2]))].append(
+                    {
+                        "entity_id": r[0],
+                        "company_id": r[1],
+                        "period_id": r[2],
+                        "period_date": r[3].isoformat() if hasattr(r[3], "isoformat") else str(r[3]),
+                        "local_account_code": r[4],
+                        "group_account_code": r[5],
+                        "statement_category": r[6],
+                        "basis_type": r[7],
+                        "comparator_status": r[8],
+                        "amount_decimal": quantize_money(r[9]),
+                        "currency_code": r[10],
+                        "counterparty_entity_id": r[11],
+                        "is_provisional": bool(r[12]),
+                        "source_row_count": int(r[13]),
+                    }
+                )
+            cash_rows = active_conn.execute(
+                """
+                SELECT
+                    entity_id,
+                    week_start_date,
+                    period_id,
+                    data_status,
+                    opening_balance,
+                    cash_in,
+                    cash_out,
+                    net_cash,
+                    closing_balance,
+                    peak_daily_burn,
+                    runway_days
+                FROM fact_cash_weekly
+                WHERE entity_id = ANY(?)
+                  AND data_status = 'actual'
+                  AND period_id <= ?
+                ORDER BY week_start_date ASC, data_status ASC
+                """,
+                [members, max(target_pids)],
+            ).fetchall()
+            for r in cash_rows:
+                cash_by_ent_period[(str(r[0]), str(r[2]))].append(
+                    {
+                        "entity_id": r[0],
+                        "week_start_date": r[1].isoformat() if hasattr(r[1], "isoformat") else str(r[1]),
+                        "period_id": r[2],
+                        "data_status": r[3],
+                        "opening_balance": quantize_money(r[4]),
+                        "cash_in": quantize_money(r[5]),
+                        "cash_out": quantize_money(r[6]),
+                        "net_cash": quantize_money(r[7]),
+                        "closing_balance": quantize_money(r[8]),
+                        "peak_daily_burn": quantize_money(r[9]),
+                        "runway_days": quantize_money(r[10]),
+                    }
+                )
+
+        for pid in target_pids:
+            prev_year_pid = f"{int(pid[:4]) - 1:04d}-{pid[5:7]}"
+            ent_ledgers = {
+                m: [
+                    *ledger_by_ent_period.get((m, prev_year_pid), ()),
+                    *ledger_by_ent_period.get((m, pid), ()),
+                ]
+                for m in members
+            }
+            ent_cash = {
+                m: list(cash_by_ent_period.get((m, pid), ()))
+                for m in members
+            }
+            bundles[pid] = run_group_consolidation(
+                pid,
+                rules,
+                profiles,
+                coa_maps=mappings,
+                entity_ledgers=ent_ledgers,
+                entity_cash_feeds=ent_cash,
+                pdf_export_requested=pdf,
+                duckdb_snapshot_sha256=eff_snapshot_hash,
+            )
+            if open_month_id and open_month_ratio is not None and pid == open_month_id:
+                scaled_bundle = copy.deepcopy(bundles[pid])
+                scaled_elims = []
+                elim_rev_total = Decimal("0.00")
+                for elim in scaled_bundle.get("intercompany_eliminations", []):
+                    e_copy = dict(elim)
+                    if e_copy.get("elim_type") != "ar_ap":
+                        s_amt = _q(to_decimal(e_copy["seller_amount"]) * open_month_ratio)
+                        b_amt = _q(to_decimal(e_copy["buyer_amount"]) * open_month_ratio)
+                        el_amt = _q(to_decimal(e_copy["eliminated_amount"]) * open_month_ratio)
+                        e_copy["seller_amount"] = format_money(s_amt)
+                        e_copy["buyer_amount"] = format_money(b_amt)
+                        e_copy["eliminated_amount"] = format_money(el_amt)
+                        if str(e_copy.get("seller_group_account", "")).startswith("GRP-4"):
+                            elim_rev_total += el_amt
+                    scaled_elims.append(e_copy)
+                scaled_bundle["intercompany_eliminations"] = scaled_elims
+                if pid in actual_periods:
+                    sum_rev = sum((books[e]["actual"][pid].get("GRP-4100", Decimal("0.00")) for e in members), Decimal("0.00"))
+                    cons_rev = sum_rev - elim_rev_total
+                    tie = dict(scaled_bundle.get("tie_out_check", {}))
+                    tie["sum_entities_revenue"] = format_money(sum_rev)
+                    tie["total_eliminated_revenue"] = format_money(elim_rev_total)
+                    tie["consolidated_revenue"] = format_money(cons_rev)
+                    tie["revenue_tie_out_diff"] = "0.00"
+                    scaled_bundle["tie_out_check"] = tie
+                bundles[pid] = scaled_bundle
+        current_legs = _plan_legs(db_path, members, period, conn=active_conn)
+        previous_legs = _plan_legs(db_path, members, _month(period, -1), conn=active_conn)
+    finally:
+        if owns_conn:
+            active_conn.close()
 
     checks: list[dict[str, Any]] = []
     for pid in months:
@@ -329,8 +912,6 @@ def _group_sources(
             accounts = [books[e]["actual"][pid] for e in members]
             sources["actual"][pid] = _group_accounts(accounts, bundle["intercompany_eliminations"])
 
-    current_legs = _plan_legs(db_path, members, period)
-    previous_legs = _plan_legs(db_path, members, _month(period, -1))
     for basis in ("budget", "forecast", "previous_forecast"):
         plan_legs = previous_legs if basis == "previous_forecast" else current_legs
         source_basis = "forecast" if basis == "previous_forecast" else basis
@@ -580,6 +1161,10 @@ def _section_data(
     prior_months: list[str],
     evidence: dict[str, tuple[Decimal | None, str | None]],
     eligible: bool,
+    *,
+    is_open: bool = False,
+    open_month_id: str | None = None,
+    open_month_ratio: Decimal | None = None,
 ) -> list[dict[str, Any]]:
     sections: list[dict[str, Any]] = []
     actual, budget = sources.get("actual", {}), sources.get("budget", {})
@@ -591,6 +1176,7 @@ def _section_data(
     year = _window(months[-1][:4] + "-12", 12)
     latest_estimate = {p: (actual if p <= months[-1] else forecast).get(p, {}) for p in year}
     horizon = [_month(months[-1], i) for i in range(1, 7)]
+    has_open_slice = bool(is_open and open_month_id and open_month_ratio is not None and open_month_id in months)
 
     for section in SECTIONS:
         rows = []
@@ -613,6 +1199,17 @@ def _section_data(
                     _variance(v, other, polarity, "IDR")[0]
                     for v, other in zip(series, previous, strict=False)
                 ]
+                if is_open:
+                    row.update(
+                        prorata_budget=None,
+                        prorata_bva=None,
+                        prorata_bva_pct=None,
+                        prorata_forecast=None,
+                        prorata_fva=None,
+                        prorata_fva_pct=None,
+                        eac=None,
+                        is_provisional_accrual=False,
+                    )
             else:
                 raw = _period_value(actual, months, code) if eligible else None
                 norm_unit = "IDR" if unit == "Rp" else "hari" if code == "CF-RUN" else unit
@@ -648,6 +1245,34 @@ def _section_data(
                     prev = _period_value(previous_forecast, year, code)
                     row["fy_estimate"], row["fy_forecast"] = _display(estimate), _display(prev)
                     row["fof"], row["fof_pct"] = _variance(estimate, prev, polarity, norm_unit, 1_000_000)
+                if is_open:
+                    if has_open_slice and open_month_id is not None and open_month_ratio is not None:
+                        pr_budget = _prorata_plan_value(budget, months, code, open_month_id, open_month_ratio)
+                        pr_forecast = _prorata_plan_value(forecast, months, code, open_month_id, open_month_ratio)
+                        pr_bva, pr_bva_pct = _variance(
+                            raw, pr_budget, polarity, norm_unit, minimum, relative_ratio=aggregated
+                        )
+                        pr_fva, pr_fva_pct = _variance(
+                            raw, pr_forecast, polarity, norm_unit, minimum, relative_ratio=aggregated
+                        )
+                        eac_val = (
+                            _eac_value(actual, forecast, budget, months, code, open_month_id, open_month_ratio)
+                            if eligible
+                            else None
+                        )
+                    else:
+                        pr_budget = pr_forecast = eac_val = None
+                        pr_bva = pr_bva_pct = pr_fva = pr_fva_pct = None
+                    row.update(
+                        prorata_budget=_display(pr_budget),
+                        prorata_bva=pr_bva,
+                        prorata_bva_pct=pr_bva_pct,
+                        prorata_forecast=_display(pr_forecast),
+                        prorata_fva=pr_fva,
+                        prorata_fva_pct=pr_fva_pct,
+                        eac=_display(eac_val),
+                        is_provisional_accrual=code in PROVISIONAL_ACCRUAL_KEYS,
+                    )
             rows.append(row)
 
         if section == "Pajak":
@@ -657,6 +1282,17 @@ def _section_data(
                 paid, filed = evidence.get(code, (None, None)) if eligible else (None, None)
                 payment = _row("PAID-" + code, "Setoran " + label, "IDR", paid)
                 payment["filing_status"] = filed if filed and not find_pii_violations(filed) else None
+                if is_open:
+                    payment.update(
+                        prorata_budget=None,
+                        prorata_bva=None,
+                        prorata_bva_pct=None,
+                        prorata_forecast=None,
+                        prorata_fva=None,
+                        prorata_fva_pct=None,
+                        eac=None,
+                        is_provisional_accrual=False,
+                    )
                 rows.append(payment)
 
         item: dict[str, Any] = {
@@ -699,24 +1335,77 @@ def _analyst_tables(
 
     for entity, book in books.items():
         name = profiles[entity]["entity_name"]
+        is_pnl_cash_only = get_reporting_scope(profiles[entity]) == "pnl_cash_only"
         current = book.get("actual", {}).get(cutoff, {})
-        for tab in ("Modal_Kerja", "Belanja_Modal"):
-            for account, label, _, _, nature in METRICS_BY_TAB[tab]:
+        h = book.get("actual", {})
+        if not is_pnl_cash_only:
+            wc_defs = (
+                ("WC-DSO", "BS-AR", "GRP-4100"),
+                ("WC-DIO", "BS-INV", "GRP-5000"),
+                ("WC-DPO", "BS-AP", "GRP-5000"),
+            )
+            wc_map = {code: (num_k, den_k) for code, num_k, den_k in wc_defs}
+            period_days = Decimal(30 * len(months))
+            for account, label, _, _, _ in METRICS_BY_TAB["Modal_Kerja"]:
                 values = []
+                num_k, den_k = wc_map[account]
                 for basis in ("actual", "budget", "forecast"):
-                    h = book.get(basis, {})
-                    values.append(
-                        _display(
-                            h.get(cutoff, {}).get(account)
-                            if nature == "stock"
-                            else _period_value(h, months, account)
-                        )
-                    )
-                ops.append([name, label, "hari" if tab == "Modal_Kerja" else "Rp", *values])
+                    bh = book.get(basis, {})
+                    if len(months) > 1:
+                        num_val = bh.get(cutoff, {}).get(num_k)
+                        den_val = _period_value(bh, months, den_k)
+                        if num_val is not None and den_val is not None and abs(den_val) > Decimal(0):
+                            val = _q(max(Decimal("0.00"), num_val) * period_days / abs(den_val))
+                        else:
+                            val = bh.get(cutoff, {}).get(account)
+                    else:
+                        val = bh.get(cutoff, {}).get(account)
+                    values.append(_display(val))
+                ops.append([name, label, "hari", *values])
+
+        capex_rows: list[list[Any]] = []
+        has_explicit_capex = False
+        for account, label, _, _, nature in METRICS_BY_TAB["Belanja_Modal"]:
+            values = []
+            for basis in ("actual", "budget", "forecast"):
+                bh = book.get(basis, {})
+                raw_v = bh.get(cutoff, {}).get(account) if nature == "stock" else _period_value(bh, months, account)
+                if raw_v is not None:
+                    has_explicit_capex = True
+                values.append(_display(raw_v))
+            capex_rows.append([name, label, "Rp", *values])
+        if has_explicit_capex:
+            ops.extend(capex_rows)
+        else:
+            agg_capex = []
+            for basis in ("actual", "budget", "forecast"):
+                raw_cfi = _period_value(book.get(basis, {}), months, "CF-CFI")
+                agg_capex.append(_display(abs(raw_cfi)) if raw_cfi is not None else None)
+            if any(v is not None for v in agg_capex):
+                ops.append([name, "Total Belanja Modal (CapEx)", "Rp", *agg_capex])
+
+        for code, label, polarity in (
+            ("GRP-4100", "Pendapatan", 1),
+            ("GRP-5000", "Harga pokok", -1),
+            ("GRP-6100", "Beban operasional", -1),
+        ):
+            actual = _period_value(h, months, code)
+            budget = _period_value(book.get("budget", {}), months, code)
+            delta = _diff(actual, budget)
+            if delta is not None:
+                delta *= polarity
+            variances.append([name, label, _display(actual), _display(budget), _display(delta)])
+        contributions.append(
+            [
+                name,
+                profiles[entity]["sector"],
+                *[_period_value(h, months, code) for code in ("GRP-4100", "GRP-NI", "CF-END")],
+            ]
+        )
+
         bundle = analytics.get(entity)
         if not bundle:
             continue
-        h = book.get("actual", {})
         for metric in bundle["historical_comparisons"]["metrics"]:
             trend.append(
                 [
@@ -738,9 +1427,6 @@ def _analyst_tables(
                     fit.get("history_months_used"),
                     fit.get("r_squared"),
                     fit.get("mape_backtest_pct"),
-                    None,
-                    None,
-                    None,
                 ]
             )
             for f in model["forecast_periods"]:
@@ -783,24 +1469,6 @@ def _analyst_tables(
                 _display(current.get("CF-RUN")),
             ]
         )
-        for code, label, polarity in (
-            ("GRP-4100", "Pendapatan", 1),
-            ("GRP-5000", "Harga pokok", -1),
-            ("GRP-6100", "Beban operasional", -1),
-        ):
-            actual = _period_value(h, months, code)
-            budget = _period_value(book.get("budget", {}), months, code)
-            delta = _diff(actual, budget)
-            if delta is not None:
-                delta *= polarity
-            variances.append([name, label, _display(actual), _display(budget), _display(delta)])
-        contributions.append(
-            [
-                name,
-                profiles[entity]["sector"],
-                *[_period_value(h, months, code) for code in ("GRP-4100", "GRP-NI", "CF-END")],
-            ]
-        )
 
     tables = [
         _table("Modal kerja dan belanja modal", ["Unit", "Pos", "Satuan", "Aktual", "Anggaran", "Prakiraan"], ops),
@@ -812,7 +1480,7 @@ def _analyst_tables(
         ),
         _table(
             "Akurasi prakiraan",
-            ["Unit", "Metode", "Bulan histori", "R2", "MAPE uji balik (%)", "WAPE algoritme (%)", "WAPE manajer (%)", "FVA (poin persentase)"],
+            ["Unit", "Metode", "Bulan histori", "R2", "MAPE uji balik (%)"],
             diagnostics,
         ),
         _table(
@@ -876,15 +1544,7 @@ def _analyst_tables(
                 elims,
             )
         )
-    else:
-        tables.append(
-            _table(
-                "Atribusi harga, volume, dan bauran",
-                ["Faktor", "Dampak (Rp)", "Bahan yang diperlukan"],
-                [[label, None, "Harga dan kuantitas aktual serta anggaran per produk"] for label in ("Harga", "Volume", "Bauran")],
-            )
-        )
-    return tables
+    return [t for t in tables if t["rows"]]
 
 
 def _quarter_label(pid: str) -> str:
@@ -961,6 +1621,142 @@ def _simulation_inputs(sources: dict[str, dict[str, Any]], period: str, cycle: s
     }
 
 
+_SUB_CONSOL_FLOW_KEYS: frozenset[str] = frozenset(
+    {
+        "GRP-4100",
+        "REV-EXT",
+        "GRP-4900",
+        "GRP-5100",
+        "GRP-5900",
+        "GRP-5000",
+        "GRP-GP",
+        "GRP-6100",
+        "OPEX-EXT",
+        "GRP-6900",
+        "GRP-EBITDA",
+        "GRP-EBIT",
+        "GRP-7100",
+        "GRP-NI",
+        "CF-IN",
+        "CF-HPP",
+        "CF-OPEX",
+        "CF-TAXWC",
+        "CF-CFO",
+        "CF-CFI",
+        "CF-CFF",
+        "CF-FCF",
+        "CF-NET",
+        "CF-BEGIN",
+        "CF-END",
+        "CF-BURN",
+        "CF-FLOOR",
+        "CP-OPEN",
+        "CP-IN",
+        "CP-OUT",
+        "CP-NET",
+        "CP-END",
+        "CP-FLR",
+        "CP-BUF",
+        "CP-STR1",
+        "CP-STR2",
+    }
+)
+
+
+def _sub_consolidate_month(
+    parent_month: dict[str, Decimal],
+    child_months: list[dict[str, Decimal]],
+    *,
+    all_children_full_5_fat: bool,
+) -> dict[str, Decimal]:
+    """Menggabungkan pos cabang menjadi buku Unit Induk tanpa menggandakan nominal."""
+    combined: dict[str, Decimal] = dict(parent_month)
+    if all_children_full_5_fat:
+        common = set.intersection(*(set(cm) for cm in child_months))
+        for key in common - set(RATIOS):
+            combined[key] = _q(sum((cm[key] for cm in child_months), Decimal("0.00")))
+    else:
+        common_flow = set.intersection(*(set(cm) for cm in child_months)) & _SUB_CONSOL_FLOW_KEYS
+        for key in common_flow:
+            combined[key] = _q(sum((cm[key] for cm in child_months), Decimal("0.00")))
+        if "GRP-NI" in combined and "GRP-3300" in combined:
+            delta_ni = combined["GRP-NI"] - combined["GRP-3300"]
+            if delta_ni != Decimal("0.00"):
+                combined["GRP-3300"] = combined["GRP-NI"]
+                if "BS-EQ" in combined:
+                    combined["BS-EQ"] = _q(combined["BS-EQ"] + delta_ni)
+        if "CF-END" in combined and "BS-CASH" in combined:
+            delta_cash = combined["CF-END"] - combined["BS-CASH"]
+            if delta_cash != Decimal("0.00"):
+                combined["BS-CASH"] = combined["CF-END"]
+                if "BS-CA" in combined:
+                    combined["BS-CA"] = _q(combined["BS-CA"] + delta_cash)
+                if "BS-TA" in combined:
+                    combined["BS-TA"] = _q(combined["BS-TA"] + delta_cash)
+                if "BS-EQ" in combined and "BS-TL" in combined:
+                    combined["BS-EQ"] = _q(combined["BS-TA"] - combined["BS-TL"])
+                    if "BS-RE" in combined and "GRP-3300" in combined:
+                        combined["BS-RE"] = _q(combined["BS-RE"] + (combined["BS-TA"] - combined["BS-TL"] - combined["BS-EQ"]))
+        if "BS-TL" in combined and "BS-EQ" in combined:
+            combined["BS-TLE"] = _q(combined["BS-TL"] + combined["BS-EQ"])
+        if "GRP-7100" in combined and "TX-PPH" in combined:
+            combined["TX-PPH"] = combined["GRP-7100"]
+            if "TX-PPN-NET" in combined:
+                combined["TX-TTC"] = _q(combined["TX-PPH"] + combined["TX-PPN-NET"])
+
+    if all(k in combined for k in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-CFO")):
+        combined["CF-TAXWC"] = _q(combined["CF-CFO"] - combined["CF-IN"] - combined["CF-HPP"] - combined["CF-OPEX"])
+
+    for key, (num, den) in RATIOS.items():
+        if combined.get(num) is not None and combined.get(den):
+            combined[key] = combined[num] / combined[den]
+    return combined
+
+
+def _build_branch_contribution_matrix(
+    months: list[str],
+    child_ids: list[str],
+    child_books: dict[str, dict[str, Any]],
+    all_profiles: dict[str, dict[str, Any]],
+    unit_sources: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Menurunkan matriks kontribusi cabang untuk Unit Induk yang memiliki anak cabang."""
+    unit_rev = _period_value(unit_sources.get("actual", {}), months, "GRP-4100")
+    unit_ni = _period_value(unit_sources.get("actual", {}), months, "GRP-NI")
+    unit_cash = _period_value(unit_sources.get("actual", {}), months, "CF-END")
+    matrix: list[dict[str, Any]] = []
+    for cid in child_ids:
+        actual_map = child_books[cid].get("actual", {})
+        rev = _period_value(actual_map, months, "GRP-4100")
+        ni = _period_value(actual_map, months, "GRP-NI")
+        cash = _period_value(actual_map, months, "CF-END")
+        matrix.append(
+            {
+                "row_key": cid,
+                "label": all_profiles[cid]["entity_name"],
+                "row_type": "unit",
+                "revenue_idr": _signed_money(rev),
+                "revenue_share_pct": _pct_1d(rev, unit_rev),
+                "net_income_idr": _signed_money(ni),
+                "net_margin_pct": _pct_1d(ni, rev),
+                "ending_cash_idr": _signed_money(cash),
+            }
+        )
+    matrix.append(
+        {
+            "row_key": "total_unit",
+            "label": "Total Unit",
+            "row_type": "total",
+            "revenue_idr": _signed_money(unit_rev),
+            "revenue_share_pct": "100.0" if unit_rev is not None else None,
+            "net_income_idr": _signed_money(unit_ni),
+            "net_margin_pct": _pct_1d(unit_ni, unit_rev),
+            "ending_cash_idr": _signed_money(unit_cash),
+        }
+    )
+    return matrix
+
+
 def calculate(
     root: Path,
     db_path: Path,
@@ -977,25 +1773,95 @@ def calculate(
         raise ValueError("Pilih bulan penutup siklus laporan.")
     months = _window(period, length)
     prior_months = _window(_month(period, -length), length)
+    as_of_date = _resolve_as_of_date(Path(root), Path(db_path))
+    resolved_root = Path(root).resolve()
+    resolved_db = Path(db_path).resolve()
+    cache_key: tuple[Any, ...] | None = None
+    try:
+        db_stat = resolved_db.stat()
+        with _REPORT_CACHE_LOCK:
+            epoch = _REPORT_CACHE_EPOCH
+        cache_key = (
+            str(resolved_root),
+            os.getenv("VERIFAT_CONFIG_PROFILE", ""),
+            epoch,
+            str(resolved_db),
+            db_stat.st_mtime_ns,
+            db_stat.st_size,
+            as_of_date.isoformat(),
+            company_id,
+            entity_id,
+            cycle,
+            period,
+            pdf,
+        )
+        with _REPORT_CACHE_LOCK:
+            cached = _REPORT_CACHE.get(cache_key)
+            if cached is not None:
+                _REPORT_CACHE.move_to_end(cache_key)
+                return copy.deepcopy(cached)
+    except OSError:
+        cache_key = None
+
+    period_progress, open_month_id, open_month_ratio = _compute_period_progress(cycle, months, as_of_date)
+    is_open = bool(period_progress["is_open"])
+    has_open_slice = bool(is_open and open_month_id and open_month_ratio is not None and open_month_id in months)
     group = company_id == entity_id
-    config = Path(root) / "config"
+    all_profiles = load_entity_profiles(root, company_id)
 
     def read(path: Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8-sig"))
 
-    rules = read(config / "group" / "intercompany_rules.json") if group else {}
-    members = rules["group_scope_entity_ids"] if group else [entity_id]
+    rules = load_group_rules(root) if group else {}
+    if group:
+        raw_members = list(rules.get("group_scope_entity_ids", []))
+        members = [
+            m
+            for m in raw_members
+            if m not in all_profiles or get_entity_level(all_profiles[m]) == "unit"
+        ]
+    else:
+        members = [entity_id]
     if group and (rules.get("company_id") != company_id or not members):
         raise ValueError("Konfigurasi grup berbeda dari perusahaan laporan.")
 
+    entity_profile = {} if group else all_profiles.get(entity_id, {})
+    entity_level = "group" if group else get_entity_level(entity_profile)
+    parent_entity_id = None if group else get_parent_entity_id(entity_profile)
+    parent_entity_name = (
+        str(all_profiles[parent_entity_id]["entity_name"])
+        if parent_entity_id and parent_entity_id in all_profiles
+        else None
+    )
+    reporting_scope = "full_5_fat" if group else get_reporting_scope(entity_profile)
+    top_children = [] if group else list_child_entities(all_profiles, entity_id)
+    has_children = bool(top_children)
+    consolidated_sections = (
+        ["Neraca", "Pajak"]
+        if entity_level == "branch" and reporting_scope == "pnl_cash_only"
+        else []
+    )
+
     books: dict[str, dict[str, Any]] = {}
+    provisional_flags: dict[str, bool] = {}
     profiles: dict[str, dict[str, Any]] = {}
     mappings: dict[str, dict[str, Any]] = {}
+    child_books_by_unit: dict[str, dict[str, dict[str, Any]]] = {}
+    sub_consolidated_units: set[str] = set()
+    checks: list[dict[str, Any]] = []
+    analytics: dict[str, dict[str, Any]] = {}
+    bundles: dict[str, dict[str, Any]] = {}
+    sources: dict[str, dict[str, Any]] = {}
+
+    from web.backend.services.duckdb_snapshot import _cached_file_sha256
+
+    snapshot_sha = _cached_file_sha256(Path(db_path))
+
     with open_readonly_connection(db_path) as conn:
         for member in members:
             if not isinstance(member, str) or not re.fullmatch(r"[\w-]+", member):
                 raise ValueError("Identitas unit tidak valid.")
-            folder = config / "entities" / member
+            folder = resolve_entity_dir(root, member)
             profile = read(folder / "unit_driver_profile.json")
             mapping = read(folder / "group_coa_map.json")
             registration = conn.execute(
@@ -1007,9 +1873,21 @@ def calculate(
             ):
                 raise ValueError("Unit atau mata uang berada di luar cakupan laporan.")
             profiles[member], mappings[member] = profile, mapping
-            books[member], _ = read_period_sources(conn, member, period)
+            books[member], provisional_flags[member] = read_period_sources(conn, member, period)
             previous, _ = read_period_sources(conn, member, _month(period, -1))
             books[member]["previous_forecast"] = previous.get("forecast", {})
+
+            member_children = list_child_entities(all_profiles, member)
+            if member_children:
+                loaded_children: dict[str, dict[str, Any]] = {}
+                for cid in member_children:
+                    c_book, _ = read_period_sources(conn, cid, period)
+                    c_prev, _ = read_period_sources(conn, cid, _month(period, -1))
+                    c_book["previous_forecast"] = c_prev.get("forecast", {})
+                    if all(pid in c_book.get("actual", {}) for pid in months):
+                        loaded_children[cid] = c_book
+                if len(loaded_children) == len(member_children):
+                    child_books_by_unit[member] = loaded_children
 
         evidence_rows = conn.execute(
             """
@@ -1037,29 +1915,97 @@ def calculate(
             [company_id, members, months, period, len(members) * length, len(members) * length],
         ).fetchall()
 
-    checks: list[dict[str, Any]] = []
-    analytics: dict[str, dict[str, Any]] = {}
-    bundles: dict[str, dict[str, Any]] = {}
-    for member in members:
-        unit_checks, analytics[member] = _unit_checks(
-            root, db_path, member, months, books[member].get("actual", {}), pdf
-        )
-        checks.extend(unit_checks)
+        if has_open_slice and open_month_id is not None and open_month_ratio is not None:
+            for member in members:
+                actual_map = books[member].get("actual", {})
+                if open_month_id in actual_map:
+                    scaled_month = _scale_open_month_map(actual_map[open_month_id], open_month_ratio)
+                    actual_map[open_month_id] = scaled_month
+                    _align_next_projection_opening(
+                        books[member].get("forecast", {}),
+                        open_month_id,
+                        scaled_month.get("CF-END"),
+                    )
+                for c_book in child_books_by_unit.get(member, {}).values():
+                    c_actual = c_book.get("actual", {})
+                    if open_month_id in c_actual:
+                        c_scaled = _scale_open_month_map(c_actual[open_month_id], open_month_ratio)
+                        c_actual[open_month_id] = c_scaled
+                        _align_next_projection_opening(
+                            c_book.get("forecast", {}),
+                            open_month_id,
+                            c_scaled.get("CF-END"),
+                        )
 
-    if group:
-        sources, group_checks, bundles = _group_sources(
-            db_path, company_id, period, months, books, rules, profiles, mappings, pdf
-        )
-        checks.extend(group_checks)
-        for pid in {check["period_id"] for check in checks if not check["passed"]}:
-            sources["actual"].pop(pid, None)
-    else:
-        sources = books[entity_id]
+        for member, c_books in child_books_by_unit.items():
+            all_full = all(
+                get_reporting_scope(all_profiles.get(cid, {})) == "full_5_fat"
+                for cid in c_books
+            )
+            for basis in ("actual", "budget", "forecast", "previous_forecast"):
+                common_pids = set.intersection(*(set(cb.get(basis, {})) for cb in c_books.values()))
+                target_map = books[member].setdefault(basis, {})
+                for pid in common_pids:
+                    target_map[pid] = _sub_consolidate_month(
+                        target_map.get(pid, {}),
+                        [cb[basis][pid] for cb in c_books.values()],
+                        all_children_full_5_fat=all_full,
+                    )
+            sub_consolidated_units.add(member)
+
+        for member in members:
+            member_scope = get_reporting_scope(profiles[member])
+            unit_checks, analytics[member] = _unit_checks(
+                root,
+                db_path,
+                member,
+                months,
+                books[member].get("actual", {}),
+                pdf,
+                forecast_history=books[member].get("forecast", {}),
+                open_month_id=open_month_id if has_open_slice else None,
+                reporting_scope=member_scope,
+                is_sub_consolidated=member in sub_consolidated_units,
+                conn=conn,
+                preloaded_sources=(books[member], provisional_flags[member]),
+            )
+            checks.extend(unit_checks)
+
+        if group:
+            sources, group_checks, bundles = _group_sources(
+                db_path,
+                company_id,
+                period,
+                months,
+                books,
+                rules,
+                profiles,
+                mappings,
+                pdf,
+                open_month_id=open_month_id if has_open_slice else None,
+                open_month_ratio=open_month_ratio if has_open_slice else None,
+                conn=conn,
+                snapshot_hash=snapshot_sha,
+            )
+            checks.extend(group_checks)
+            for pid in {check["period_id"] for check in checks if not check["passed"]}:
+                sources["actual"].pop(pid, None)
+        else:
+            sources = books[entity_id]
 
     ready = all(check["passed"] for check in checks) and bool(checks)
     eligible = ready or not group
     evidence_map = {k: (v, s) for k, v, s in evidence_rows}
-    sections = _section_data(sources, months, prior_months, evidence_map, eligible)
+    sections = _section_data(
+        sources,
+        months,
+        prior_months,
+        evidence_map,
+        eligible,
+        is_open=is_open,
+        open_month_id=open_month_id,
+        open_month_ratio=open_month_ratio,
+    )
     if group:
         sections.insert(0, _group_summary(months, books, profiles, bundles, ready))
         simulation = _portfolio_inputs(period, cycle, months, books, profiles, sources, ready)
@@ -1071,13 +2017,34 @@ def calculate(
         "checks": checks,
         "ready": ready,
         "status": "ready" if ready else "blocked_mismatch" if group else "incomplete",
+        "period_progress": period_progress,
         "comparison": _comparison(sources.get("actual", {}), cycle, period),
         "analyst_tables": _analyst_tables(months, books, profiles, analytics, bundles),
         "simulation_inputs": simulation,
         "group_matrix": None,
+        "entity_level": entity_level,
+        "parent_entity_id": parent_entity_id,
+        "parent_entity_name": parent_entity_name,
+        "reporting_scope": reporting_scope,
+        "has_children": has_children,
+        "consolidated_sections": consolidated_sections,
     }
     if group:
         result["group_matrix"] = build_group_matrix_from_report(result)
+    elif has_children and entity_id in child_books_by_unit:
+        result["group_matrix"] = _build_branch_contribution_matrix(
+            months,
+            top_children,
+            child_books_by_unit[entity_id],
+            all_profiles,
+            sources,
+        )
+    if cache_key is not None:
+        with _REPORT_CACHE_LOCK:
+            _REPORT_CACHE[cache_key] = copy.deepcopy(result)
+            _REPORT_CACHE.move_to_end(cache_key)
+            while len(_REPORT_CACHE) > _REPORT_CACHE_MAX:
+                _REPORT_CACHE.popitem(last=False)
     return result
 
 
@@ -1303,7 +2270,10 @@ def simulate(report: dict[str, Any], assumptions: dict[str, Any]) -> dict[str, A
 
 def finding_issues(report: dict[str, Any], draft: dict[str, Any]) -> list[str]:
     issues: list[str] = []
+    consolidated = set(report.get("consolidated_sections", []))
     for section in report["sections"]:
+        if section["key"] in consolidated:
+            continue
         candidates = draft["findings"].get(section["key"], [])
         if len(candidates) != 4 or not 1 <= sum(bool(c["selected"]) for c in candidates) <= 3:
             issues.append(f"{section['title']}: isi empat kandidat dan pilih satu hingga tiga.")

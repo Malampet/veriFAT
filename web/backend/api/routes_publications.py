@@ -7,6 +7,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import Response
 
 from web.backend.api.deps import (
     AppContext,
@@ -21,9 +22,17 @@ from web.backend.api.deps import (
     require_workspace,
     run_fingerprint,
 )
-from web.backend.api.schemas import PublishRequest
-from web.backend.services.common import digest, pack, reporting_data, utc_now_iso
+from web.backend.api.schemas import PublicationWaNotifyRequest, PublishRequest
+from web.backend.services.bot_bridge import dispatch_publication_wa_notice
+from web.backend.services.common import (
+    digest,
+    load_entity_profiles,
+    pack,
+    reporting_data,
+    utc_now_iso,
+)
 from web.backend.services.duckdb_snapshot import SourceConflict
+from web.backend.services.excel_export import build_publication_xlsx
 from web.backend.services.financial_reports import (
     build_publication_visuals,
     enrich_report_presentation,
@@ -67,6 +76,11 @@ def publish_report(
         )
         if report["status"] == "blocked_mismatch":
             raise HTTPException(422, "Penerbitan konsolidasi diblokir karena selisih antarunit.")
+        if (report.get("period_progress") or {}).get("publish_blocked"):
+            raise HTTPException(
+                422,
+                "Periode berjalan belum tutup buku dan tidak dapat diterbitkan sebagai Laporan Resmi Final.",
+            )
 
         stamp = run_fingerprint(report, draft, rev, bool(run_data["pdf"]))
         mark = max((int(r["id"]) for r in history), default=0)
@@ -232,3 +246,60 @@ def read_publication(
         "draft": item["draft"],
         "receipt": receipt,
     }
+
+
+@router.post("/publications/{pub_id}/notify-wa")
+def notify_publication_whatsapp(
+    pub_id: str,
+    body: PublicationWaNotifyRequest,
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    ws.permit("publish")
+    with ctx.pool.transaction() as conn:
+        try:
+            return dispatch_publication_wa_notice(
+                conn,
+                ctx.root,
+                pub_id=pub_id,
+                scope_key=ws.key,
+                actor=ws.operator.username,
+                wa_distribution_approved=body.wa_distribution_approved,
+                dry_run=body.dry_run,
+                recipient_phone=body.recipient_phone,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from None
+
+
+@router.get("/publications/{pub_id}/export.xlsx")
+def export_publication_xlsx(
+    pub_id: str,
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> Response:
+    with ctx.pool.transaction() as conn:
+        row = conn.execute(
+            """
+            SELECT id, company_id, entity_id, cycle, period_id, version, payload, published_by
+            FROM publications
+            WHERE scope_key = %s AND id = %s
+            """,
+            (ws.key, pub_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Terbitan tidak ditemukan.")
+
+    profiles = load_entity_profiles(ctx.root, ws.company)
+    entity_name = (
+        "Konsolidasi Grup"
+        if ws.entity == ws.company
+        else str(profiles.get(ws.entity, {}).get("entity_name", ws.entity))
+    )
+    xlsx_bytes = build_publication_xlsx(dict(row), entity_name)
+    safe_name = f"veriFAT_{ws.entity}_{ws.period}_v{row['version']}.xlsx"
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )

@@ -9,10 +9,12 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from engine import resolve_entity_dir, resolve_group_dir
+from engine.fat_statements import compute_5_fat_unit_statements
 from engine.group_consolidation_engine import run_group_consolidation
-from engine.sot_fat_5_reports_builder import compute_5_fat_unit_statements
 from web.backend.services.financial_reports import calculate
 from web.backend.tools.seed_2026_jan_sep import (
+    ALL_ENTITY_IDS,
     COMPANY_ID,
     UNIT_IDS,
     _build_weekly_and_daily_series,
@@ -43,7 +45,7 @@ def test_seeded_duckdb_has_three_units_and_complete_12_month_tables(seeded_db: P
                 [COMPANY_ID],
             ).fetchall()
         ]
-        assert entities == list(UNIT_IDS)
+        assert entities == sorted(ALL_ENTITY_IDS)
 
         for basis in ("actual", "budget", "forecast"):
             periods = [
@@ -60,8 +62,9 @@ def test_seeded_duckdb_has_three_units_and_complete_12_month_tables(seeded_db: P
             assert periods == list(ALL_2026_PERIODS), f"Periode {basis} tidak lengkap: {periods}"
 
         assert con.execute("SELECT COUNT(*) FROM fact_ledger_plan_versions").fetchone()[0] > 0
-        assert con.execute("SELECT COUNT(*) FROM fact_tax_evidence").fetchone()[0] == 3 * 12 * 5 * 2
-        assert con.execute("SELECT COUNT(*) FROM fact_spend_monthly").fetchone()[0] == 3 * 12 * 3
+        # 5 entitas full_5_fat (4 unit + bu_04_coffee_pusat) memiliki bukti pajak; cabang pnl_cash_only tidak.
+        assert con.execute("SELECT COUNT(*) FROM fact_tax_evidence").fetchone()[0] == 5 * 12 * 5 * 2
+        assert con.execute("SELECT COUNT(*) FROM fact_spend_monthly").fetchone()[0] == len(ALL_ENTITY_IDS) * 12 * 3
         assert con.execute("SELECT COUNT(*) FROM fact_intercompany_elim WHERE elim_status = 'matched'").fetchone()[0] == 36
         assert con.execute("SELECT COUNT(*) FROM vw_intercompany_mismatch_queue").fetchone()[0] == 0
 
@@ -90,7 +93,11 @@ def test_cash_continuity_sep27_to_sep28_matches_bot_snapshot_exactly(seeded_db: 
                 """,
                 [unit_id],
             ).fetchall()
-            assert len(rows) == 38 + 13
+            # Seluruh 4 unit utama memiliki 51 pekan aktual tanpa celah (termasuk 2026-11-30) hingga 2026-12-18.
+            assert len(rows) == 51
+            assert rows[0][0].isoformat() == "2026-01-01"
+            assert rows[-1][0].isoformat() == "2026-12-14"
+            assert any(r[0].isoformat() == "2026-11-30" for r in rows)
 
             for idx in range(1, len(rows)):
                 prev_closing = rows[idx - 1][5]
@@ -100,9 +107,11 @@ def test_cash_continuity_sep27_to_sep28_matches_bot_snapshot_exactly(seeded_db: 
             by_start = {row[0].isoformat(): row for row in rows}
             sep21_closing = by_start["2026-09-21"][5]
             sep28_db_opening = by_start["2026-09-28"][1]
-            assert sep21_closing == sep28_opening[unit_id]
-            assert sep28_db_opening == sep28_opening[unit_id]
-            assert sep21_closing - sep28_opening[unit_id] == Decimal("0.00")
+            assert sep21_closing == sep28_db_opening
+            if unit_id in sep28_opening:
+                assert sep21_closing == sep28_opening[unit_id]
+                assert sep28_db_opening == sep28_opening[unit_id]
+                assert sep21_closing - sep28_opening[unit_id] == Decimal("0.00")
 
         # Selaras dengan angka spend November 2026 pada snapshot bot.
         for item in snapshot["spend"]:
@@ -137,13 +146,13 @@ def test_all_six_tie_outs_pass_zero_diff_for_jan_to_sep_2026_units(seeded_db: Pa
 
 
 def test_group_consolidation_and_web_finance_ready_for_2026(seeded_db: Path):
-    rules = json.loads((ROOT / "config" / "group" / "intercompany_rules.json").read_text(encoding="utf-8-sig"))
+    rules = json.loads((resolve_group_dir(ROOT) / "intercompany_rules.json").read_text(encoding="utf-8-sig"))
     profiles = {
-        uid: json.loads((ROOT / "config" / "entities" / uid / "unit_driver_profile.json").read_text(encoding="utf-8-sig"))
+        uid: json.loads((resolve_entity_dir(ROOT, uid) / "unit_driver_profile.json").read_text(encoding="utf-8-sig"))
         for uid in UNIT_IDS
     }
     coa_maps = {
-        uid: json.loads((ROOT / "config" / "entities" / uid / "group_coa_map.json").read_text(encoding="utf-8-sig"))
+        uid: json.loads((resolve_entity_dir(ROOT, uid) / "group_coa_map.json").read_text(encoding="utf-8-sig"))
         for uid in UNIT_IDS
     }
 
@@ -161,6 +170,8 @@ def test_group_consolidation_and_web_finance_ready_for_2026(seeded_db: Path):
         assert Decimal(bundle["tie_out_check"]["revenue_tie_out_diff"]) == Decimal("0.00")
 
     for cycle, period_id in (
+        ("monthly", "2026-11"),
+        ("monthly", "2026-12"),
         ("quarterly", "2026-03"),
         ("quarterly", "2026-06"),
         ("quarterly", "2026-09"),

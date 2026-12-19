@@ -1,5 +1,6 @@
 import type {
   DailyCashPoint,
+  MonthlyCashPoint,
   ProfitFlowStep,
   TrendSeriesData,
   WeeklyCashPoint,
@@ -8,7 +9,8 @@ import { esc, fmtDateId, fmtMoney, fmtPercent, parseNumeric, versusClass } from 
 import { encodeChartTip } from "./chart_interact";
 
 export interface CashChartProps {
-  mode: "weekly" | "daily";
+  mode: "monthly" | "weekly" | "daily";
+  monthly?: MonthlyCashPoint[];
   weekly: WeeklyCashPoint[];
   daily: DailyCashPoint[];
   floor14dIdr: string;
@@ -18,23 +20,32 @@ export interface CashChartProps {
 export function renderCashflowChartHtml(props: CashChartProps): string {
   const floorVal = parseNumeric(props.floor14dIdr) ?? 0;
   const points =
-    props.mode === "daily"
-      ? props.daily.slice(-21).map((d) => ({
-          shortLabel: d.date.slice(5),
-          fullLabel: fmtDateId(d.date),
-          balance: parseNumeric(d.closing_balance) ?? 0,
-          inflow: parseNumeric(d.cash_in) ?? 0,
-          outflow: parseNumeric(d.cash_out) ?? 0,
-          net: parseNumeric(d.net_cash) ?? 0,
+    props.mode === "monthly"
+      ? (props.monthly ?? []).slice(-12).map((m) => ({
+          shortLabel: m.month_label.split(" ")[0] || m.period_id.slice(5),
+          fullLabel: m.month_label || m.period_id,
+          balance: parseNumeric(m.closing_balance) ?? 0,
+          inflow: parseNumeric(m.cash_in) ?? 0,
+          outflow: parseNumeric(m.cash_out) ?? 0,
+          net: parseNumeric(m.net_cash) ?? 0,
         }))
-      : props.weekly.slice(-16).map((w) => ({
-          shortLabel: w.week_end_date.slice(5),
-          fullLabel: `${fmtDateId(w.week_start_date)} s.d. ${fmtDateId(w.week_end_date)}`,
-          balance: parseNumeric(w.closing_balance) ?? 0,
-          inflow: parseNumeric(w.cash_in) ?? 0,
-          outflow: parseNumeric(w.cash_out) ?? 0,
-          net: parseNumeric(w.net_cash) ?? 0,
-        }));
+      : props.mode === "daily"
+        ? props.daily.slice(-21).map((d) => ({
+            shortLabel: d.date.slice(5),
+            fullLabel: fmtDateId(d.date),
+            balance: parseNumeric(d.closing_balance) ?? 0,
+            inflow: parseNumeric(d.cash_in) ?? 0,
+            outflow: parseNumeric(d.cash_out) ?? 0,
+            net: parseNumeric(d.net_cash) ?? 0,
+          }))
+        : props.weekly.slice(-16).map((w) => ({
+            shortLabel: w.week_end_date.slice(5),
+            fullLabel: `${fmtDateId(w.week_start_date)} s.d. ${fmtDateId(w.week_end_date)}`,
+            balance: parseNumeric(w.closing_balance) ?? 0,
+            inflow: parseNumeric(w.cash_in) ?? 0,
+            outflow: parseNumeric(w.cash_out) ?? 0,
+            net: parseNumeric(w.net_cash) ?? 0,
+          }));
 
   if (points.length === 0) {
     return `<div class="state-box"><p>Belum ada data deret arus kas pada rentang tanggal ini.</p></div>`;
@@ -119,8 +130,7 @@ export function renderCashflowChartHtml(props: CashChartProps): string {
   const diffFloor = sel.balance - floorVal;
   const diffCls = versusClass(diffFloor, true);
 
-  const tableRows = points
-    .slice(-8)
+  const tableRows = (props.mode === "monthly" ? points : points.slice(-8))
     .map(
       (p) => `<tr><td>${esc(p.fullLabel)}</td><td class="num">${fmtMoney(p.inflow)}</td><td class="num">${fmtMoney(p.outflow)}</td><td class="num">${fmtMoney(p.balance)}</td></tr>`,
     )

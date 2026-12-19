@@ -302,7 +302,7 @@ def test_actuals_sources_csv_xlsx_coa_mapping_and_commit(api_env: dict[str, Any]
     isolated_db = api_env["db"]
     base = f"/api/v1/sources/{COMPANY_ID}/bu_01_fnb"
 
-    # 1. Status awal dummy_seeded aktif dan memuat 4 konektor.
+    # 1. Status awal dummy_seeded aktif dan memuat 6 konektor (termasuk Opsi 1 & Opsi 4).
     s0 = admin.get(base)
     assert s0.status_code == 200, s0.text
     body0 = s0.json()
@@ -310,6 +310,8 @@ def test_actuals_sources_csv_xlsx_coa_mapping_and_commit(api_env: dict[str, Any]
     assert {c["source_type"] for c in body0["available_connectors"]} == {
         "dummy_seeded",
         "spreadsheet_upload",
+        "google_sheets_live",
+        "local_folder_sync",
         "accurate_online",
         "mekari_jurnal",
     }

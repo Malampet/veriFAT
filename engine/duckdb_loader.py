@@ -57,7 +57,7 @@ VALID_SOURCE_DOMAINS = ("treasury", "spend_ap", "fpa_reporting", "source_book")
 VALID_NORMAL_SIGNS = ("debit", "credit", "positive", "negative")
 VALID_AGGREGATION_RULES = ("sum", "ending_balance", "derived")
 
-ENTITY_ID_PATTERN = re.compile(r"^bu_[0-9]{2,3}(_[a-z0-9]+)?$")
+ENTITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
 PERIOD_ID_PATTERN = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2]|Q[1-4]|FY)$")
 ACCOUNT_CODE_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9._-]{1,31}$")
 CURRENCY_CODE_PATTERN = re.compile(r"^[A-Z]{3}$")
@@ -745,6 +745,26 @@ def build_idempotency_key(
     return f"idem_{entity_id}_{source_domain}_{period_id}_{digest}".lower()
 
 
+def ensure_duckdb_hierarchy_columns(dconn: Any) -> None:
+    """Menambahkan kolom hierarki 3 tingkat pada dim_entity secara idempoten untuk berkas DuckDB lama."""
+    existing = {
+        str(r[0]).lower()
+        for r in dconn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'dim_entity'"
+        ).fetchall()
+    }
+    if not existing:
+        return
+    if "entity_level" not in existing:
+        dconn.execute("ALTER TABLE dim_entity ADD COLUMN entity_level VARCHAR DEFAULT 'unit'")
+        dconn.execute("UPDATE dim_entity SET entity_level = 'unit' WHERE entity_level IS NULL")
+    if "parent_entity_id" not in existing:
+        dconn.execute("ALTER TABLE dim_entity ADD COLUMN parent_entity_id VARCHAR")
+    if "reporting_scope" not in existing:
+        dconn.execute("ALTER TABLE dim_entity ADD COLUMN reporting_scope VARCHAR DEFAULT 'full_5_fat'")
+        dconn.execute("UPDATE dim_entity SET reporting_scope = 'full_5_fat' WHERE reporting_scope IS NULL")
+
+
 def init_verifat_history_db(
     db_path: str | Path,
     ddl_path: str | Path | None = None,
@@ -764,6 +784,7 @@ def init_verifat_history_db(
     conn = db_module.connect(str(target_db))
     try:
         conn.execute(sql_script)
+        ensure_duckdb_hierarchy_columns(conn)
         tables = {
             row[0]
             for row in conn.execute(
@@ -803,9 +824,18 @@ def upsert_dim_entity(conn: Any, entity_record: Mapping[str, Any]) -> None:
     if not ENTITY_ID_PATTERN.match(entity_id):
         raise ValueError(f"Format entity_id tidak valid: {entity_id!r}")
 
+    ensure_duckdb_hierarchy_columns(conn)
     company_id = str(entity_record["company_id"]).strip()
     entity_name = str(entity_record.get("entity_name", entity_id)).strip()
     sector = str(entity_record.get("sector", "other_sector")).strip()
+    entity_level = str(entity_record.get("entity_level", "unit")).strip().lower() or "unit"
+    if entity_level not in ("group", "unit", "branch"):
+        raise ValueError(f"Tingkat entitas tidak valid: {entity_level!r}")
+    parent_raw = entity_record.get("parent_entity_id")
+    parent_entity_id = str(parent_raw).strip() if parent_raw else None
+    reporting_scope = str(entity_record.get("reporting_scope", "full_5_fat")).strip().lower() or "full_5_fat"
+    if reporting_scope not in ("full_5_fat", "pnl_cash_only"):
+        raise ValueError(f"Cakupan laporan entitas tidak valid: {reporting_scope!r}")
     currency_code = str(entity_record.get("currency_code", "IDR")).strip()
     fiscal_year_start_month = int(entity_record.get("fiscal_year_start_month", 1))
     is_active = bool(entity_record.get("is_active", True))
@@ -822,6 +852,9 @@ def upsert_dim_entity(conn: Any, entity_record: Mapping[str, Any]) -> None:
             company_id,
             entity_name,
             sector,
+            entity_level,
+            parent_entity_id,
+            reporting_scope,
             currency_code,
             fiscal_year_start_month,
             is_active,
@@ -829,11 +862,14 @@ def upsert_dim_entity(conn: Any, entity_record: Mapping[str, Any]) -> None:
             config_sha256,
             updated_at_utc
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (entity_id) DO UPDATE SET
             company_id = excluded.company_id,
             entity_name = excluded.entity_name,
             sector = excluded.sector,
+            entity_level = excluded.entity_level,
+            parent_entity_id = excluded.parent_entity_id,
+            reporting_scope = excluded.reporting_scope,
             currency_code = excluded.currency_code,
             fiscal_year_start_month = excluded.fiscal_year_start_month,
             is_active = excluded.is_active,
@@ -846,6 +882,9 @@ def upsert_dim_entity(conn: Any, entity_record: Mapping[str, Any]) -> None:
             company_id,
             entity_name,
             sector,
+            entity_level,
+            parent_entity_id,
+            reporting_scope,
             currency_code,
             fiscal_year_start_month,
             is_active,
@@ -1526,6 +1565,8 @@ def fetch_entity_monthly_series(
     basis_type: str = "actual",
     start_period_id: str | None = None,
     end_period_id: str | None = None,
+    *,
+    conn: Any = None,
 ) -> list[dict[str, Any]]:
     """Membaca deret buku besar bulanan satu entitas dari DuckDB dalam mode baca saja."""
     if basis_type not in VALID_BASIS_TYPES:
@@ -1560,11 +1601,13 @@ def fetch_entity_monthly_series(
         ORDER BY period_date ASC, group_account_code ASC, local_account_code ASC
     """
 
-    conn = open_readonly_connection(db_path)
+    owns_conn = conn is None
+    active_conn = open_readonly_connection(db_path) if owns_conn else conn
     try:
-        rows = conn.execute(query, params).fetchall()
+        rows = active_conn.execute(query, params).fetchall()
     finally:
-        conn.close()
+        if owns_conn:
+            active_conn.close()
 
     return [
         {
@@ -1655,6 +1698,8 @@ def fetch_entity_cash_runway(
     db_path: str | Path,
     entity_id: str,
     period_id: str | None = None,
+    *,
+    conn: Any = None,
 ) -> list[dict[str, Any]]:
     """Membaca riwayat kas mingguan dan indikator runway satu entitas secara baca saja."""
     clauses = ["entity_id = ?"]
@@ -1681,11 +1726,13 @@ def fetch_entity_cash_runway(
         ORDER BY week_start_date ASC, data_status ASC
     """
 
-    conn = open_readonly_connection(db_path)
+    owns_conn = conn is None
+    active_conn = open_readonly_connection(db_path) if owns_conn else conn
     try:
-        rows = conn.execute(query, params).fetchall()
+        rows = active_conn.execute(query, params).fetchall()
     finally:
-        conn.close()
+        if owns_conn:
+            active_conn.close()
 
     return [
         {

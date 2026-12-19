@@ -146,6 +146,19 @@ class Neraca3P(BaseModel):
     row_labels: dict[str, str] = Field(default_factory=dict)
 
 
+class PeriodProgress(StrictModel):
+    is_open: bool
+    mode: Literal["FINAL", "MTD", "QTD", "YTD"]
+    as_of: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    period_start: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    period_end: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    elapsed_days: int = Field(ge=0)
+    total_days: int = Field(ge=1)
+    progress_ratio: Annotated[str, StringConstraints(pattern=r"^\d+\.\d{4}$")]
+    publish_blocked: bool
+    message: str = ""
+
+
 class ReportRow(BaseModel):
     model_config = ConfigDict(extra="allow", allow_inf_nan=False)
 
@@ -157,6 +170,14 @@ class ReportRow(BaseModel):
     prior: Money | None = None
     budget: Money | None = None
     delta: Money | None = None
+    prorata_budget: Money | None = None
+    prorata_bva: Money | None = None
+    prorata_bva_pct: Money | None = None
+    prorata_forecast: Money | None = None
+    prorata_fva: Money | None = None
+    prorata_fva_pct: Money | None = None
+    eac: Money | None = None
+    is_provisional_accrual: bool | None = None
 
 
 class AnalyzeFindingsRequest(StrictModel):
@@ -304,10 +325,23 @@ class CoaMappingOverrideInput(StrictModel):
 
 
 class UpdateSourceModeRequest(StrictModel):
-    source_type: Literal["dummy_seeded", "spreadsheet_upload", "accurate_online", "mekari_jurnal"]
+    source_type: Literal[
+        "dummy_seeded",
+        "spreadsheet_upload",
+        "google_sheets_live",
+        "local_folder_sync",
+        "accurate_online",
+        "mekari_jurnal",
+    ]
     profile_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     coa_overrides: list[CoaMappingOverrideInput] = Field(default_factory=list, max_length=200)
+    service_account_json: str | None = Field(default=None, max_length=16_000)
+
+
+class LiveSourceSyncRequest(StrictModel):
+    source_type: Literal["google_sheets_live", "local_folder_sync"] | None = None
+    test_only: bool = False
 
 
 class UploadPreviewRequest(StrictModel):
@@ -332,3 +366,251 @@ class ErpSyncRequest(StrictModel):
     source_type: Literal["accurate_online", "mekari_jurnal"] | None = None
     period_id: PeriodId = "2026-09"
     action: Literal["check_connection", "fetch_coa", "fetch_trial_balance"] = "check_connection"
+
+
+class BotInvoiceDraftRequest(StrictModel):
+    company_id: Text
+    entity_id: Text
+    invoice_number: Text
+    supplier_name: Text
+    item_name: Text
+    item_category: str = Field("Bahan Baku", max_length=80)
+    purchase_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    term_days: int = Field(14, ge=0, le=365)
+    due_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    amount_idr: Money
+    confidence: float = Field(0.0, ge=0.0, le=1.0)
+    source_channel: str = Field("whatsapp_ocr", max_length=48)
+    delivery_key: str | None = Field(default=None, max_length=160)
+
+
+class InvoiceDraftDecisionRequest(StrictModel):
+    action: Literal["approve", "reject"]
+    note: str = Field("", max_length=240)
+
+
+class PublicationWaNotifyRequest(StrictModel):
+    wa_distribution_approved: bool = False
+    dry_run: bool = True
+    recipient_phone: str | None = Field(default=None, max_length=40)
+
+
+class DemoLoginRequest(StrictModel):
+    role: Literal["cfo", "analyst"] = "cfo"
+
+
+class AdminScopeGrantInput(StrictModel):
+    entity_id: Text
+    is_group_scope: bool = False
+    permissions: list[Literal["read", "edit", "approve", "run", "publish"]] = Field(min_length=1, max_length=5)
+
+
+class AdminCreateUserRequest(StrictModel):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    password: str = Field(min_length=6, max_length=128)
+    scopes: list[AdminScopeGrantInput] = Field(min_length=1, max_length=20)
+
+
+class AdminUpdateUserRequest(StrictModel):
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    is_active: bool | None = None
+    scopes: list[AdminScopeGrantInput] | None = Field(default=None, min_length=1, max_length=20)
+
+
+class AdminUpsertEntityRequest(StrictModel):
+    entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")]
+    entity_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    sector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+    min_cash_floor_days: int = Field(14, ge=14, le=180)
+    entity_level: Literal["unit", "branch"] = "unit"
+    parent_entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")] | None = None
+    reporting_scope: Literal["full_5_fat", "pnl_cash_only"] = "full_5_fat"
+    wa_aliases: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=64)]] = Field(
+        default_factory=list, max_length=20
+    )
+    erp_branch_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+    is_active: bool = True
+
+
+class OnboardingEntityInput(StrictModel):
+    entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")]
+    entity_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    sector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)] = "other_sector"
+    min_cash_floor_days: int = Field(14, ge=14, le=180)
+    entity_level: Literal["unit", "branch"] = "unit"
+    parent_entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")] | None = None
+    reporting_scope: Literal["full_5_fat", "pnl_cash_only"] = "full_5_fat"
+    wa_aliases: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=64)]] = Field(
+        default_factory=list, max_length=20
+    )
+    erp_branch_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+
+
+class OnboardingBootstrapRequest(StrictModel):
+    company_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")]
+    company_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    currency_code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Z]{3}$")] = "IDR"
+    fiscal_year_start_month: int = Field(1, ge=1, le=12)
+    admin_username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    admin_full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    admin_password: str = Field(min_length=6, max_length=128)
+    entities: list[OnboardingEntityInput] = Field(min_length=1, max_length=50)
+
+
+class OAuthStartRequest(StrictModel):
+    mode: Literal["live", "sandbox"] = "sandbox"
+    redirect_uri: str = Field("http://127.0.0.1:8770/oauth/callback", max_length=300)
+
+
+class OAuthCompleteRequest(StrictModel):
+    state: Text
+    code: str = Field("sandbox-code", max_length=256)
+    redirect_uri: str = Field("http://127.0.0.1:8770/oauth/callback", max_length=300)
+
+
+class ArInvoiceUpsertRequest(StrictModel):
+    invoice_id: Text
+    customer_name: Text
+    invoice_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    due_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+    amount_idr: Money
+    paid_idr: Money = "0.00"
+
+
+class BankStatementImportRequest(StrictModel):
+    source_format: Literal["auto", "csv", "mt940"] = "auto"
+    content_text: str = Field(min_length=10, max_length=2_000_000)
+
+
+class BankReconMatchRequest(StrictModel):
+    statement_line_id: Text
+    target_type: Literal["ar", "ap", "manual"] = "manual"
+    target_ref: str = Field("", max_length=120)
+    status: Literal["confirmed", "unmatched"] = "confirmed"
+
+
+class CloseChecklistStepRequest(StrictModel):
+    status: Literal["pending", "done", "blocked"]
+    note: str = Field("", max_length=240)
+
+
+class NotificationActionRequest(StrictModel):
+    action: Literal["mark_read", "resolve", "snooze"]
+    snooze_hours: int = Field(24, ge=1, le=168)
+
+
+class AlertRuleItemInput(StrictModel):
+    rule_key: Literal[
+        "ap_due_urgent",
+        "ar_due_urgent",
+        "cash_floor_warning",
+        "spend_price_spike",
+        "daily_digest",
+    ]
+    enabled: bool = True
+    schedule_wib: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "08:00"
+    threshold_days: int | None = Field(default=None, ge=0, le=90)
+    threshold_pct: PctNumber | None = None
+    channels: list[Literal["web", "whatsapp"]] = Field(default_factory=lambda: ["web", "whatsapp"], min_length=1, max_length=2)
+
+
+class AlertRulesUpdateRequest(StrictModel):
+    rules: list[AlertRuleItemInput] = Field(min_length=1, max_length=10)
+
+
+class AlertEvaluateRequest(StrictModel):
+    dispatch_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+    send_whatsapp: bool = False
+    dry_run: bool = True
+
+
+WaRecipientRoleProfile = Literal["auto", "executive", "unit_manager", "branch_head"]
+
+
+class WhatsappBindingRequest(StrictModel):
+    whatsapp_e164: Annotated[str, StringConstraints(strip_whitespace=True, min_length=9, max_length=24)]
+
+
+class AdminWhatsappBindingRequest(WhatsappBindingRequest):
+    recipient_role_profile: WaRecipientRoleProfile | None = None
+    digest_daily_cash: bool | None = None
+    digest_urgent_bills: bool | None = None
+    digest_weekly_cash: bool | None = None
+    digest_monthly_report: bool | None = None
+
+
+class AdminWhatsappPreferencesRequest(StrictModel):
+    recipient_role_profile: WaRecipientRoleProfile | None = None
+    digest_daily_cash: bool | None = None
+    digest_urgent_bills: bool | None = None
+    digest_weekly_cash: bool | None = None
+    digest_monthly_report: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> AdminWhatsappPreferencesRequest:
+        if (
+            self.recipient_role_profile is None
+            and self.digest_daily_cash is None
+            and self.digest_urgent_bills is None
+            and self.digest_weekly_cash is None
+            and self.digest_monthly_report is None
+        ):
+            raise ValueError("Sertakan minimal satu preferensi WhatsApp untuk diperbarui.")
+        return self
+
+
+class WhatsappIncomingRequest(StrictModel):
+    sender_phone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=9, max_length=24)]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+    audio_base64: str | None = Field(default=None, max_length=14_000_000)
+    audio_transcript_stub: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+    entity_id: str | None = Field(default=None, max_length=96)
+    period_id: PeriodId | None = None
+
+    @model_validator(mode="after")
+    def validate_message_or_audio(self) -> WhatsappIncomingRequest:
+        if not (self.message or self.audio_base64 or self.audio_transcript_stub):
+            raise ValueError("Sertakan message, audio_base64, atau audio_transcript_stub.")
+        return self
+
+
+class AdminSyncNowRequest(StrictModel):
+    entity_id: str | None = Field(default=None, max_length=96)
+
+
+class AdminLlmConfigRequest(StrictModel):
+    provider: Literal["gemini", "ollama", "deterministic"]
+    model_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
+    api_key: str | None = Field(default=None, max_length=256)
+    clear_api_key: bool = False
+    base_url: str = Field("", max_length=256)
+    timeout_sec: int = Field(15, ge=3, le=120)
+    max_daily_calls: int = Field(250, ge=0, le=100000)
+
+
+class AdminLlmTestRequest(StrictModel):
+    provider: Literal["gemini", "ollama", "deterministic"] | None = None
+    model_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
+    api_key: str | None = Field(default=None, max_length=256)
+    base_url: str | None = Field(default=None, max_length=256)
+    timeout_sec: int | None = Field(default=None, ge=3, le=60)
+
+
+class AdminSchedulerSettingsRequest(StrictModel):
+    enabled: bool = True
+    send_whatsapp_live: bool = True
+    sync_interval_minutes: int = Field(30, ge=15, le=60)
+    weekly_enabled: bool = True
+    weekly_day_of_week: int = Field(1, ge=1, le=7)
+    weekly_time_wib: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "08:00"
+    monthly_enabled: bool = True
+    monthly_day_of_month: int = Field(1, ge=1, le=28)
+    monthly_time_wib: Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")] = "08:30"
+
+
+class AdminSchedulerRunNowRequest(StrictModel):
+    job_type: Literal["sync", "daily_alerts", "weekly_digest", "monthly_digest"]
+    entity_id: str | None = Field(default=None, max_length=96)
+    dry_run: bool = True

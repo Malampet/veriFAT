@@ -44,6 +44,7 @@ class AccountingSyncCatalogProvider:
         *,
         company_id: str,
         entities: Mapping[str, str],
+        pg_dsn: str | None = None,
         sync_hook: Callable[[date], None] | None = None,
         sync_command: Sequence[str] | None = None,
         sync_timeout_sec: int = 60,
@@ -51,12 +52,14 @@ class AccountingSyncCatalogProvider:
         self.db_path = Path(db_path)
         self.company_id = company_id
         self.entities = dict(entities)
+        self.pg_dsn = (pg_dsn or "").strip() or None
         self._sync_hook = sync_hook
         self._sync_command = tuple(sync_command) if sync_command else None
         self._sync_timeout_sec = max(5, int(sync_timeout_sec))
         self._last_synced: date | None = None
         self._last_mtime_ns: int | None = None
         self._last_sync_error: str | None = None
+        self._pg_publications_count: int = 0
         self._cached_catalog: dict[Any, Any] = {}
 
     @property
@@ -158,15 +161,87 @@ class AccountingSyncCatalogProvider:
 
         return rows
 
+    def _read_postgres_publications(self) -> list[dict[str, Any]]:
+        if not self.pg_dsn or not self.entities:
+            self._pg_publications_count = 0
+            return []
+        try:
+            import json
+            import psycopg
+        except ImportError:
+            self._pg_publications_count = 0
+            return []
+
+        entity_ids = list(self.entities.keys())
+        rows: list[dict[str, Any]] = []
+        try:
+            with psycopg.connect(self.pg_dsn, connect_timeout=5) as conn:
+                cur = conn.execute(
+                    """
+                    SELECT DISTINCT ON (entity_id, period_id)
+                           entity_id, period_id, version, payload
+                    FROM publications
+                    WHERE company_id = %s
+                      AND cycle = 'monthly'
+                      AND entity_id = ANY(%s)
+                    ORDER BY entity_id, period_id, version DESC
+                    """,
+                    (self.company_id, entity_ids),
+                )
+                for entity_id, period_id, version, payload_raw in cur.fetchall():
+                    payload = payload_raw if isinstance(payload_raw, dict) else json.loads(payload_raw)
+                    report = payload.get("report") or {}
+                    sections = report.get("sections") or {}
+
+                    def _val(sec: str, key: str) -> str:
+                        sec_rows: list[Any] = []
+                        if isinstance(sections, dict):
+                            sec_rows = list(sections.get(sec) or ())
+                        elif isinstance(sections, list):
+                            for sec_obj in sections:
+                                if isinstance(sec_obj, dict) and sec_obj.get("key") == sec:
+                                    sec_rows = list(sec_obj.get("rows") or ())
+                                    break
+                        for item in sec_rows:
+                            if isinstance(item, dict) and item.get("key") == key and item.get("value") is not None:
+                                return str(item["value"])
+                        return "0.00"
+
+                    scope = {
+                        "company_id": self.company_id,
+                        "entity_id": str(entity_id),
+                        "entity_name": self.entities[str(entity_id)],
+                        "cadence": "monthly",
+                        "period": str(period_id),
+                    }
+                    raw_metrics = {
+                        "revenue": _val("Laba_Rugi", "revenue"),
+                        "cogs": _val("Laba_Rugi", "cogs"),
+                        "opex": _val("Laba_Rugi", "opex"),
+                        "net_income": _val("Laba_Rugi", "net_income"),
+                        "ending_cash": _val("Arus_Kas", "ending_cash"),
+                        "publication_version": int(version),
+                    }
+                    rows.append({**scope, "demo": {**scope, "source": "monthly_reports", **raw_metrics}})
+        except Exception as exc:
+            self._last_sync_error = f"pg_publications:{type(exc).__name__}"
+            LOG.warning("Gagal membaca arsip terbitan PostgreSQL Web (%s).", type(exc).__name__)
+            self._pg_publications_count = 0
+            return []
+
+        self._pg_publications_count = len(rows)
+        return rows
+
     def sync_until(self, target_date: date) -> bool:
         date_advanced = self._last_synced is None or target_date > self._last_synced
         if date_advanced:
             self._run_external_sync(target_date)
         current_mtime = self.db_path.stat().st_mtime_ns if self.db_path.exists() else None
-        needs_reload = date_advanced or current_mtime != self._last_mtime_ns
+        needs_reload = date_advanced or current_mtime != self._last_mtime_ns or bool(self.pg_dsn)
         if not needs_reload:
             return False
         rows = self._read_duckdb_rows()
+        rows.extend(self._read_postgres_publications())
         self._cached_catalog = index_sources(rows)
         self._last_synced = target_date
         self._last_mtime_ns = current_mtime
@@ -180,6 +255,8 @@ class AccountingSyncCatalogProvider:
             "source_kind": self.source_kind,
             "db_path": str(self.db_path),
             "db_exists": self.db_path.exists(),
+            "pg_connected": bool(self.pg_dsn),
+            "pg_publications_synced": self._pg_publications_count,
             "last_synced_date": self._last_synced.isoformat() if self._last_synced else None,
             "catalog_entries": len(self._cached_catalog),
             "last_sync_error": self._last_sync_error,

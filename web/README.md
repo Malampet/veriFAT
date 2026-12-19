@@ -66,15 +66,27 @@ Tambahkan operator sesuai cakupan unit dan hak akses (`read`, `edit`, `approve`,
   --permissions read edit run
 ```
 
-## 4. Membangun Antarmuka dan Menyalakan Server Web
+## 4. Menyalakan Paket Terpadu (PostgreSQL, GoWA, dan Server Web)
+
+Gunakan satu skrip operasional terpadu agar PostgreSQL, gateway WhatsApp GoWA (`veriFAT-bot`), dan server `veriFAT Web` selalu menyala bersamaan dengan konfigurasi dari `web/infra/.env`:
 
 ```powershell
 npm --prefix web/frontend install
 npm --prefix web/frontend run build
-& $pythonVerifat -m uvicorn web.backend.app:app --host 127.0.0.1 --port 8765
+.\web\infra\start-verifat.ps1
 ```
 
-Buka `http://127.0.0.1:8765` pada peramban dan masuk menggunakan nama pengguna serta kata sandi operator yang telah dibuat.
+Gunakan parameter `-Background` untuk menjalankan server di latar belakang (log tersimpan di `state/verifat-web.log` dan `state/verifat-web.err.log`), lalu periksa `http://127.0.0.1:8770/api/v1/health` untuk memantau status PostgreSQL, DuckDB, dan `whatsapp_bot`.
+
+Untuk menghentikan server web gunakan:
+
+```powershell
+.\web\infra\stop-verifat.ps1
+```
+
+Tambahkan `-StopDocker` apabila ingin turut menghentikan kontainer `postgres` dan `gowa`.
+
+Buka `http://127.0.0.1:8770` pada peramban dan masuk menggunakan nama pengguna serta kata sandi operator. Status koneksi gateway WhatsApp dapat dipantau langsung dari menu Admin pada tab **Pengingat & WA**.
 
 ## 5. Tiga Ruang Kerja Utama
 
@@ -100,6 +112,6 @@ npm --prefix web/frontend run test:e2e
 ```
 
 Acuan tambahan:
+- Pusat 4 Dokumen SOT (`PRD`, `DESIGN_SYSTEM`, `ARCHITECTURE`, `AGENTS`): [docs/sot/README.md](../docs/sot/README.md)
 - Kontrak API OpenAPI 3.1: [web/contracts/openapi.yaml](contracts/openapi.yaml)
-- Prosedur perbandingan paritas terhadap Google Sheets: [web/PARITAS.md](PARITAS.md)
 - Piagam operasional inti: [AGENTS.md](../AGENTS.md)

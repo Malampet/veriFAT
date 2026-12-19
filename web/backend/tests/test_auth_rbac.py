@@ -60,7 +60,15 @@ def test_login_session_logout_and_security_headers(api_env: dict[str, Any]):
     sess = anon.get("/api/v1/session", headers=headers)
     assert sess.status_code == 200
     scopes = sess.json()["scopes"]
-    assert {s["entity_id"] for s in scopes} == {"bu_01_fnb", "bu_02_retail", "bu_03_services", COMPANY_ID}
+    assert {s["entity_id"] for s in scopes} == {
+        "bu_01_fnb",
+        "bu_02_retail",
+        "bu_03_services",
+        "bu_04_coffee",
+        "bu_04_coffee_pusat",
+        "bu_04_coffee_selatan",
+        COMPANY_ID,
+    }
 
     logout = anon.post("/api/v1/auth/logout", headers=headers)
     assert logout.status_code == 200 and logout.json()["revoked"] is True

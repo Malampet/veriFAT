@@ -96,37 +96,71 @@ def validate_package(root: Path) -> list[str]:
     for filename, kind in TEMPLATES.items():
         check(root / "config/templates" / filename, kind)
 
-    entities = {}
-    local_maps = {}
-    for folder in sorted((root / "config/entities").glob("*/")):
-        profile = check(folder / "unit_driver_profile.json", "unit-driver-profile")
-        mapping = check(folder / "group_coa_map.json", "group-coa-map")
-        if not profile or not mapping:
-            continue
-        if profile["entity_id"] != folder.name or mapping["entity_id"] != folder.name or profile["company_id"] != mapping["company_id"]:
-            errors.append(f"{folder}: identitas konfigurasi unit berbeda.")
-        entities[folder.name] = profile
-        local_maps[folder.name] = mapping
+    def validate_config_bundle(cfg_root: Path, label: str) -> None:
+        entities_dir = cfg_root / "entities"
+        group_dir = cfg_root / "group"
+        entities: dict[str, dict] = {}
+        local_maps: dict[str, dict] = {}
+        if entities_dir.is_dir():
+            for folder in sorted(entities_dir.glob("*/")):
+                if not folder.is_dir():
+                    continue
+                profile = check(folder / "unit_driver_profile.json", "unit-driver-profile")
+                mapping = check(folder / "group_coa_map.json", "group-coa-map")
+                if not profile or not mapping:
+                    continue
+                if profile["entity_id"] != folder.name or mapping["entity_id"] != folder.name or profile["company_id"] != mapping["company_id"]:
+                    errors.append(f"{label}/{folder.name}: identitas konfigurasi entitas berbeda.")
+                entities[folder.name] = profile
+                local_maps[folder.name] = mapping
 
-    group = root / "config/group"
-    if any(group.glob("*.json")):
-        chart = check(group / "group_consolidation_map.json", "group-consolidation-map")
-        rules = check(group / "intercompany_rules.json", "intercompany-rules")
-        if chart and rules:
-            codes = {r["group_account_code"] for r in chart["canonical_accounts"]}
-            if rules["company_id"] != chart["company_id"]:
-                errors.append(f"{group}: induk pada aturan dan bagan akun berbeda.")
-            for eid in rules["group_scope_entity_ids"]:
-                unit = entities.get(eid)
-                if not unit or unit["company_id"] != rules["company_id"] or unit["currency_code"] != rules["currency_code"]:
-                    errors.append(f"{group}: konfigurasi unit {eid} belum sesuai induk atau mata uang.")
-                if eid in local_maps:
-                    mapping = local_maps[eid]
+        # Validasi hierarki maksimal 3 tingkat (group -> unit -> branch) tanpa siklus.
+        for eid, prof in entities.items():
+            level = str(prof.get("entity_level") or "unit")
+            parent_id = prof.get("parent_entity_id")
+            if level == "branch":
+                if not parent_id or parent_id == eid:
+                    errors.append(f"{label}/{eid}: cabang wajib menunjuk parent_entity_id unit induk yang sah.")
+                    continue
+                parent = entities.get(parent_id)
+                if not parent:
+                    errors.append(f"{label}/{eid}: induk cabang {parent_id} tidak ditemukan.")
+                    continue
+                if parent["company_id"] != prof["company_id"]:
+                    errors.append(f"{label}/{eid}: induk cabang {parent_id} berbeda perusahaan.")
+                if str(parent.get("entity_level") or "unit") != "unit":
+                    errors.append(f"{label}/{eid}: induk cabang {parent_id} harus bertingkat unit (maksimal 3 tingkat).")
+            elif parent_id:
+                errors.append(f"{label}/{eid}: entitas tingkat {level} tidak boleh memiliki parent_entity_id.")
+
+        if group_dir.is_dir() and any(group_dir.glob("*.json")):
+            chart = check(group_dir / "group_consolidation_map.json", "group-consolidation-map")
+            rules = check(group_dir / "intercompany_rules.json", "intercompany-rules")
+            if chart and rules:
+                codes = {r["group_account_code"] for r in chart["canonical_accounts"]}
+                if rules["company_id"] != chart["company_id"]:
+                    errors.append(f"{group_dir}: induk pada aturan dan bagan akun berbeda.")
+                for eid in rules["group_scope_entity_ids"]:
+                    unit = entities.get(eid)
+                    if not unit or unit["company_id"] != rules["company_id"] or unit["currency_code"] != rules["currency_code"]:
+                        errors.append(f"{group_dir}: konfigurasi unit {eid} belum sesuai induk atau mata uang.")
+                    elif str(unit.get("entity_level") or "unit") != "unit":
+                        errors.append(f"{group_dir}: group_scope_entity_ids tidak boleh memuat entitas tingkat cabang ({eid}).")
+                    if eid in local_maps:
+                        mapping = local_maps[eid]
+                        if mapping["group_chart_version"] != chart["group_chart_version"] or any(m["group_account_code"] not in codes for m in mapping["mappings"]):
+                            errors.append(f"{eid}: bagan akun unit tidak sesuai bagan grup.")
+                for eid, mapping in local_maps.items():
                     if mapping["group_chart_version"] != chart["group_chart_version"] or any(m["group_account_code"] not in codes for m in mapping["mappings"]):
-                        errors.append(f"{eid}: bagan akun unit tidak sesuai bagan grup.")
-            for rule in rules["rules"]:
-                if {rule["seller_group_account"], rule["buyer_group_account"]} - codes:
-                    errors.append(f"{group}: akun aturan {rule['rule_id']} tidak terdaftar.")
+                        errors.append(f"{label}/{eid}: bagan akun entitas tidak sesuai bagan grup.")
+                for rule in rules["rules"]:
+                    if {rule["seller_group_account"], rule["buyer_group_account"]} - codes:
+                        errors.append(f"{group_dir}: akun aturan {rule['rule_id']} tidak terdaftar.")
+
+    validate_config_bundle(root / "config", "config")
+    demo_cfg = root / "fixtures" / "demo" / "config"
+    if demo_cfg.is_dir():
+        validate_config_bundle(demo_cfg, "fixtures/demo/config")
 
     for path in sorted((root / "state/learning").glob("*.json")):
         if not path.name.endswith("_instincts.json"):

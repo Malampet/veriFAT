@@ -16,6 +16,7 @@ import duckdb
 
 from engine import compute_file_sha256, format_money
 
+_SHA256_CACHE_MAX = 32
 _SHA256_CACHE: dict[tuple[str, int, int], str] = {}
 _SHA256_LOCK = Lock()
 
@@ -30,17 +31,25 @@ def _cached_file_sha256(db_path: Path) -> str:
         return cached
     computed = compute_file_sha256(resolved)
     with _SHA256_LOCK:
+        stale = [k for k in _SHA256_CACHE if k[0] == key[0] and k != key]
+        for k in stale:
+            _SHA256_CACHE.pop(k, None)
+        if len(_SHA256_CACHE) >= _SHA256_CACHE_MAX:
+            _SHA256_CACHE.clear()
         _SHA256_CACHE[key] = computed
     return computed
 
 
 def invalidate_file_sha256_cache(db_path: Path) -> None:
-    """Menghapus cache sidik jari berkas DuckDB setelah penulisan versi baru."""
+    """Menghapus cache sidik jari berkas DuckDB dan laporan deterministik setelah penulisan versi baru."""
     resolved = str(db_path.resolve())
     with _SHA256_LOCK:
         stale = [k for k in _SHA256_CACHE if k[0] == resolved]
         for k in stale:
             _SHA256_CACHE.pop(k, None)
+    from web.backend.services.financial_reports import invalidate_report_cache
+
+    invalidate_report_cache()
 
 
 class SourceConflict(ValueError):
@@ -50,7 +59,9 @@ class SourceConflict(ValueError):
 def ledger_rows(path: Path, company_id: str, entity_id: str, period_id: str) -> list[dict[str, str]]:
     if entity_id == company_id:
         return []
-    with duckdb.connect(str(path), read_only=True) as conn:
+    from web.backend.services.duckdb_sync_worker import duckdb_read_guard
+
+    with duckdb_read_guard(path), duckdb.connect(str(path), read_only=True) as conn:
         rows = conn.execute(
             """
             SELECT f.local_account_code, f.counterparty_entity_id, f.group_account_code, f.amount_decimal
@@ -91,23 +102,25 @@ def adjusted_book(
     if not db_path.is_file():
         raise FileNotFoundError(f"Buku DuckDB belum tersedia: {db_path}")
 
+    from web.backend.services.duckdb_sync_worker import duckdb_read_guard
+
     if not approved_changes and not proposed:
-        with duckdb.connect(str(db_path), read_only=True):
+        with duckdb_read_guard(db_path):
             if Path(str(db_path) + ".wal").exists():
                 raise SourceConflict("Impor buku masih berjalan. Ulangi setelah checkpoint DuckDB.")
-        source_sha = _cached_file_sha256(db_path)
-        originals: dict[tuple[str, str], str] = {}
-        if ledger_scope:
-            originals = {
-                (r["account"], r["party"]): r["source"]
-                for r in ledger_rows(db_path, company_id, ledger_scope[0], ledger_scope[1])
-            }
-        yield db_path, source_sha, originals
+            source_sha = _cached_file_sha256(db_path)
+            originals: dict[tuple[str, str], str] = {}
+            if ledger_scope:
+                originals = {
+                    (r["account"], r["party"]): r["source"]
+                    for r in ledger_rows(db_path, company_id, ledger_scope[0], ledger_scope[1])
+                }
+            yield db_path, source_sha, originals
         return
 
     with TemporaryDirectory(prefix="verifat-close-") as folder:
         target = Path(folder) / "closing.duckdb"
-        with duckdb.connect(str(db_path), read_only=True):
+        with duckdb_read_guard(db_path), duckdb.connect(str(db_path), read_only=True):
             if Path(str(db_path) + ".wal").exists():
                 raise SourceConflict("Impor buku masih berjalan. Ulangi setelah checkpoint DuckDB.")
             copyfile(db_path, target)

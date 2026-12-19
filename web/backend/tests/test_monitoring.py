@@ -28,14 +28,15 @@ def test_monitoring_overview_covers_jan_to_dec_2026_for_units_and_group(api_env:
         assert isinstance(data["summary"]["liquid_cash_idr"], str)
         unit_liquids.append(Decimal(data["summary"]["liquid_cash_idr"]))
 
-    # Verifikasi kesinambungan saldo penutup 27 Sep 2026 pada endpoint monitoring.
-    assert unit_liquids == [
+    # Verifikasi kesinambungan saldo penutup 27 Sep 2026 pada endpoint monitoring untuk 3 unit bot & unit ke-4 positif.
+    assert unit_liquids[:3] == [
         Decimal("1276486134.10"),
         Decimal("1845690880.54"),
         Decimal("1208252015.36"),
     ]
+    assert unit_liquids[3] > Decimal("0.00")
 
-    # Agregasi grup untuk rentang yang sama = tepat jumlah ke-3 unit.
+    # Agregasi grup untuk rentang yang sama = tepat jumlah ke-4 unit.
     grp = admin.get(
         f"/api/v1/monitoring/{COMPANY_ID}/{COMPANY_ID}/overview",
         params={"start_date": "2026-01-05", "end_date": "2026-09-27"},
@@ -43,8 +44,23 @@ def test_monitoring_overview_covers_jan_to_dec_2026_for_units_and_group(api_env:
     assert grp.status_code == 200, grp.text
     gdata = grp.json()
     assert gdata["is_group"] is True
-    assert len(gdata["units"]) == 3
+    assert len(gdata["units"]) == 4
     assert Decimal(gdata["summary"]["liquid_cash_idr"]) == sum(unit_liquids, Decimal("0.00"))
+    assert len(gdata["monthly_series"]) == 9
+
+    # Pastikan setahun penuh 2026 pada grup memiliki 12 bulan, 51 pekan tanpa celah 2026-11-30 (tanpa jatuh palsu).
+    grp_full = admin.get(
+        f"/api/v1/monitoring/{COMPANY_ID}/{COMPANY_ID}/overview",
+        params={"start_date": "2026-01-01", "end_date": "2026-12-31"},
+    )
+    assert grp_full.status_code == 200, grp_full.text
+    gf = grp_full.json()
+    assert len(gf["monthly_series"]) == 12
+    assert gf["monthly_series"][0]["period_id"] == "2026-01"
+    assert gf["monthly_series"][-1]["period_id"] == "2026-12"
+    nov30_wk = next(w for w in gf["weekly_series"] if w["week_start_date"] == "2026-11-30")
+    nov23_wk = next(w for w in gf["weekly_series"] if w["week_start_date"] == "2026-11-23")
+    assert Decimal(nov30_wk["closing_balance"]) >= Decimal(nov23_wk["closing_balance"]) * Decimal("0.90")
 
     # Filter rentang terbalik harus ditolak HTTP 422.
     bad = admin.get(

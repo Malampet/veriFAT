@@ -13,7 +13,7 @@ from typing import Any
 
 import duckdb
 
-from engine import format_money
+from engine import format_money, resolve_entity_dir
 from engine.fpa_analytics_engine import (
     _fit_holt_winters_seasonal,
     _fit_linear_trend,
@@ -245,7 +245,7 @@ def _last_day_of_period(period_id: str) -> date:
 
 
 def _load_unit_config(root: Path, entity_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    folder = Path(root) / "config" / "entities" / entity_id
+    folder = resolve_entity_dir(root, entity_id)
     profile = json.loads((folder / "unit_driver_profile.json").read_text(encoding="utf-8-sig"))
     coa_map = json.loads((folder / "group_coa_map.json").read_text(encoding="utf-8-sig"))
     return profile, coa_map
@@ -1178,9 +1178,15 @@ def _aggregate_group_planning(
     cadence: str = "monthly",
 ) -> dict[str, Any]:
     rules = load_group_rules(root)
-    members = list(rules.get("group_scope_entity_ids", []))
+    profiles = load_entity_profiles(root, company_id)
+    raw_members = list(rules.get("group_scope_entity_ids", []))
+    members = [
+        m for m in raw_members if m not in profiles or profiles[m].get("entity_level", "unit") == "unit"
+    ]
     if not members:
-        members = sorted(load_entity_profiles(root, company_id))
+        members = sorted(
+            eid for eid, prof in profiles.items() if prof.get("entity_level", "unit") == "unit"
+        )
     unit_workspaces = [
         get_planning_workspace(
             conn,

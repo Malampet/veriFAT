@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arsitektur veriFAT · Ekosistem Agen &amp; Bot WhatsApp</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45,49,66,0.12);
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191,69,32,0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, sans-serif;
+      --font-serif: 'Instrument Serif', serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      min-height: 100vh;
+      padding: 2rem;
+      color: var(--color-ink);
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    .header { margin-bottom: 1.5rem; }
+    .header-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.45rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.75rem, 3vw + 1rem, 2.35rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+      margin-bottom: 0.45rem;
+    }
+    .subtitle {
+      font-size: 0.92rem;
+      line-height: 1.5;
+      color: var(--color-muted);
+      max-width: 76ch;
+    }
+    .diagram-container {
+      background: var(--color-paper-2);
+      border-radius: 8px;
+      border: 1px solid var(--color-rule);
+      padding: 1.15rem;
+      overflow-x: auto;
+    }
+    svg { width: 100%; min-width: 1120px; display: block; }
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.85fr;
+      gap: 1rem;
+      margin-top: 1.25rem;
+    }
+    @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } }
+    .card {
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid var(--color-rule);
+      padding: 1.1rem;
+    }
+    .card .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.52rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 0.7rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid rgba(45,49,66,0.08);
+    }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.link { background: var(--color-link); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; letter-spacing: -0.005em; }
+    .card p, .card ul {
+      color: var(--color-muted);
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      list-style: none;
+    }
+    .card li { margin-bottom: 0.26rem; padding-left: 0.85rem; position: relative; }
+    .card li::before {
+      content: '·';
+      position: absolute;
+      left: 0;
+      color: rgba(45,49,66,0.45);
+      font-weight: 700;
+    }
+    .footer {
+      margin-top: 1.4rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid rgba(45,49,66,0.10);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      color: var(--color-soft);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    @media print {
+      body { padding: 0.5rem; background: #ffffff; }
+      .diagram-container { padding: 0.65rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Arsitektur Sistem · veriFAT Ekosistem Agen &amp; Bot WhatsApp</p>
+      <h1>Peta Peran Agen Keuangan dan Cara Kerja Bot di WhatsApp</h1>
+      <p class="subtitle">Diagram atas memetakan pembagian tugas antara agen pelaporan keuangan di hulu dan runtime bot di hilir melalui DuckDB sebagai sumber kebenaran tunggal. Diagram bawah merinci alur kerja internal bot saat melayani teks, suara, foto faktur, dan peringatan terjadwal.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1120 828" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="verifat-bot-arch-title verifat-bot-arch-desc">
+        <title id="verifat-bot-arch-title">Peta Peran Agen Keuangan Hulu dan Alur Kerja Internal veriFAT Bot di WhatsApp</title>
+        <desc id="verifat-bot-arch-desc">Diagram bertingkat dua bagian dalam satu halaman: bagian atas menampilkan delegasi dari agent-finance ke fpa-reporting-agent dan Ephemeral Worker menuju DuckDB dan Google Sheets lalu ke verifat-bot; bagian bawah merinci alur internal verifat-bot dari Operator WhatsApp dan GoWA melalui Gateway, Multimodal Worker, Router dan Narator, Alat Deterministik, CatalogProvider, Alert Evaluator, serta Gerbang PII.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/>
+
+        <!-- =============================================================== -->
+        <!-- BAGIAN 1 (ATAS): EKOSISTEM AGEN HULU -> DUCKDB -> VERIFAT BOT    -->
+        <!-- =============================================================== -->
+        <text x="24" y="24" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">01 · Ekosistem Agen Hulu, Jembatan DuckDB, dan Runtime Bot</text>
+        <text x="1096" y="24" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="end" letter-spacing="0.14em">AGENTS.MD · PRODUKSI SOT</text>
+
+        <!-- ZONA E1: Agen Hulu -->
+        <rect x="24" y="40" width="424" height="220" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="140" y="44" width="192" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="236" y="53" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">AGEN HULU · PELAPORAN</text>
+
+        <!-- ZONA E2: Jembatan Data -->
+        <rect x="484" y="40" width="224" height="220" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="524" y="44" width="144" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="596" y="53" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">JEMBATAN DATA SOT</text>
+
+        <!-- ZONA E3: Hilir WhatsApp -->
+        <rect x="744" y="40" width="352" height="220" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="844" y="44" width="152" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="920" y="53" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">HILIR · RUNTIME WA</text>
+
+        <!-- PANAH BAGIAN 1 -->
+        <path d="M 204,144 H 224 Q 232,144 232,136 V 112 Q 232,104 240,104 H 264" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 204,168 H 224 Q 232,168 232,176 V 200 Q 232,208 240,208 H 264" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="428" y1="100" x2="504" y2="100" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 428,208 H 456 Q 464,208 464,200 V 132 Q 464,124 472,124 H 504" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="596" y1="140" x2="596" y2="176" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="688" y1="108" x2="764" y2="108" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="912" y1="96" x2="968" y2="96" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="968" y1="120" x2="912" y2="120" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- LABEL PANAH BAGIAN 1 -->
+        <rect x="442" y="80" width="48" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="466" y="89" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">INGEST</text>
+
+        <rect x="436" y="216" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="464" y="225" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PER UNIT</text>
+
+        <rect x="604" y="152" width="48" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="628" y="161" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">5 FAT</text>
+
+        <rect x="694" y="88" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="726" y="97" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READ-ONLY</text>
+
+        <rect x="920" y="76" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="940" y="85" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WA</text>
+
+        <rect x="920" y="128" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="940" y="137" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CHAT</text>
+
+        <!-- NODE E1: agent-finance -->
+        <rect x="44" y="124" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="44" y="124" width="160" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="52" y="132" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="68" y="141" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SUP</text>
+        <text x="124" y="160" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">agent-finance</text>
+        <text x="124" y="176" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">8 mode · PII · DAG</text>
+
+        <!-- NODE E2: fpa-reporting-agent -->
+        <rect x="264" y="72" width="164" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="264" y="72" width="164" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="272" y="80" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="290" y="89" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXEC</text>
+        <text x="346" y="108" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">fpa-reporting-agent</text>
+        <text x="346" y="124" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">5 FAT · konsolidasi</text>
+
+        <!-- NODE E3: Ephemeral Worker -->
+        <rect x="264" y="176" width="164" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="264" y="176" width="164" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="272" y="184" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="290" y="193" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UNIT</text>
+        <text x="346" y="212" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Ephemeral Worker</text>
+        <text x="346" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">isolasi per entity_id</text>
+
+        <!-- NODE E4: DuckDB & Pandera -->
+        <rect x="504" y="76" width="184" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="504" y="76" width="184" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="512" y="84" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="528" y="93" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SOT</text>
+        <text x="596" y="112" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">DuckDB &amp; Pandera</text>
+        <text x="596" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">verifat_history.duckdb</text>
+
+        <!-- NODE E5: Google Sheets -->
+        <rect x="504" y="176" width="184" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="504" y="176" width="184" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="512" y="184" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="530" y="193" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SHEET</text>
+        <text x="596" y="212" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">04 Analyst · 05 Report</text>
+        <text x="596" y="228" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">IMPORTRANGE murni</text>
+
+        <!-- NODE E6: verifat-bot -->
+        <rect x="764" y="76" width="148" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="764" y="76" width="148" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="772" y="84" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="788" y="93" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">BOT</text>
+        <text x="838" y="112" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">verifat-bot</text>
+        <text x="838" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">rincian di Bagian 02</text>
+
+        <!-- NODE E7: Operator WA -->
+        <rect x="968" y="76" width="108" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="968" y="76" width="108" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="976" y="84" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="992" y="93" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+        <text x="1022" y="112" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Operator</text>
+        <text x="1022" y="128" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">WhatsApp</text>
+
+        <!-- PEMISAH ANTAR DIAGRAM -->
+        <line x1="24" y1="288" x2="1096" y2="288" stroke="rgba(45,49,66,0.14)" stroke-width="1"/>
+
+        <!-- =============================================================== -->
+        <!-- BAGIAN 2 (BAWAH): ALUR KERJA INTERNAL VERIFAT-BOT (y + 308)      -->
+        <!-- =============================================================== -->
+        <text x="24" y="316" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">02 · Alur Kerja Internal verifat-bot (Multimodal, Router, Analitik, dan Alert)</text>
+        <text x="1096" y="316" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="end" letter-spacing="0.14em">RUNTIME WHATSAPP · REAL-TIME</text>
+
+        <g transform="translate(0, 308)">
+          <!-- ZONA 1: Saluran WhatsApp -->
+          <rect x="24" y="28" width="208" height="376" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+          <rect x="64" y="32" width="128" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="128" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">SALURAN WHATSAPP</text>
+
+          <!-- ZONA 2: Mesin Bot & Pekerja AI -->
+          <rect x="276" y="28" width="480" height="376" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+          <rect x="424" y="32" width="184" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="516" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">MESIN BOT &amp; PEKERJA AI</text>
+
+          <!-- ZONA 3: Data & Peringatan -->
+          <rect x="800" y="28" width="296" height="376" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+          <rect x="876" y="32" width="144" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="948" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">DATA &amp; PERINGATAN</text>
+
+          <!-- PANAH BAGIAN 2 -->
+          <line x1="104" y1="156" x2="104" y2="260" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+          <line x1="152" y1="260" x2="152" y2="156" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+          <line x1="212" y1="284" x2="296" y2="284" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+          <line x1="296" y1="312" x2="212" y2="312" stroke="#2e5aa8" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+          <line x1="394" y1="260" x2="394" y2="156" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+          <line x1="492" y1="120" x2="540" y2="120" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+          <line x1="736" y1="100" x2="820" y2="100" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+          <line x1="948" y1="136" x2="948" y2="188" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+          <line x1="948" y1="260" x2="948" y2="312" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+          <line x1="638" y1="156" x2="638" y2="260" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+          <path d="M 820,348 H 788 Q 780,348 780,340 V 316 Q 780,308 772,308 H 736" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+          <line x1="540" y1="296" x2="492" y2="296" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+          <!-- LABEL PANAH BAGIAN 2 -->
+          <rect x="44" y="202" width="52" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="70" y="211" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PESAN</text>
+
+          <rect x="160" y="202" width="52" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="186" y="211" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">BALAS</text>
+
+          <rect x="224" y="264" width="60" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="254" y="273" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WEBHOOK</text>
+
+          <rect x="224" y="320" width="60" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="254" y="329" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">KIRIM WA</text>
+
+          <rect x="304" y="202" width="82" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="345" y="211" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TEKS/MEDIA</text>
+
+          <rect x="498" y="100" width="36" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="516" y="109" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TEKS</text>
+
+          <rect x="746" y="80" width="64" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="778" y="89" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TOOL CALL</text>
+
+          <rect x="956" y="156" width="48" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="980" y="165" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">QUERY</text>
+
+          <rect x="956" y="280" width="64" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="988" y="289" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SYNC WIB</text>
+
+          <rect x="646" y="202" width="48" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="670" y="211" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">AUDIT</text>
+
+          <rect x="744" y="356" width="48" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="768" y="365" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ALERT</text>
+
+          <rect x="500" y="276" width="32" height="12" rx="2" fill="#f5f5f5"/>
+          <text x="516" y="285" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SIAP</text>
+
+          <!-- NODE B1: Operator WA -->
+          <rect x="44" y="84" width="168" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="44" y="84" width="168" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+          <rect x="52" y="92" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+          <text x="68" y="101" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+          <text x="128" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Operator WhatsApp</text>
+          <text x="128" y="140" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">teks · suara · foto</text>
+
+          <!-- NODE B2: GoWA / Cloud API -->
+          <rect x="44" y="260" width="168" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="44" y="260" width="168" height="72" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+          <rect x="52" y="268" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+          <text x="68" y="277" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TRN</text>
+          <text x="128" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">GoWA / Cloud API</text>
+          <text x="128" y="316" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">localhost:13011 · HMAC</text>
+
+          <!-- NODE B3: Gateway & Antrean -->
+          <rect x="296" y="260" width="196" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="296" y="260" width="196" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+          <rect x="304" y="268" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+          <text x="322" y="277" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+          <text x="394" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Gateway &amp; Antrean</text>
+          <text x="394" y="316" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">uvicorn:18765 · SQLite WAL</text>
+
+          <!-- NODE B4: Multimodal Worker -->
+          <rect x="296" y="84" width="196" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="296" y="84" width="196" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="304" y="92" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="322" y="101" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MEDIA</text>
+          <text x="394" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Multimodal Worker</text>
+          <text x="394" y="140" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Whisper CPU · Vision OCR</text>
+
+          <!-- NODE B5: Router, Narator & Auditor -->
+          <rect x="540" y="84" width="196" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="540" y="84" width="196" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="548" y="92" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="564" y="101" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+          <text x="638" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Router · Narator · Auditor</text>
+          <text x="638" y="140" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">hibrida · draf konfirmasi</text>
+
+          <!-- NODE B6: Gerbang PII & Layout -->
+          <rect x="540" y="260" width="196" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="540" y="260" width="196" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+          <rect x="548" y="268" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+          <text x="564" y="277" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SEC</text>
+          <text x="638" y="300" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Gerbang PII &amp; Layout</text>
+          <text x="638" y="316" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">fail-closed · vertikal</text>
+
+          <!-- NODE B7: Alat Analitik Deterministik -->
+          <rect x="820" y="64" width="256" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="820" y="64" width="256" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+          <rect x="828" y="72" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+          <text x="846" y="81" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CALC</text>
+          <text x="948" y="104" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Alat Analitik Deterministik</text>
+          <text x="948" y="120" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Decimal · nol angka karangan</text>
+
+          <!-- NODE B8: CatalogProvider -->
+          <rect x="820" y="188" width="256" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="820" y="188" width="256" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+          <rect x="828" y="196" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+          <text x="846" y="205" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
+          <text x="948" y="228" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">CatalogProvider</text>
+          <text x="948" y="244" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">DuckDB aktual / -Book live</text>
+
+          <!-- NODE B9: Alert Evaluator & Penjadwal -->
+          <rect x="820" y="312" width="256" height="72" rx="6" fill="#f5f5f5"/>
+          <rect x="820" y="312" width="256" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+          <rect x="828" y="320" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+          <text x="846" y="329" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CRON</text>
+          <text x="948" y="352" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Alert Evaluator &amp; Penjadwal</text>
+          <text x="948" y="368" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">alert_rules.json · idempoten</text>
+        </g>
+
+        <!-- LEGEND STRIP TERPADU -->
+        <line x1="24" y1="748" x2="1096" y2="748" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="24" y="764" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGENDA</text>
+
+        <rect x="24" y="784" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="44" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Inti / SOT</text>
+
+        <rect x="132" y="784" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="152" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Agen / Pekerja</text>
+
+        <rect x="272" y="784" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="292" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Data / Laporan</text>
+
+        <rect x="412" y="784" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="432" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Transport WA</text>
+
+        <rect x="544" y="784" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="564" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Operator</text>
+
+        <line x1="652" y1="790" x2="680" y2="790" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="688" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Alur utama</text>
+
+        <line x1="784" y1="790" x2="812" y2="790" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="820" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Baca SOT / WA</text>
+
+        <line x1="936" y1="790" x2="964" y2="790" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="972" y="792" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Balasan / jadwal</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <p class="eyebrow">PEMISAHAN AGEN HULU VS BOT HILIR</p>
+        <div class="card-header"><span class="card-dot coral"></span><h3>Produsen Teraudit vs Asisten Real-Time</h3></div>
+        <ul>
+          <li><code>agent-finance</code>, <code>fpa-reporting-agent</code>, dan <em>Ephemeral Worker</em> mengisi DuckDB tervalidasi Pandera dan menerbitkan 5 FAT.</li>
+          <li><code>verifat-bot</code> membaca DuckDB secara <em>read-only</em> lewat <code>CatalogProvider</code> tanpa mencampuri proses tutup buku hulu.</li>
+          <li>Seluruh pekerja AI internal bot diaudit agar tidak pernah mengarang angka dan selalu lolos <code>pii_guard</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p class="eyebrow">SUMBER DATA &amp; KETAHANAN</p>
+        <div class="card-header"><span class="card-dot ink"></span><h3>Produksi DuckDB vs Uji Coba Lokal</h3></div>
+        <ul>
+          <li>Mode produksi (<code>-Book duckdb</code>) menarik data aktual terbaru dari alat pencatatan keuangan saat komputer hidup.</li>
+          <li>Mode uji coba (<code>-Book live</code>) mengisi dummy deterministik mulai 1 Januari 2026 hingga hari ini untuk 3 unit.</li>
+          <li>Windows Task Scheduler menyalakan Docker, GoWA, dan daemon otomatis saat login tanpa kirim ulang pesan lama.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p class="eyebrow">PERINGATAN PROAKTIF</p>
+        <div class="card-header"><span class="card-dot link"></span><h3>4 Aturan Terpusat (WIB)</h3></div>
+        <ul>
+          <li><code>08:00</code> Tagihan lewat tempo &amp; &lt;7 hari (<code>ap_due_urgent</code>).</li>
+          <li><code>17:30</code> Lantai kas 14 hari / lonjakan &gt;20%, ringkasan harian, dan kenaikan harga bahan baku &gt;5%.</li>
+          <li>Penambahan aturan baru cukup lewat <code>@register_alert</code> dan <code>alert_rules.json</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>veriFAT · ekosistem agen keuangan &amp; bot whatsapp</span>
+      <span>cabang beta · status approved</span>
+    </div>
+  </div>
+</body>
+</html>

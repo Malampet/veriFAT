@@ -15,6 +15,8 @@ import {
   renderTrendDualChartHtml,
 } from "../components/charts";
 import { bindInteractiveCharts } from "../components/chart_interact";
+import { bindDrilldownDrawer, renderDrilldownDrawerHtml } from "../components/drilldown_drawer";
+import { renderReportingChapterSkeleton, renderReportingSkeleton } from "../components/skeleton";
 import {
   bindInteractiveKpiSplit6040,
   renderInteractiveKpiSplit6040,
@@ -49,6 +51,12 @@ export interface ReportingHandlers {
   onSelectTrendIdx: (idx: number) => void;
   onSelectWaterfallIdx: (idx: number) => void;
   onTriggerPrint: (mode: PrintMode) => void;
+  onToggleWaPanel?: () => void;
+  onToggleWaApproved?: (checked: boolean) => void;
+  onNotifyWa?: (pubId: string, dryRun: boolean) => Promise<void>;
+  onDownloadXlsx?: (pubId: string, version: number) => Promise<void>;
+  onOpenDrilldown?: (accountKey: string) => Promise<void>;
+  onCloseDrilldown?: () => void;
 }
 
 const CHAPTERS: Array<{ key: ReportingChapter; label: string }> = [
@@ -56,8 +64,8 @@ const CHAPTERS: Array<{ key: ReportingChapter; label: string }> = [
   { key: "Laba_Rugi", label: "2. Laporan Laba Rugi" },
   { key: "Arus_Kas", label: "3. Laporan Arus Kas" },
   { key: "Neraca", label: "4. Neraca" },
-  { key: "Proyeksi_Kas", label: "5. Proyeksi Kas" },
-  { key: "Pajak", label: "6. Laporan Pajak" },
+  { key: "Pajak", label: "5. Laporan Pajak" },
+  { key: "Proyeksi_Kas", label: "6. Proyeksi Kas" },
 ];
 
 const PRIORITY_RANK: Record<string, number> = {
@@ -561,13 +569,27 @@ function resolveChapterKpiSelection(
   return { catalog, defaultKeys, activeKeys, items };
 }
 
+function normalizeGroupMatrixRow(r: GroupMatrixRow): GroupMatrixRow {
+  const rowType = r.row_type ?? r.kind ?? "unit";
+  return {
+    row_key: r.row_key ?? r.key ?? r.entity_id ?? r.label,
+    label: r.label,
+    row_type: rowType,
+    revenue_idr: r.revenue_idr !== undefined ? r.revenue_idr : (r.revenue ?? null),
+    revenue_share_pct: r.revenue_share_pct ?? null,
+    net_income_idr: r.net_income_idr !== undefined ? r.net_income_idr : (r.net_income ?? null),
+    net_margin_pct: r.net_margin_pct ?? null,
+    ending_cash_idr: r.ending_cash_idr !== undefined ? r.ending_cash_idr : (r.ending_cash ?? null),
+  };
+}
+
 /**
- * Mengambil matriks kontribusi unit & eliminasi tepat 5 baris dari report.group_matrix,
+ * Mengambil matriks kontribusi unit/cabang & eliminasi dari report.group_matrix,
  * atau menyusunnya secara aman dari seksi Ringkasan_Grup bila edisi arsip lama belum memiliki group_matrix.
  */
 function resolveGroupMatrix(report: ReportPayload): GroupMatrixRow[] {
   if (report.group_matrix && report.group_matrix.length > 0) {
-    return report.group_matrix;
+    return report.group_matrix.map(normalizeGroupMatrixRow);
   }
 
   const grp = findSection(report, "Ringkasan_Grup");
@@ -614,46 +636,54 @@ function resolveGroupMatrix(report: ReportPayload): GroupMatrixRow[] {
 
   const shareDenom = grossRevSum > 0 ? grossRevSum : totalRev > 0 ? totalRev : null;
   const rows: GroupMatrixRow[] = units.map((u, idx) => ({
-    key: `unit_${idx + 1}`,
+    row_key: `unit_${idx + 1}`,
     label: u.label,
-    kind: "unit",
-    revenue: u.rev !== null ? u.rev.toFixed(2) : null,
+    row_type: "unit",
+    revenue_idr: u.rev !== null ? u.rev.toFixed(2) : null,
     revenue_share_pct: u.rev !== null && shareDenom ? ((u.rev / shareDenom) * 100).toFixed(2) : null,
-    net_income: u.ni !== null ? u.ni.toFixed(2) : null,
+    net_income_idr: u.ni !== null ? u.ni.toFixed(2) : null,
     net_margin_pct: u.ni !== null && u.rev && Math.abs(u.rev) > 0.01 ? ((u.ni / u.rev) * 100).toFixed(2) : null,
-    ending_cash: u.cash !== null ? u.cash.toFixed(2) : null,
+    ending_cash_idr: u.cash !== null ? u.cash.toFixed(2) : null,
   }));
 
   rows.push({
-    key: "eliminasi",
+    row_key: "eliminations",
     label: "Eliminasi Antarunit",
-    kind: "elimination",
-    revenue: elimRev !== null ? elimRev.toFixed(2) : "0.00",
+    row_type: "elimination",
+    revenue_idr: elimRev !== null ? elimRev.toFixed(2) : "0.00",
     revenue_share_pct: null,
-    net_income: "0.00",
+    net_income_idr: "0.00",
     net_margin_pct: null,
-    ending_cash: "0.00",
+    ending_cash_idr: "0.00",
   });
 
   rows.push({
-    key: "total_konsolidasi",
+    row_key: "total_consolidated",
     label: "Total Konsolidasi",
-    kind: "total",
-    revenue: totalRev.toFixed(2),
+    row_type: "total",
+    revenue_idr: totalRev.toFixed(2),
     revenue_share_pct: "100.00",
-    net_income: totalNi.toFixed(2),
+    net_income_idr: totalNi.toFixed(2),
     net_margin_pct: Math.abs(totalRev) > 0.01 ? ((totalNi / totalRev) * 100).toFixed(2) : null,
-    ending_cash: totalCash.toFixed(2),
+    ending_cash_idr: totalCash.toFixed(2),
   });
 
   return rows;
 }
 
-function renderGroupMatrixTable(rows: GroupMatrixRow[], isPrint = false): string {
+function renderGroupMatrixTable(rows: GroupMatrixRow[], isPrint = false, isGroup = true): string {
   const tableCls = isPrint ? `class="print-table"` : "";
+  const title = isGroup ? "Kontribusi Unit Bisnis dan Eliminasi Grup" : "Kontribusi Cabang Unit Bisnis";
+  const subtitle = isGroup
+    ? "Perbandingan pendapatan, porsi, laba bersih, margin, dan kas akhir seluruh unit beserta eliminasi antarunit."
+    : "Perbandingan pendapatan, porsi, laba bersih, margin, dan kas akhir seluruh cabang di bawah unit ini.";
+  const badgeLabel = isGroup ? "Konsolidasi Grup" : "Sub-Konsolidasi Unit";
+  const ariaLabel = isGroup ? "Matriks Kontribusi Unit dan Eliminasi" : "Matriks Kontribusi Cabang Unit Bisnis";
+  const firstColLabel = isGroup ? "Unit / Pos" : "Cabang / Pos";
+
   const bodyHtml = rows
     .map((r) => {
-      const trCls = r.kind === "total" ? "is-total" : "";
+      const trCls = r.row_type === "total" ? "is-total" : "";
       const shareCell =
         r.revenue_share_pct === null
           ? `<td class="num val-na">n.a.</td>`
@@ -665,21 +695,21 @@ function renderGroupMatrixTable(rows: GroupMatrixRow[], isPrint = false): string
       return `
         <tr class="${trCls}">
           <th scope="row" class="${isPrint ? "" : "sticky-col"}">${esc(r.label)}</th>
-          <td class="num">${esc(fmtMoney(r.revenue))}</td>
+          <td class="num">${esc(fmtMoney(r.revenue_idr))}</td>
           ${shareCell}
-          <td class="num">${esc(fmtMoney(r.net_income))}</td>
+          <td class="num">${esc(fmtMoney(r.net_income_idr))}</td>
           ${marginCell}
-          <td class="num">${esc(fmtMoney(r.ending_cash))}</td>
+          <td class="num">${esc(fmtMoney(r.ending_cash_idr))}</td>
         </tr>
       `;
     })
     .join("");
 
   const tbl = `
-    <table ${tableCls} aria-label="Matriks Kontribusi Unit dan Eliminasi">
+    <table ${tableCls} aria-label="${esc(ariaLabel)}">
       <thead>
         <tr>
-          <th scope="col" class="${isPrint ? "" : "sticky-col"}">Unit / Pos</th>
+          <th scope="col" class="${isPrint ? "" : "sticky-col"}">${esc(firstColLabel)}</th>
           <th scope="col" class="num">Pendapatan</th>
           <th scope="col" class="num">Porsi (%)</th>
           <th scope="col" class="num">Laba Bersih</th>
@@ -696,10 +726,10 @@ function renderGroupMatrixTable(rows: GroupMatrixRow[], isPrint = false): string
     <article class="card">
       <div class="card-head">
         <div>
-          <h2>Kontribusi Unit Bisnis dan Eliminasi Grup</h2>
-          <p class="subline">Perbandingan pendapatan, porsi, laba bersih, margin, dan kas akhir seluruh unit beserta eliminasi antarunit.</p>
+          <h2>${esc(title)}</h2>
+          <p class="subline">${esc(subtitle)}</p>
         </div>
-        <span class="badge">Konsolidasi Grup</span>
+        <span class="badge">${esc(badgeLabel)}</span>
       </div>
       <div class="table-scroll">${tbl}</div>
     </article>
@@ -767,7 +797,7 @@ function collectTopExecutiveFindings(
   draft: DraftPayload,
   report: ReportPayload,
 ): Array<{ sectionKey: SectionKey; item: FindingCandidate; evidenceText: string }> {
-  const order: SectionKey[] = ["Ringkasan_Grup", "Laba_Rugi", "Arus_Kas", "Neraca", "Proyeksi_Kas", "Pajak"];
+  const order: SectionKey[] = ["Ringkasan_Grup", "Laba_Rugi", "Arus_Kas", "Neraca", "Pajak", "Proyeksi_Kas"];
   const all: Array<{ sectionKey: SectionKey; item: FindingCandidate; evidenceText: string }> = [];
 
   for (const sk of order) {
@@ -1089,9 +1119,12 @@ export function buildPrintDocumentHtml(
   mode: PrintMode = "all",
 ): string {
   const scope = activeScope(state);
+  const pp = report.period_progress;
   const titleHead = pub
     ? `Laporan Resmi Direksi (Versi ${pub.version})`
-    : `Pratinjau Laporan Resmi (Revisi ${state.workspace?.revision ?? 0})`;
+    : pp?.is_open
+      ? `Pratinjau Sementara (${pp.mode} s.d. ${fmtDateId(pp.as_of)})`
+      : `Pratinjau Laporan Resmi (Revisi ${state.workspace?.revision ?? 0})`;
   const subtitle = `${scope?.entity_name ?? state.entityId} | ${fmtCyclePeriodLabel(state.period, state.cycle)} | Siklus ${fmtCycleLabel(state.cycle)}`;
 
   const allChapters: Array<{ chapter: ReportingChapter; title: string; key: SectionKey | "Ringkasan" }> = [
@@ -1099,8 +1132,8 @@ export function buildPrintDocumentHtml(
     { chapter: "Laba_Rugi", title: "2. Laporan Laba Rugi", key: "Laba_Rugi" },
     { chapter: "Arus_Kas", title: "3. Laporan Arus Kas", key: "Arus_Kas" },
     { chapter: "Neraca", title: "4. Neraca", key: "Neraca" },
-    { chapter: "Proyeksi_Kas", title: "5. Proyeksi Kas", key: "Proyeksi_Kas" },
-    { chapter: "Pajak", title: "6. Laporan Pajak", key: "Pajak" },
+    { chapter: "Pajak", title: "5. Laporan Pajak", key: "Pajak" },
+    { chapter: "Proyeksi_Kas", title: "6. Proyeksi Kas", key: "Proyeksi_Kas" },
   ];
 
   const isGroup = Boolean(scope?.is_group);
@@ -1116,14 +1149,16 @@ export function buildPrintDocumentHtml(
           : "";
 
       if (ch.key === "Ringkasan") {
+        const isBranchUnitParent = Boolean(report.has_children && !isGroup);
         const top = collectTopExecutiveFindings(draft, report);
-        const groupMatrix = isGroup ? resolveGroupMatrix(report) : [];
+        const groupMatrix = isGroup || isBranchUnitParent ? resolveGroupMatrix(report) : [];
+        const matrixTitle = isGroup ? "Kontribusi Unit Bisnis dan Eliminasi Grup" : "Kontribusi Cabang Unit Bisnis";
         const flow = deriveProfitFlow(report, pub);
         const trend = report.comparison?.trend_series;
 
-        const middleBlock = isGroup
+        const middleBlock = isGroup || isBranchUnitParent
           ? groupMatrix.length > 0
-            ? `<h3 class="print-section-title">Kontribusi Unit Bisnis dan Eliminasi Grup</h3>${renderGroupMatrixTable(groupMatrix, true)}`
+            ? `<h3 class="print-section-title">${esc(matrixTitle)}</h3>${renderGroupMatrixTable(groupMatrix, true, isGroup)}`
             : ""
           : `<div class="print-charts-grid is-summary-charts">
               <div class="print-chart">
@@ -1290,7 +1325,7 @@ export function renderReportingView(
   const work = state.workspace;
 
   if (state.workLoading && !work) {
-    slot.innerHTML = `<div class="state-box" role="status"><p>Memuat paket Laporan Resmi Direksi...</p></div>`;
+    slot.innerHTML = renderReportingSkeleton();
     return;
   }
 
@@ -1304,6 +1339,8 @@ export function renderReportingView(
   const activeDraft: DraftPayload = pub ? pub.draft : state.draft;
   const scope = activeScope(state);
   const isGroup = Boolean(scope?.is_group);
+  const isBranchUnitParent = Boolean(activeReport.has_children && !isGroup);
+  const isPnlCashBranch = activeReport.reporting_scope === "pnl_cash_only";
 
   const canPublish = hasPerm(state, "publish");
   const matchingRun =
@@ -1311,14 +1348,19 @@ export function renderReportingView(
       ? state.lastRun
       : work.latest_runs.find((r) => r.revision === work.revision && r.pdf === state.pdfPref && r.ready)) ?? null;
 
+  const openProgress = !pub ? activeReport.period_progress : undefined;
+  const isOpenPeriod = Boolean(openProgress?.is_open);
+
   const publishBlockedReason =
-    work.report.status === "blocked_mismatch"
-      ? "Penerbitan konsolidasi grup tertahan karena terdapat selisih rekonsiliasi antarunit."
-      : state.draftDirty
-        ? "Simpan draf dan jalankan rekonsiliasi laporan terlebih dahulu sebelum menerbitkan."
-        : !matchingRun
-          ? "Jalankan rekonsiliasi pada tab Rekonsiliasi Laporan agar tombol terbit aktif."
-          : null;
+    work.report.period_progress?.publish_blocked
+      ? work.report.period_progress.message || "Periode berjalan belum tutup buku dan tidak dapat diterbitkan sebagai Laporan Resmi Final."
+      : work.report.status === "blocked_mismatch"
+        ? "Penerbitan konsolidasi grup tertahan karena terdapat selisih rekonsiliasi antarunit."
+        : state.draftDirty
+          ? "Simpan draf dan jalankan rekonsiliasi laporan terlebih dahulu sebelum menerbitkan."
+          : !matchingRun
+            ? "Jalankan rekonsiliasi pada tab Rekonsiliasi Laporan agar tombol terbit aktif."
+            : null;
 
   const pdfAllowed = pub ? pub.pdf : state.pdfPref;
 
@@ -1339,6 +1381,33 @@ export function renderReportingView(
     ? `<div class="feedback-banner is-warn" role="alert"><strong>Perlu ditinjau ulang:</strong> Data sumber atau koreksi resmi telah berubah sejak Versi ${pub.version} diterbitkan pada ${esc(fmtDateId(pub.verified_at))}.</div>`
     : "";
 
+  const openPeriodBannerHtml =
+    isOpenPeriod && openProgress
+      ? (() => {
+          const pct = Math.min(100, Math.max(0, Math.round((Number(openProgress.progress_ratio) || 0) * 100)));
+          return `
+            <div class="open-period-banner" id="reporting-open-period-banner" role="status">
+              <div class="open-period-banner-main">
+                <div class="open-period-banner-title">
+                  <span class="badge is-warn">Pratinjau Sementara (${esc(openProgress.mode)})</span>
+                  <span>Laporan Berjalan s.d. ${esc(fmtDateId(openProgress.as_of))}</span>
+                </div>
+                <p class="open-period-banner-sub">${esc(openProgress.message || "Periode berjalan belum tutup buku. Penerbitan versi resmi dikunci hingga akhir periode.")}</p>
+              </div>
+              <div class="open-period-progress" aria-label="Progres hari periode berjalan">
+                <div class="open-period-progress-meta">
+                  <span>${esc(openProgress.mode)} Berjalan</span>
+                  <span>${openProgress.elapsed_days}/${openProgress.total_days} hari (${pct}%)</span>
+                </div>
+                <div class="open-period-bar">
+                  <div class="open-period-bar-fill" style="width:${pct}%;"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        })()
+      : "";
+
   const pdfBlockedBanner = !pdfAllowed
     ? `<div class="feedback-banner is-warn">
         ${
@@ -1358,7 +1427,7 @@ export function renderReportingView(
   } | null = null;
 
   if (state.repPubLoading) {
-    chapterHtml = `<div class="state-box" role="status"><p>Memuat arsip laporan resmi...</p></div>`;
+    chapterHtml = renderReportingChapterSkeleton();
   } else if (state.repPubError) {
     chapterHtml = `<div class="state-box" role="alert"><p>${esc(state.repPubError)}</p></div>`;
   } else {
@@ -1372,12 +1441,12 @@ export function renderReportingView(
     const kpiHtml = renderInteractiveKpiSplit6040(state.repChapter, kpiSel.catalog, kpiSel.activeKeys);
 
     if (state.repChapter === "Ringkasan") {
-      if (isGroup) {
+      if (isGroup || isBranchUnitParent) {
         const groupMatrix = resolveGroupMatrix(activeReport);
         chapterHtml = `
           ${kpiHtml}
-          ${groupMatrix.length > 0 ? renderGroupMatrixTable(groupMatrix, false) : ""}
-          ${renderExecutiveHighlights(activeDraft, activeReport, true)}
+          ${groupMatrix.length > 0 ? renderGroupMatrixTable(groupMatrix, false, isGroup) : ""}
+          ${renderExecutiveHighlights(activeDraft, activeReport, isGroup)}
         `;
       } else {
         const flow = deriveProfitFlow(activeReport, pub);
@@ -1498,7 +1567,22 @@ export function renderReportingView(
             </div>`
           : renderSectionDetailTable(nr);
 
-      chapterHtml = `
+      chapterHtml = isPnlCashBranch
+        ? `
+          ${kpiHtml}
+          <article class="card" id="reporting-neraca-consolidated">
+            <div class="card-head">
+              <div>
+                <h2>Neraca</h2>
+                <p class="subline">Dikonsolidasikan pada Unit Induk${activeReport.parent_entity_name ? ` (${esc(activeReport.parent_entity_name)})` : ""}.</p>
+              </div>
+              <span class="badge">Cakupan: Laba Rugi dan Kas</span>
+            </div>
+            <p class="subline" style="margin:0;">Cabang ini hanya menyajikan Laba Rugi, Arus Kas, dan Proyeksi Kas secara terpisah. Posisi aset, liabilitas, dan ekuitas dicatat di Unit Induk.</p>
+          </article>
+          ${renderFindingsTwoCol(activeDraft, nr, "Neraca")}
+        `
+        : `
         ${kpiHtml}
 
         <article class="card">
@@ -1555,7 +1639,22 @@ export function renderReportingView(
       const pj = findSection(activeReport, "Pajak");
       const taxPaidRows = (pj?.rows ?? []).filter((r) => r.key.startsWith("PAID-"));
 
-      chapterHtml = `
+      chapterHtml = isPnlCashBranch
+        ? `
+          ${kpiHtml}
+          <article class="card" id="reporting-pajak-consolidated">
+            <div class="card-head">
+              <div>
+                <h2>Estimasi Pajak Cabang</h2>
+                <p class="subline">Dikonsolidasikan pada Unit Induk${activeReport.parent_entity_name ? ` (${esc(activeReport.parent_entity_name)})` : ""}.</p>
+              </div>
+              <span class="badge">Cakupan: Laba Rugi dan Kas</span>
+            </div>
+            <p class="subline" style="margin:0;">Perhitungan dan penyetoran pajak cabang ini digabungkan di pembukuan Unit Induk.</p>
+          </article>
+          ${renderFindingsTwoCol(activeDraft, pj, "Pajak")}
+        `
+        : `
         ${kpiHtml}
 
         <article class="card">
@@ -1599,11 +1698,46 @@ export function renderReportingView(
           </div>
           <button type="button" class="btn no-print" id="btn-print-chapter" ${!pdfAllowed ? "disabled" : ""}>Cetak PDF Bab Ini</button>
           <button type="button" class="btn no-print" id="btn-print-all" ${!pdfAllowed ? "disabled" : ""}>Cetak Paket 6 Bab</button>
+          ${
+            pub
+              ? `<button type="button" class="btn no-print" id="btn-export-xlsx">Unduh Excel (.xlsx)</button>`
+              : ""
+          }
+          ${
+            canPublish && pub
+              ? `<button type="button" class="btn no-print" id="btn-rep-wa-toggle">Ringkasan WA</button>`
+              : ""
+          }
         </div>
       </div>
       ${canPublish && publishBlockedReason ? `<p class="subline" style="margin-top:8px;">${esc(publishBlockedReason)}</p>` : ""}
+      ${
+        canPublish && pub && state.repWaPanelOpen
+          ? `<div class="no-print" id="panel-rep-wa" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px;">
+               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                 <strong>Notifikasi Ringkasan WhatsApp (Edisi Versi ${pub.version})</strong>
+                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                   <button type="button" class="btn" id="btn-rep-wa-preview">Pratinjau Pesan</button>
+                   <button type="button" class="btn btn-primary" id="btn-rep-wa-send" ${!state.repWaApproved ? "disabled" : ""}>Kirim ke Direksi</button>
+                 </div>
+               </div>
+               <label style="display:flex; align-items:center; gap:8px; font-size:0.86rem; cursor:pointer;">
+                 <input type="checkbox" id="chk-rep-wa-approved" ${state.repWaApproved ? "checked" : ""}>
+                 <span>Persetujuan operasional tim keuangan untuk distribusi WhatsApp sudah tersedia.</span>
+               </label>
+               ${
+                 state.repWaPreview
+                   ? `<pre style="margin:0; padding:12px; border-radius:12px; background:var(--surface-soft); border:1px solid var(--border); font-size:0.82rem; white-space:pre-wrap;">${esc(state.repWaPreview.message_preview)}</pre>
+                      <p class="subline" style="margin:0;">Status: ${esc(state.repWaPreview.mode)} (${esc(state.repWaPreview.gateway_status)}) | Tujuan: ${esc(state.repWaPreview.recipient_mask)}</p>`
+                   : `<p class="subline" style="margin:0;">Klik Pratinjau Pesan untuk memeriksa format vertikal bebas PII sebelum mengirim.</p>`
+               }
+             </div>`
+          : ""
+      }
     </div>
 
+    ${openPeriodBannerHtml}
+    ${isPnlCashBranch ? `<div class="feedback-banner is-info" id="reporting-branch-scope-banner" role="status"><strong>Cakupan Cabang: Laba Rugi dan Kas.</strong> Neraca dan estimasi Pajak dikonsolidasikan pada ${esc(activeReport.parent_entity_name || "Unit Induk")}.</div>` : ""}
     ${needsReviewWarning}
     ${pdfBlockedBanner}
 
@@ -1614,6 +1748,7 @@ export function renderReportingView(
     </nav>
 
     ${chapterHtml}
+    ${renderDrilldownDrawerHtml(state)}
   `;
 
   if (activeKpiBinding) {
@@ -1684,5 +1819,26 @@ export function renderReportingView(
     if (pdfAllowed) handlers.onTriggerPrint("all");
   });
 
+  slot.querySelector("#btn-rep-wa-toggle")?.addEventListener("click", () => {
+    handlers.onToggleWaPanel?.();
+  });
+
+  slot.querySelector<HTMLInputElement>("#chk-rep-wa-approved")?.addEventListener("change", (e) => {
+    handlers.onToggleWaApproved?.((e.currentTarget as HTMLInputElement).checked);
+  });
+
+  slot.querySelector("#btn-rep-wa-preview")?.addEventListener("click", () => {
+    if (pub && handlers.onNotifyWa) void handlers.onNotifyWa(pub.id, true);
+  });
+
+  slot.querySelector("#btn-rep-wa-send")?.addEventListener("click", () => {
+    if (pub && handlers.onNotifyWa) void handlers.onNotifyWa(pub.id, false);
+  });
+
+  slot.querySelector("#btn-export-xlsx")?.addEventListener("click", () => {
+    if (pub && handlers.onDownloadXlsx) void handlers.onDownloadXlsx(pub.id, pub.version);
+  });
+
+  bindDrilldownDrawer(slot, handlers.onOpenDrilldown, handlers.onCloseDrilldown);
   bindInteractiveCharts(slot);
 }

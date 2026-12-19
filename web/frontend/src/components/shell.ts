@@ -1,4 +1,10 @@
-import type { Cycle } from "../api/types";
+import type {
+  Cycle,
+  OnboardingBootstrapRequest,
+  OnboardingEntityInput,
+  ReportingScope,
+  ScopeItem,
+} from "../api/types";
 import type { AppState, WorkspaceTab } from "../state";
 import { activeScope, allowedCyclesForScope } from "../state";
 import {
@@ -9,8 +15,17 @@ import {
   periodOptionsForCycle,
 } from "../utils/format";
 
-export interface ShellHandlers {
+import {
+  bindNotificationDrawer,
+  renderNotificationBellButtonHtml,
+  renderNotificationDrawerHtml,
+  type NotificationHandlers,
+} from "./notification_bell";
+
+export interface ShellHandlers extends NotificationHandlers {
   onLogin: (username: string, password: string) => Promise<void>;
+  onDemoLogin?: (role: "cfo" | "analyst") => Promise<void>;
+  onBootstrapOnboarding?: (payload: OnboardingBootstrapRequest) => Promise<void>;
   onLogout: () => Promise<void>;
   onSelectTab: (tab: WorkspaceTab) => void;
   onSelectEntity: (companyId: string, entityId: string) => void;
@@ -47,6 +62,229 @@ export function syncMobileSheetDom(open: boolean): void {
   }
 }
 
+export function renderOnboardingWizard(
+  container: HTMLElement,
+  state: AppState,
+  handlers: ShellHandlers,
+): void {
+  const feedbackHtml = state.feedback
+    ? `<div class="feedback-banner is-${state.feedback.tone}" role="alert">${esc(state.feedback.text)}</div>`
+    : "";
+
+  container.innerHTML = `
+    <main id="konten-utama" class="login-page" tabindex="-1">
+      <section class="login-card onboarding-card" id="onboarding-wizard" aria-labelledby="onboarding-title">
+        <div class="login-brand">
+          <div class="brand-mark" aria-hidden="true">vF</div>
+          <div>
+            <strong>veriFAT Web</strong>
+            <span>Aktivasi Perusahaan Baru (Produksi Bersih)</span>
+          </div>
+        </div>
+        <h1 id="onboarding-title">Inisialisasi Ruang Kerja Perusahaan</h1>
+        <p class="subline">Server ini berjalan dalam mode produksi bersih tanpa data contoh. Lengkapi 3 langkah di bawah untuk membuat perusahaan, akun administrator pertama, dan unit/cabang awal.</p>
+        <div class="onboarding-steps" role="list">
+          <div class="onboarding-step-pill is-active" data-wiz-pill="1" role="listitem">1. Perusahaan &amp; Admin</div>
+          <div class="onboarding-step-pill" data-wiz-pill="2" role="listitem">2. Unit &amp; Cabang</div>
+          <div class="onboarding-step-pill" data-wiz-pill="3" role="listitem">3. Konfirmasi</div>
+        </div>
+        ${feedbackHtml}
+        <form id="onboarding-form" novalidate>
+          <div data-wiz-panel="1">
+            <div class="grid-2" style="gap:12px;">
+              <div class="field">
+                <label for="onb-company-id">Kode Perusahaan (huruf kecil)</label>
+                <input id="onb-company-id" type="text" required pattern="[a-z][a-z0-9_]{2,63}" value="pt_grup_utama" placeholder="contoh: pt_grup_utama">
+              </div>
+              <div class="field">
+                <label for="onb-company-name">Nama Perusahaan / Grup</label>
+                <input id="onb-company-name" type="text" required minlength="2" maxlength="120" value="PT Grup Utama" placeholder="Nama resmi perusahaan">
+              </div>
+              <div class="field">
+                <label for="onb-admin-user">Nama Pengguna Admin</label>
+                <input id="onb-admin-user" type="text" required minlength="2" maxlength="80" placeholder="contoh: admin_keuangan">
+              </div>
+              <div class="field">
+                <label for="onb-admin-name">Nama Lengkap Admin</label>
+                <input id="onb-admin-name" type="text" required minlength="2" maxlength="120" placeholder="Nama lengkap administrator">
+              </div>
+              <div class="field">
+                <label for="onb-admin-pass">Kata Sandi Admin (min. 6 karakter)</label>
+                <input id="onb-admin-pass" type="password" required minlength="6" maxlength="128" placeholder="Minimal 6 karakter">
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+              <button type="button" class="btn btn-primary" id="btn-onb-next-1">Lanjut ke Unit &amp; Cabang</button>
+            </div>
+          </div>
+
+          <div data-wiz-panel="2" style="display:none;">
+            <p class="subline" style="margin-top:0;">Tambahkan unit bisnis dan cabang opsional di bawahnya. Anda dapat menambah atau mengubah unit kapan saja di menu Admin.</p>
+            <div id="onb-entities-list">
+              <div class="onboarding-entity-row" data-onb-row="0">
+                <div class="field">
+                  <label>Kode Entitas</label>
+                  <input type="text" data-onb-f="entity_id" value="unit_utama" placeholder="contoh: unit_kopi">
+                </div>
+                <div class="field">
+                  <label>Nama Entitas</label>
+                  <input type="text" data-onb-f="entity_name" value="Unit Bisnis Utama" placeholder="Nama unit bisnis">
+                </div>
+                <div class="field">
+                  <label>Sektor Usaha</label>
+                  <select data-onb-f="sector">
+                    <option value="fnb_hospitality">Kuliner &amp; F&amp;B</option>
+                    <option value="retail_trading">Perdagangan Ritel</option>
+                    <option value="services_b2b">Jasa B2B</option>
+                    <option value="logistics_distribution">Logistik &amp; Distribusi</option>
+                    <option value="other_sector">Lainnya</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Jenjang &amp; Induk</label>
+                  <select data-onb-f="entity_level">
+                    <option value="unit" selected>Unit Bisnis</option>
+                    <option value="branch">Cabang (di bawah Unit)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Unit Induk (jika Cabang)</label>
+                  <input type="text" data-onb-f="parent_entity_id" placeholder="Kosongkan bila Unit Bisnis">
+                </div>
+                <div class="field">
+                  <label>Cakupan Laporan</label>
+                  <select data-onb-f="reporting_scope">
+                    <option value="full_5_fat" selected>5 Laporan FAT Penuh</option>
+                    <option value="pnl_cash_only">Laba Rugi &amp; Kas Saja</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Kode Cabang ERP (Opsional)</label>
+                  <input type="text" data-onb-f="erp_branch_code" placeholder="contoh: OUTLET-01">
+                </div>
+                <div class="field">
+                  <label>Alias Bot WhatsApp (koma)</label>
+                  <input type="text" data-onb-f="wa_aliases" placeholder="contoh: utama, unit satu">
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:12px;">
+              <button type="button" class="btn" id="btn-onb-add-entity">+ Tambah Baris Entitas</button>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn" id="btn-onb-back-2">Kembali</button>
+                <button type="button" class="btn btn-primary" id="btn-onb-next-2">Tinjau Aktivasi</button>
+              </div>
+            </div>
+          </div>
+
+          <div data-wiz-panel="3" style="display:none;">
+            <div class="tonal-card" id="onb-review-summary" style="margin-bottom:12px;"></div>
+            <div style="display:flex; justify-content:space-between; gap:8px;">
+              <button type="button" class="btn" id="btn-onb-back-3">Kembali</button>
+              <button type="submit" class="btn btn-primary" id="btn-onb-submit" ${state.onboardingSubmitting ? "disabled" : ""}>${state.onboardingSubmitting ? "Mengaktifkan Perusahaan..." : "Aktifkan Perusahaan & Masuk"}</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </main>
+  `;
+
+  const setStep = (step: 1 | 2 | 3): void => {
+    container.querySelectorAll<HTMLElement>("[data-wiz-panel]").forEach((p) => {
+      p.style.display = Number(p.dataset.wizPanel) === step ? "" : "none";
+    });
+    container.querySelectorAll<HTMLElement>("[data-wiz-pill]").forEach((pill) => {
+      const n = Number(pill.dataset.wizPill);
+      pill.classList.toggle("is-active", n === step);
+      pill.classList.toggle("is-done", n < step);
+    });
+  };
+
+  const collectEntities = (): OnboardingEntityInput[] => {
+    const out: OnboardingEntityInput[] = [];
+    container.querySelectorAll<HTMLElement>("[data-onb-row]").forEach((row) => {
+      const val = (f: string): string =>
+        row.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-onb-f="${f}"]`)?.value.trim() ?? "";
+      const eid = val("entity_id");
+      const ename = val("entity_name");
+      if (!eid || !ename) return;
+      const lvl = (val("entity_level") === "branch" ? "branch" : "unit") as "unit" | "branch";
+      const parentId = lvl === "branch" ? (val("parent_entity_id") || null) : null;
+      const scope = (val("reporting_scope") === "pnl_cash_only" ? "pnl_cash_only" : "full_5_fat") as ReportingScope;
+      const aliases = val("wa_aliases")
+        .split(",")
+        .map((x) => x.trim().toLowerCase())
+        .filter(Boolean);
+      out.push({
+        entity_id: eid,
+        entity_name: ename,
+        sector: val("sector") || "other_sector",
+        entity_level: lvl,
+        parent_entity_id: parentId,
+        reporting_scope: scope,
+        min_cash_floor_days: 14,
+        wa_aliases: aliases,
+        erp_branch_code: val("erp_branch_code") || null,
+      });
+    });
+    return out;
+  };
+
+  container.querySelector("#btn-onb-next-1")?.addEventListener("click", () => {
+    setStep(2);
+  });
+  container.querySelector("#btn-onb-back-2")?.addEventListener("click", () => setStep(1));
+  container.querySelector("#btn-onb-next-2")?.addEventListener("click", () => {
+    const cid = container.querySelector<HTMLInputElement>("#onb-company-id")?.value.trim() ?? "";
+    const cname = container.querySelector<HTMLInputElement>("#onb-company-name")?.value.trim() ?? "";
+    const auser = container.querySelector<HTMLInputElement>("#onb-admin-user")?.value.trim() ?? "";
+    const ents = collectEntities();
+    const sumEl = container.querySelector<HTMLElement>("#onb-review-summary");
+    if (sumEl) {
+      sumEl.innerHTML = `
+        <p style="margin:0 0 6px 0;"><strong>Perusahaan:</strong> ${esc(cname)} (${esc(cid)})</p>
+        <p style="margin:0 0 6px 0;"><strong>Administrator:</strong> ${esc(auser)}</p>
+        <p style="margin:0;"><strong>Entitas Awal (${ents.length}):</strong> ${ents.map((e) => `${esc(e.entity_name)} [${e.entity_level === "branch" ? "Cabang" : "Unit"}]`).join(", ") || "Belum ada entitas"}</p>
+      `;
+    }
+    setStep(3);
+  });
+  container.querySelector("#btn-onb-back-3")?.addEventListener("click", () => setStep(2));
+
+  container.querySelector("#btn-onb-add-entity")?.addEventListener("click", () => {
+    const list = container.querySelector<HTMLElement>("#onb-entities-list");
+    const first = list?.querySelector<HTMLElement>("[data-onb-row]");
+    if (!list || !first) return;
+    const clone = first.cloneNode(true) as HTMLElement;
+    const nextIdx = list.querySelectorAll("[data-onb-row]").length;
+    clone.dataset.onbRow = String(nextIdx);
+    clone.querySelectorAll<HTMLInputElement>("[data-onb-f]").forEach((inp) => {
+      if (inp.tagName === "INPUT") inp.value = "";
+    });
+    list.appendChild(clone);
+  });
+
+  container.querySelector<HTMLFormElement>("#onboarding-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const company_id = container.querySelector<HTMLInputElement>("#onb-company-id")?.value.trim() ?? "";
+    const company_name = container.querySelector<HTMLInputElement>("#onb-company-name")?.value.trim() ?? "";
+    const admin_username = container.querySelector<HTMLInputElement>("#onb-admin-user")?.value.trim() ?? "";
+    const admin_full_name = container.querySelector<HTMLInputElement>("#onb-admin-name")?.value.trim() ?? "";
+    const admin_password = container.querySelector<HTMLInputElement>("#onb-admin-pass")?.value ?? "";
+    const entities = collectEntities();
+    await handlers.onBootstrapOnboarding?.({
+      company_id,
+      company_name,
+      currency_code: "IDR",
+      fiscal_year_start_month: 1,
+      admin_username,
+      admin_full_name,
+      admin_password,
+      entities,
+    });
+  });
+}
+
 export function renderLoginScreen(
   container: HTMLElement,
   state: AppState,
@@ -80,9 +318,27 @@ export function renderLoginScreen(
           </div>
           <button type="submit" class="btn btn-primary" id="btn-login-submit">Masuk ke Ruang Kerja</button>
         </form>
+        ${
+          state.demoStatus?.demo_enabled
+            ? `<div style="margin-top:18px; padding-top:16px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px;">
+                 <p class="subline" style="margin:0; font-weight:600; color:var(--ink);">Coba Demo (Baca Saja)</p>
+                 <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                   <button type="button" class="btn" id="btn-demo-cfo">Direktur Keuangan</button>
+                   <button type="button" class="btn" id="btn-demo-analyst">Analis Unit</button>
+                 </div>
+               </div>`
+            : ""
+        }
       </section>
     </main>
   `;
+
+  container.querySelector("#btn-demo-cfo")?.addEventListener("click", () => {
+    void handlers.onDemoLogin?.("cfo");
+  });
+  container.querySelector("#btn-demo-analyst")?.addEventListener("click", () => {
+    void handlers.onDemoLogin?.("analyst");
+  });
 
   const form = container.querySelector<HTMLFormElement>("#login-form");
   form?.addEventListener("submit", async (e) => {
@@ -125,6 +381,10 @@ export function renderAppShell(
 ): void {
   const session = state.session;
   if (!session) {
+    if (state.onboardingStatus && !state.onboardingStatus.initialized && !state.demoStatus?.demo_enabled) {
+      renderOnboardingWizard(container, state, handlers);
+      return;
+    }
     renderLoginScreen(container, state, handlers);
     return;
   }
@@ -135,6 +395,7 @@ export function renderAppShell(
   const periodOptionsList = periodOptionsForCycle(availablePeriods, state.cycle);
   const isMonitoring = state.activeTab === "monitoring";
   const isPlanning = state.activeTab === "planning";
+  const isAdminTab = state.activeTab === "admin";
 
   const tieChecks = state.workspace?.report.checks ?? [];
   const passedCount = tieChecks.filter((c) => c.passed).length;
@@ -146,13 +407,25 @@ export function renderAppShell(
         ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
         : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
 
+  const scopeBadgeText = (s: ScopeItem): string => {
+    if (s.is_group || s.entity_level === "group") return "Grup";
+    if (s.entity_level === "branch") {
+      return s.reporting_scope === "pnl_cash_only" ? "Cabang | L/R & Kas" : "Cabang";
+    }
+    if (s.has_children && (s.children_count ?? 0) > 0) {
+      return `Unit | ${s.children_count} Cabang`;
+    }
+    return "Unit";
+  };
+
   const popoverItemsHtml = session.scopes
     .map((s) => {
       const isActive = s.company_id === state.companyId && s.entity_id === state.entityId;
+      const isBranch = s.entity_level === "branch";
       return `
-        <button type="button" class="unit-opt" role="menuitemradio" data-popover-scope="${esc(s.company_id)}::${esc(s.entity_id)}" aria-checked="${isActive}">
-          <span>${esc(s.entity_name)}</span>
-          <span class="badge ${isActive ? "is-ok" : ""}">${s.is_group ? "Grup" : "Unit"}</span>
+        <button type="button" class="unit-opt${isBranch ? " is-branch" : ""}" role="menuitemradio" data-popover-scope="${esc(s.company_id)}::${esc(s.entity_id)}" aria-checked="${isActive}">
+          <span class="unit-opt-name">${esc(s.entity_name)}</span>
+          <span class="badge ${isActive ? "is-ok" : ""}">${esc(scopeBadgeText(s))}</span>
         </button>
       `;
     })
@@ -172,7 +445,7 @@ export function renderAppShell(
     )
     .join("");
 
-  const contextualControlsHtml = isMonitoring || isPlanning
+  const contextualControlsHtml = isMonitoring || isPlanning || isAdminTab
     ? `<div class="ctx-right">${statusChipHtml}</div>`
     : `
       <div class="ctx-controls">
@@ -188,11 +461,13 @@ export function renderAppShell(
       </div>
     `;
 
-  const subtitleText = isMonitoring
-    ? `${scope?.entity_name ?? state.entityId} | Rentang ${fmtDateId(state.monStartDate)} s.d. ${fmtDateId(state.monEndDate)}`
-    : isPlanning
-      ? `${scope?.entity_name ?? state.entityId} | Tahun Fiskal ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bergulir Bulanan"}`
-      : `${scope?.entity_name ?? state.entityId} | ${fmtCyclePeriodLabel(state.period, state.cycle)} | Siklus ${fmtCycleLabel(state.cycle)}`;
+  const subtitleText = isAdminTab
+    ? `Pengaturan Operator, RBAC 5 Tingkat, dan Profil Entitas Bisnis | ${session.company_id}`
+    : isMonitoring
+      ? `${scope?.entity_name ?? state.entityId} | Rentang ${fmtDateId(state.monStartDate)} s.d. ${fmtDateId(state.monEndDate)}`
+      : isPlanning
+        ? `${scope?.entity_name ?? state.entityId} | Tahun Fiskal ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bergulir Bulanan"}`
+        : `${scope?.entity_name ?? state.entityId} | ${fmtCyclePeriodLabel(state.period, state.cycle)} | Siklus ${fmtCycleLabel(state.cycle)}`;
 
   const feedbackClass = state.feedback ? `is-${state.feedback.tone}` : "";
   const feedbackHtml = state.feedback
@@ -204,12 +479,14 @@ export function renderAppShell(
     planning: "Anggaran dan Prakiraan",
     analyst: "Ruang Analis 5 Laporan FAT",
     reporting: "Laporan Resmi Direksi",
+    admin: "Pengaturan Admin dan Entitas",
   };
 
   const sheetUnitButtons = session.scopes
     .map((s) => {
       const isActive = s.company_id === state.companyId && s.entity_id === state.entityId;
-      return `<button type="button" class="btn ${isActive ? "btn-primary" : ""}" style="width:100%; justify-content:space-between;" data-sheet-scope="${esc(s.company_id)}::${esc(s.entity_id)}"><span>${esc(s.entity_name)}</span><span>${s.is_group ? "Grup" : "Unit"}</span></button>`;
+      const isBranch = s.entity_level === "branch";
+      return `<button type="button" class="btn ${isActive ? "btn-primary" : ""}${isBranch ? " is-branch" : ""}" style="width:100%; justify-content:space-between;${isBranch ? " padding-left:24px;" : ""}" data-sheet-scope="${esc(s.company_id)}::${esc(s.entity_id)}"><span>${esc(s.entity_name)}</span><span>${esc(scopeBadgeText(s))}</span></button>`;
     })
     .join("");
 
@@ -230,28 +507,37 @@ export function renderAppShell(
             <button type="button" role="tab" class="nav-tab" data-ws="planning" aria-selected="${state.activeTab === "planning"}">Anggaran &amp; Prakiraan</button>
             <button type="button" role="tab" class="nav-tab" data-ws="analyst" aria-selected="${state.activeTab === "analyst"}">Ruang Analis</button>
             <button type="button" role="tab" class="nav-tab" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan Resmi</button>
+            ${
+              session.is_admin && !session.is_demo
+                ? `<button type="button" role="tab" class="nav-tab" data-ws="admin" aria-selected="${state.activeTab === "admin"}">Admin</button>`
+                : ""
+            }
           </nav>
 
-          <div class="nav-actions">
-            <div class="unit-menu-wrap" id="unit-menu-wrap">
-              <button
-                type="button"
-                class="unit-trigger"
-                id="btn-unit-popover"
-                aria-expanded="${state.unitPopoverOpen}"
-                aria-haspopup="menu"
-                aria-controls="unit-popover-menu"
-                title="${esc(scope?.entity_name ?? state.entityId)}"
-              >
-                <span class="unit-trigger-text">${esc(scope?.entity_name ?? state.entityId)}</span>
-                <span class="unit-caret" aria-hidden="true">&#9662;</span>
-              </button>
-              <div class="unit-popover ${state.unitPopoverOpen ? "is-open" : ""}" id="unit-popover-menu" role="menu" aria-label="Pemilih entitas bisnis">
-                ${popoverItemsHtml}
+          <div class="nav-right-cluster">
+            ${renderNotificationBellButtonHtml(state)}
+            <div class="nav-actions">
+              <div class="unit-menu-wrap" id="unit-menu-wrap">
+                <button
+                  type="button"
+                  class="unit-trigger"
+                  id="btn-unit-popover"
+                  aria-expanded="${state.unitPopoverOpen}"
+                  aria-haspopup="menu"
+                  aria-controls="unit-popover-menu"
+                  title="${esc(scope?.entity_name ?? state.entityId)}"
+                >
+                  <span class="unit-trigger-text">${esc(scope?.entity_name ?? state.entityId)}</span>
+                  <span class="unit-caret" aria-hidden="true">&#9662;</span>
+                </button>
+                <div class="unit-popover ${state.unitPopoverOpen ? "is-open" : ""}" id="unit-popover-menu" role="menu" aria-label="Pemilih entitas bisnis">
+                  ${popoverItemsHtml}
+                </div>
               </div>
+              ${session.is_demo ? `<span class="badge is-warn" id="badge-demo-readonly">Mode Demo (Baca Saja)</span>` : ""}
+              <span class="nav-user" title="${esc(session.full_name)}">${esc(session.full_name)}</span>
+              <button type="button" class="btn" id="btn-logout">Keluar</button>
             </div>
-            <span class="nav-user" title="${esc(session.full_name)}">${esc(session.full_name)}</span>
-            <button type="button" class="btn" id="btn-logout">Keluar</button>
           </div>
         </div>
       </header>
@@ -284,6 +570,8 @@ export function renderAppShell(
       <button type="button" class="mob-btn" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan</button>
       <button type="button" class="mob-btn" id="btn-mob-sheet" aria-expanded="${state.mobileSheetOpen}" aria-controls="mobile-unit-sheet">Unit</button>
     </nav>
+
+    ${renderNotificationDrawerHtml(state)}
 
     <div class="sheet-backdrop ${state.mobileSheetOpen ? "is-open" : ""}" id="sheet-backdrop" aria-hidden="${!state.mobileSheetOpen}"></div>
     <div class="mobile-sheet ${state.mobileSheetOpen ? "is-open" : ""}" id="mobile-unit-sheet" role="dialog" aria-modal="true" aria-labelledby="mob-sheet-title" aria-hidden="${!state.mobileSheetOpen}">
@@ -348,6 +636,8 @@ export function renderAppShell(
   container.querySelector("#sheet-backdrop")?.addEventListener("click", () => {
     handlers.onToggleMobileSheet(false);
   });
+
+  bindNotificationDrawer(container, state, handlers);
 
   const slot = container.querySelector<HTMLElement>("#workspace-slot");
   if (slot) {

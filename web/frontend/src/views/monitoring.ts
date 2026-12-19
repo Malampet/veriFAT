@@ -1,6 +1,7 @@
 import type { PayableInvoiceItem, PayablesStatusFilter } from "../api/types";
 import { renderCashflowChartHtml } from "../components/charts";
 import { bindInteractiveCharts } from "../components/chart_interact";
+import { renderMonitoringSkeleton, renderTableRowsSkeleton } from "../components/skeleton";
 import {
   bindInteractiveKpiSplit6040,
   renderInteractiveKpiSplit6040,
@@ -23,12 +24,16 @@ export interface MonitoringHandlers {
   onReload: () => Promise<void>;
   onDateRangeChange: (start: string, end: string) => Promise<void>;
   onDateValidationError: (message: string) => void;
-  onChartModeChange: (mode: "weekly" | "daily") => void;
+  onChartModeChange: (mode: "monthly" | "weekly" | "daily") => void | Promise<void>;
   onSelectChartIdx: (idx: number) => void;
   onFilterPayables: (status: PayablesStatusFilter, search: string) => Promise<void>;
   onSelectInvoice: (invoiceId: string) => void;
   onCloseInvoiceDrawer: () => void;
   onChangeKpiSlots: (scopeKey: string, nextKeys: string[] | null) => void;
+  onDecideInvoiceDraft?: (draftId: string, action: "approve" | "reject", note?: string) => Promise<void>;
+  onSelectMonOpsTab?: (tab: "ap" | "ar" | "bank") => void;
+  onImportBankStatement?: (contentText: string, format: "auto" | "csv" | "mt940") => Promise<void>;
+  onConfirmBankMatch?: (lineId: string, status: "confirmed" | "unmatched", targetRef: string) => Promise<void>;
 }
 
 function shiftIsoDate(isoDate: string, offsetDays: number): string {
@@ -117,7 +122,7 @@ export function renderMonitoringView(
   handlers: MonitoringHandlers,
 ): void {
   if (state.monLoading && !state.monOverview) {
-    slot.innerHTML = `<div class="state-box" role="status"><p>Memuat data kas likuid dan daftar tagihan pemasok...</p></div>`;
+    slot.innerHTML = renderMonitoringSkeleton();
     return;
   }
 
@@ -281,9 +286,15 @@ export function renderMonitoringView(
   const monActiveKeys = resolveKpiSlotKeys(state.kpiSlots, "monitoring", monKpiCatalog, monDefaultKeys, 4);
   const monKpiHtml = renderInteractiveKpiSplit6040("monitoring", monKpiCatalog, monActiveKeys);
 
+  const unitPulseHeading = ov.units.length > 1
+    ? ov.is_group
+      ? `<div class="card-head" style="margin-bottom:10px;"><div><h2 style="margin:0;">Posisi Kas per Unit Bisnis</h2><p class="subline">Ringkasan saldo kas likuid dan batas aman 14 hari pada setiap unit bisnis.</p></div></div>`
+      : `<div class="card-head" style="margin-bottom:10px;"><div><h2 style="margin:0;">Posisi Kas per Cabang</h2><p class="subline">Sub-konsolidasi kas likuid dari masing-masing cabang di bawah unit ini.</p></div></div>`
+    : "";
+
   const unitPulseHtml =
     ov.units.length > 1
-      ? `<div class="unit-pulse-strip" aria-label="Ringkasan likuiditas per unit bisnis">${ov.units
+      ? `${unitPulseHeading}<div class="unit-pulse-strip" aria-label="${ov.is_group ? "Ringkasan likuiditas per unit bisnis" : "Ringkasan likuiditas per cabang"}">${ov.units
           .map((u) => {
             const ub = bandLabel(u.cash_band);
             return `
@@ -317,14 +328,21 @@ export function renderMonitoringView(
     .join("");
 
   const chartTitle =
-    state.monChartMode === "daily" ? "Tren Saldo Kas Harian" : "Tren Saldo Kas Mingguan";
+    state.monChartMode === "monthly"
+      ? "Tren Saldo Kas Bulanan"
+      : state.monChartMode === "daily"
+        ? "Tren Saldo Kas Harian"
+        : "Tren Saldo Kas Mingguan";
   const chartSubline =
-    state.monChartMode === "daily"
-      ? "Perbandingan saldo kas harian terhadap batas aman 14 hari."
-      : "Perbandingan saldo kas akhir pekan terhadap batas aman 14 hari.";
+    state.monChartMode === "monthly"
+      ? "Perbandingan saldo kas penutupan akhir bulan terhadap batas aman 14 hari."
+      : state.monChartMode === "daily"
+        ? "Perbandingan saldo kas harian terhadap batas aman 14 hari."
+        : "Perbandingan saldo kas akhir pekan terhadap batas aman 14 hari.";
 
   const chartHtml = renderCashflowChartHtml({
     mode: state.monChartMode,
+    monthly: ov.monthly_series ?? [],
     weekly: ov.weekly_series,
     daily: ov.daily_series,
     floor14dIdr: s.cash_floor_14d_idr,
@@ -393,6 +411,7 @@ export function renderMonitoringView(
           <p class="subline">${esc(chartSubline)}</p>
         </div>
         <div class="seg-group" role="group" aria-label="Mode tampilan arus kas">
+          <button type="button" class="seg-btn" id="btn-cf-monthly" aria-pressed="${state.monChartMode === "monthly"}">Bulanan</button>
           <button type="button" class="seg-btn" id="btn-cf-weekly" aria-pressed="${state.monChartMode === "weekly"}">Mingguan</button>
           <button type="button" class="seg-btn" id="btn-cf-daily" aria-pressed="${state.monChartMode === "daily"}">Harian</button>
         </div>
@@ -420,30 +439,201 @@ export function renderMonitoringView(
     <article class="card">
       <div class="card-head">
         <div>
-          <h2>Daftar Tagihan Belum Dibayar dan Riwayat Pemasok</h2>
-          <p class="subline">Pilih nama pemasok untuk melihat rincian faktur dan jadwal jatuh tempo.</p>
+          <h2>Operasional Utang, Piutang, dan Rekonsiliasi Bank</h2>
+          <p class="subline">Pantau arus kas keluar (AP), umur piutang kas masuk (AR), serta pencocokan rekening koran bank.</p>
         </div>
-        <span class="badge">${invoices.length} faktur ditampilkan</span>
+        <div class="seg-group" role="tablist" aria-label="Sub-tab operasional monitoring">
+          <button type="button" role="tab" class="seg-btn" data-mon-ops-tab="ap" aria-selected="${state.monOpsTab === "ap"}">Utang Usaha (${invoices.length})</button>
+          <button type="button" role="tab" class="seg-btn" data-mon-ops-tab="ar" aria-selected="${state.monOpsTab === "ar"}">Piutang AR (${state.monArAging?.summary.open_count ?? 0})</button>
+          <button type="button" role="tab" class="seg-btn" data-mon-ops-tab="bank" aria-selected="${state.monOpsTab === "bank"}">Rekonsiliasi Bank (${state.monBankRecon?.summary.total_lines ?? 0})</button>
+        </div>
       </div>
-      <form class="filter-bar" id="form-payables-filter">
-        <div class="field">
-          <label for="flt-pay-status">Status Tagihan</label>
-          <select id="flt-pay-status">
-            <option value="all" ${state.monStatusFilter === "all" ? "selected" : ""}>Semua Status</option>
-            <option value="open" ${state.monStatusFilter === "open" ? "selected" : ""}>Belum Dibayar</option>
-            <option value="overdue" ${state.monStatusFilter === "overdue" ? "selected" : ""}>Lewat Tempo</option>
-            <option value="due_7d" ${state.monStatusFilter === "due_7d" ? "selected" : ""}>Jatuh Tempo 7 Hari</option>
-            <option value="paid" ${state.monStatusFilter === "paid" ? "selected" : ""}>Lunas</option>
-          </select>
-        </div>
-        <div class="field" style="flex:1; min-width:190px;">
-          <label for="flt-pay-search">Cari Pemasok atau Faktur</label>
-          <input id="flt-pay-search" type="text" maxlength="100" value="${esc(state.monSearch)}" placeholder="Nama pemasok, nomor faktur, atau uraian...">
-        </div>
-        <button type="submit" class="btn btn-primary" ${state.monLoading ? "disabled" : ""}>Saring</button>
-      </form>
-      ${invTableHtml}
+      ${
+        state.monOpsTab === "ap"
+          ? `<form class="filter-bar" id="form-payables-filter">
+              <div class="field">
+                <label for="flt-pay-status">Status Tagihan</label>
+                <select id="flt-pay-status">
+                  <option value="all" ${state.monStatusFilter === "all" ? "selected" : ""}>Semua Status</option>
+                  <option value="open" ${state.monStatusFilter === "open" ? "selected" : ""}>Belum Dibayar</option>
+                  <option value="overdue" ${state.monStatusFilter === "overdue" ? "selected" : ""}>Lewat Tempo</option>
+                  <option value="due_7d" ${state.monStatusFilter === "due_7d" ? "selected" : ""}>Jatuh Tempo 7 Hari</option>
+                  <option value="paid" ${state.monStatusFilter === "paid" ? "selected" : ""}>Lunas</option>
+                </select>
+              </div>
+              <div class="field" style="flex:1; min-width:190px;">
+                <label for="flt-pay-search">Cari Pemasok atau Faktur</label>
+                <input id="flt-pay-search" type="text" maxlength="100" value="${esc(state.monSearch)}" placeholder="Nama pemasok, nomor faktur, atau uraian...">
+              </div>
+              <button type="submit" class="btn btn-primary" ${state.monLoading ? "disabled" : ""}>Saring</button>
+            </form>
+            ${invTableHtml}`
+          : state.monOpsTab === "ar"
+            ? (() => {
+                const ar = state.monArAging;
+                if (!ar) return renderTableRowsSkeleton(4, 5, "Memuat data umur Piutang Usaha...");
+                const bucketCards = ar.summary.buckets
+                  .map(
+                    (b) => `
+                  <div class="kv-cell">
+                    <span>${esc(b.label)} (${b.count})</span>
+                    <strong>${esc(fmtMoney(b.amount_idr))}</strong>
+                  </div>`,
+                  )
+                  .join("");
+                const rowsHtml = ar.invoices
+                  .map(
+                    (inv) => `
+                  <tr>
+                    <td><strong>${esc(inv.customer_name)}</strong><div class="subline">${esc(inv.invoice_id)}</div></td>
+                    <td>${esc(inv.entity_name)}</td>
+                    <td style="white-space:nowrap;">${esc(fmtDateId(inv.due_date))}</td>
+                    <td><span class="badge ${inv.days_overdue > 30 ? "is-danger" : inv.days_overdue > 0 ? "is-warn" : "is-ok"}">${esc(inv.aging_label)}</span></td>
+                    <td class="num">${esc(fmtMoney(inv.outstanding_idr))}</td>
+                  </tr>`,
+                  )
+                  .join("");
+                return `
+                  <div class="kv-mini" style="margin-bottom:14px;">${bucketCards}</div>
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr><th>Pelanggan &amp; Faktur</th><th>Unit</th><th>Jatuh Tempo</th><th>Kelompok Umur</th><th class="num">Sisa Piutang</th></tr>
+                      </thead>
+                      <tbody>${rowsHtml || `<tr><td colspan="5">Belum ada faktur piutang terbuka.</td></tr>`}</tbody>
+                    </table>
+                  </div>`;
+              })()
+            : (() => {
+                const recon = state.monBankRecon;
+                const isGroup = state.companyId === state.entityId;
+                const isDemo = Boolean(state.session?.is_demo);
+                const summaryHtml = recon
+                  ? `<div class="kv-mini" style="margin-bottom:14px;">
+                       <div class="kv-cell"><span>Saldo Buku Kas</span><strong>${esc(fmtMoney(recon.summary.book_cash_idr))}</strong></div>
+                       <div class="kv-cell"><span>Saldo Rekening Bank</span><strong>${recon.summary.bank_balance_idr ? esc(fmtMoney(recon.summary.bank_balance_idr)) : "n.a."}</strong></div>
+                       <div class="kv-cell"><span>Selisih Bank vs Buku</span><strong>${recon.summary.variance_idr ? esc(fmtMoney(recon.summary.variance_idr)) : "n.a."}</strong></div>
+                       <div class="kv-cell"><span>Baris Cocok / Tinjau</span><strong>${recon.summary.matched_count} / ${recon.summary.unmatched_count}</strong></div>
+                     </div>`
+                  : "";
+                const importForm = !isGroup && !isDemo
+                  ? `<form id="form-bank-import" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+                       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
+                         <div class="field">
+                           <label for="sel-bank-fmt">Format Mutasi</label>
+                           <select id="sel-bank-fmt">
+                             <option value="auto">Deteksi Otomatis (CSV / MT940)</option>
+                             <option value="csv">CSV Bank Lokal</option>
+                             <option value="mt940">SWIFT MT940</option>
+                           </select>
+                         </div>
+                         <button type="submit" class="btn btn-primary">Impor &amp; Cocokkan Otomatis</button>
+                       </div>
+                       <textarea id="txt-bank-statement" rows="3" placeholder="Tempel isi CSV (tanggal,credit,debit,referensi,uraian,saldo) atau blok MT940 (:61: / :86:)..." style="width:100%; border-radius:12px; padding:10px; border:1px solid var(--border); font-family:monospace; font-size:0.8rem;"></textarea>
+                     </form>`
+                  : `<p class="subline" style="margin-bottom:12px;">${isGroup ? "Pilih salah satu unit bisnis untuk mengimpor berkas mutasi rekening bank." : "Mode Demo (Baca Saja): impor mutasi bank dinonaktifkan."}</p>`;
+                const linesHtml = (recon?.lines ?? [])
+                  .map(
+                    (ln) => `
+                  <tr>
+                    <td style="white-space:nowrap;">${esc(fmtDateId(ln.txn_date))}</td>
+                    <td><span class="badge ${ln.direction === "credit" ? "is-ok" : "is-warn"}">${ln.direction === "credit" ? "Masuk (AR)" : "Keluar (AP)"}</span></td>
+                    <td><strong>${esc(ln.reference || "-")}</strong><div class="subline">${esc(ln.counterparty || "-")}</div></td>
+                    <td class="num">${esc(fmtMoney(ln.amount_idr))}</td>
+                    <td><span class="badge ${ln.match_status === "unmatched" ? "is-warn" : "is-ok"}">${ln.match_status === "confirmed" ? "Terkonfirmasi" : ln.match_status === "auto_matched" ? `Cocok (${ln.target_ref})` : "Perlu Tinjauan"}</span></td>
+                    <td>${
+                      !isDemo && ln.match_status !== "confirmed"
+                        ? `<button type="button" class="btn" data-bank-confirm="${esc(ln.id)}" data-bank-ref="${esc(ln.target_ref || ln.reference || "MANUAL")}">Konfirmasi</button>`
+                        : `<span class="subline">${esc(ln.matched_by || "-")}</span>`
+                    }</td>
+                  </tr>`,
+                  )
+                  .join("");
+                return `
+                  ${summaryHtml}
+                  ${importForm}
+                  <div class="table-wrap">
+                    <table class="data-table">
+                      <thead>
+                        <tr><th>Tanggal</th><th>Arah</th><th>Referensi &amp; Uraian</th><th class="num">Nominal</th><th>Status</th><th>Aksi</th></tr>
+                      </thead>
+                      <tbody>${linesHtml || `<tr><td colspan="6">Belum ada baris mutasi bank diimpor untuk cakupan ini.</td></tr>`}</tbody>
+                    </table>
+                  </div>`;
+              })()
+      }
     </article>
+
+    ${(() => {
+      const drafts = state.monInvoiceDrafts?.drafts ?? [];
+      if (drafts.length === 0) return "";
+      const pendingCnt = state.monInvoiceDrafts?.pending_count ?? 0;
+      const canApproveDraft = Boolean(
+        state.session &&
+          state.session.scopes.some(
+            (s) =>
+              s.company_id === state.companyId &&
+              (s.entity_id === state.entityId || s.entity_id === "*") &&
+              s.permissions.includes("approve"),
+          ),
+      );
+      return `
+    <article class="card" id="card-wa-ocr-drafts">
+      <div class="card-head">
+        <div>
+          <h2>Antrean Draf Faktur WhatsApp (OCR)</h2>
+          <p class="subline">Faktur tempo dari bot WhatsApp yang menunggu persetujuan masuk ke daftar tagihan resmi.</p>
+        </div>
+        <span class="badge ${pendingCnt > 0 ? "is-warn" : "is-ok"}">${pendingCnt} menunggu tinjauan</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nomor &amp; Pemasok</th>
+              <th>Unit</th>
+              <th>Jatuh Tempo</th>
+              <th class="num">Nominal</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${drafts
+              .map((d) => {
+                const stBadge =
+                  d.status === "approved"
+                    ? `<span class="badge is-ok">Disetujui</span>`
+                    : d.status === "rejected"
+                      ? `<span class="badge is-danger">Ditolak</span>`
+                      : `<span class="badge is-warn">Menunggu</span>`;
+                const actionHtml =
+                  d.status === "pending_review" && canApproveDraft
+                    ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+                         <button type="button" class="btn btn-primary" data-wa-draft-approve="${esc(d.id)}">Setujui</button>
+                         <button type="button" class="btn" data-wa-draft-reject="${esc(d.id)}">Tolak</button>
+                       </div>`
+                    : `<span class="subline">${esc(d.reviewed_by || "Selesai")}</span>`;
+                return `
+                  <tr>
+                    <td>
+                      <strong>${esc(d.invoice_number)}</strong>
+                      <div class="subline">${esc(d.supplier_name)} (${esc(d.item_name)})</div>
+                    </td>
+                    <td>${esc(d.entity_name)}</td>
+                    <td style="white-space:nowrap;">${esc(fmtDateId(d.due_date))}</td>
+                    <td class="num">${esc(fmtMoney(d.amount_idr))}</td>
+                    <td>${stBadge}</td>
+                    <td>${actionHtml}</td>
+                  </tr>
+                `;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    </article>`;
+    })()}
 
     <div class="drawer-backdrop ${state.monDrawerOpen ? "is-open" : ""}" id="mon-drawer-backdrop" aria-hidden="${!state.monDrawerOpen}"></div>
     <aside
@@ -474,8 +664,9 @@ export function renderMonitoringView(
   });
 
   slot.querySelector("#btn-mon-retry-inline")?.addEventListener("click", () => void handlers.onReload());
-  slot.querySelector("#btn-cf-weekly")?.addEventListener("click", () => handlers.onChartModeChange("weekly"));
-  slot.querySelector("#btn-cf-daily")?.addEventListener("click", () => handlers.onChartModeChange("daily"));
+  slot.querySelector("#btn-cf-monthly")?.addEventListener("click", () => void handlers.onChartModeChange("monthly"));
+  slot.querySelector("#btn-cf-weekly")?.addEventListener("click", () => void handlers.onChartModeChange("weekly"));
+  slot.querySelector("#btn-cf-daily")?.addEventListener("click", () => void handlers.onChartModeChange("daily"));
 
   slot.querySelectorAll<SVGGElement>("[data-cf-idx]").forEach((el) => {
     el.addEventListener("click", () => {
@@ -522,6 +713,50 @@ export function renderMonitoringView(
 
   slot.querySelector("#btn-close-mon-drawer")?.addEventListener("click", () => handlers.onCloseInvoiceDrawer());
   slot.querySelector("#mon-drawer-backdrop")?.addEventListener("click", () => handlers.onCloseInvoiceDrawer());
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-wa-draft-approve]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.waDraftApprove;
+      if (id && handlers.onDecideInvoiceDraft) {
+        void handlers.onDecideInvoiceDraft(id, "approve", "Disetujui melalui Monitoring Harian.");
+      }
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-wa-draft-reject]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.waDraftReject;
+      if (id && handlers.onDecideInvoiceDraft) {
+        void handlers.onDecideInvoiceDraft(id, "reject", "Ditolak oleh operator keuangan.");
+      }
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-mon-ops-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.monOpsTab as "ap" | "ar" | "bank";
+      if (tab && handlers.onSelectMonOpsTab) handlers.onSelectMonOpsTab(tab);
+    });
+  });
+
+  slot.querySelector<HTMLFormElement>("#form-bank-import")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fmt = (slot.querySelector<HTMLSelectElement>("#sel-bank-fmt")?.value ?? "auto") as "auto" | "csv" | "mt940";
+    const text = slot.querySelector<HTMLTextAreaElement>("#txt-bank-statement")?.value.trim() ?? "";
+    if (text && handlers.onImportBankStatement) {
+      void handlers.onImportBankStatement(text, fmt);
+    }
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-bank-confirm]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lineId = btn.dataset.bankConfirm;
+      const ref = btn.dataset.bankRef || "MANUAL";
+      if (lineId && handlers.onConfirmBankMatch) {
+        void handlers.onConfirmBankMatch(lineId, "confirmed", ref);
+      }
+    });
+  });
 
   bindInteractiveCharts(slot);
 }

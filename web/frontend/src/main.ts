@@ -5,10 +5,21 @@ import "./styles/print.css";
 
 import { ApiError, api, setAuthToken } from "./api/client";
 import type {
+  AdminLlmConfigRequest,
+  AdminLlmTestRequest,
+  AdminSchedulerSettingsRequest,
+  AdminScopeGrantInput,
+  AdminWhatsappPreferencesRequest,
+  AlertRuleItemInput,
   AutoFillStrategy,
+  CloseChecklistResponse,
+  ContextSummaryResponse,
   CorrectionItem,
   Cycle,
   FindingCandidate,
+  NotificationActionRequest,
+  NotificationFilterCategory,
+  NotificationFilterStatus,
   PayablesStatusFilter,
   PlanCadence,
   PlanMode,
@@ -21,12 +32,17 @@ import type {
   PlanningScenarioKey,
   PortfolioAssumptions,
   SavePlanningScenarioRequest,
+  SchedulerJobType,
   SectionKey,
   SourceModeType,
   UnitAssumptions,
+  UpdateSourceModeRequest,
   UploadSourceFormat,
+  WorkspaceResponse,
 } from "./api/types";
+import { syncContextSummaryCollapseDom } from "./components/context_summary_card";
 import { saveKpiSlots } from "./components/kpi_picker";
+import { syncNotificationDrawerDom } from "./components/notification_bell";
 import {
   renderAppShell,
   syncMobileSheetDom,
@@ -44,9 +60,14 @@ import {
   type ReportingChapter,
   type WorkspaceTab,
 } from "./state";
+import { renderAdminView } from "./views/admin";
 import {
   renderAnalystView,
+  syncAnalystComparatorDom,
   syncAnalystDrawerDom,
+  syncAnalystSubTabDom,
+  syncCloseChecklistCollapseDom,
+  syncContextSummarySlotDom,
   type AnalystHandlers,
 } from "./views/analyst";
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
@@ -61,6 +82,8 @@ let planReqSeq = 0;
 let srcReqSeq = 0;
 let workReqSeq = 0;
 let pubReqSeq = 0;
+let notifReqSeq = 0;
+let ctxSumReqSeq = 0;
 let lastRenderedTab: WorkspaceTab | null = null;
 
 function setFeedback(tone: "info" | "ok" | "warn" | "error", text: string): void {
@@ -153,27 +176,22 @@ function handleChangeKpiSlots(scopeKey: string, nextKeys: string[] | null): void
   saveKpiSlots(state.kpiSlots);
 }
 
+function resetSessionState(): void {
+  setAuthToken(null);
+  clearWorkspaceCache();
+  const prevDemo = state.demoStatus;
+  const prevOnb = state.onboardingStatus;
+  Object.assign(state, createInitialState());
+  state.demoStatus = prevDemo;
+  state.onboardingStatus = prevOnb;
+  lastRenderedTab = null;
+  const printHost = document.getElementById("print-report");
+  if (printHost) printHost.innerHTML = "";
+}
+
 function handleAuthFailure(err: unknown): boolean {
   if (err instanceof ApiError && err.status === 401) {
-    setAuthToken(null);
-    state.session = null;
-    state.workspace = null;
-    state.draft = null;
-    state.monOverview = null;
-    state.monPayables = null;
-    state.planData = null;
-    state.planSourceData = null;
-    state.planUploadPreview = null;
-    state.planErpResult = null;
-    state.planCommitModalOpen = false;
-    state.planDirty = false;
-    state.repPublication = null;
-    state.unitPopoverOpen = false;
-    state.monDrawerOpen = false;
-    state.analystDrawerOpen = false;
-    lastRenderedTab = null;
-    const printHost = document.getElementById("print-report");
-    if (printHost) printHost.innerHTML = "";
+    resetSessionState();
     setFeedback("error", err.detail);
     render();
     return true;
@@ -201,7 +219,7 @@ async function loadMonitoring(): Promise<void> {
   render();
 
   try {
-    const [overview, payables] = await Promise.all([
+    const [overview, payables, invoiceDrafts, arAging, bankRecon] = await Promise.all([
       api.getMonitoringOverview(state.companyId, state.entityId, {
         start_date: state.monStartDate,
         end_date: state.monEndDate,
@@ -210,12 +228,24 @@ async function loadMonitoring(): Promise<void> {
         status: state.monStatusFilter,
         search: state.monSearch || undefined,
       }),
+      api
+        .getMonitoringInvoiceDrafts(state.companyId, state.entityId, "all")
+        .catch(() => null),
+      api.getMonitoringAr(state.companyId, state.entityId).catch(() => null),
+      api.getBankRecon(state.companyId, state.entityId).catch(() => null),
     ]);
     if (seq !== monReqSeq) return;
     state.monOverview = overview;
     state.monPayables = payables;
+    state.monInvoiceDrafts = invoiceDrafts;
+    state.monArAging = arAging;
+    state.monBankRecon = bankRecon;
     const seriesLen =
-      state.monChartMode === "daily" ? overview.daily_series.length : overview.weekly_series.length;
+      state.monChartMode === "monthly"
+        ? (overview.monthly_series?.length ?? 0)
+        : state.monChartMode === "daily"
+          ? overview.daily_series.length
+          : overview.weekly_series.length;
     state.monChartIdx = Math.max(0, seriesLen - 1);
     if (
       payables.invoices.length > 0 &&
@@ -235,38 +265,151 @@ async function loadMonitoring(): Promise<void> {
   }
 }
 
-async function loadWorkspace(forceDiscard = false): Promise<void> {
+interface WorkspaceCacheEntry {
+  workspace: WorkspaceResponse;
+  closeChecklist: CloseChecklistResponse | null;
+  contextSummaries: Record<string, ContextSummaryResponse>;
+}
+
+const WORKSPACE_CACHE_MAX = 24;
+const workspaceCache = new Map<string, WorkspaceCacheEntry>();
+
+function currentWorkspaceCacheKey(): string {
+  return `${state.companyId}::${state.entityId}::${state.cycle}::${state.period}`;
+}
+
+function clearWorkspaceCache(): void {
+  workspaceCache.clear();
+}
+
+function storeWorkspaceCacheEntry(key: string, entry: WorkspaceCacheEntry): void {
+  if (workspaceCache.has(key)) workspaceCache.delete(key);
+  workspaceCache.set(key, entry);
+  while (workspaceCache.size > WORKSPACE_CACHE_MAX) {
+    const oldest = workspaceCache.keys().next().value;
+    if (oldest === undefined) break;
+    workspaceCache.delete(oldest);
+  }
+}
+
+function applyWorkspaceToState(
+  work: WorkspaceResponse,
+  closeChk: CloseChecklistResponse | null,
+): void {
+  state.closeChecklist = closeChk;
+  state.workspace = work;
+  state.draft = cloneDraft(work.draft);
+  state.draftDirty = false;
+  state.conflict409 = null;
+  state.simResult = null;
+  state.simError = null;
+  state.lastRun = null;
+  state.repSelectedPubId = null;
+  state.repPublication = null;
+  state.repPubError = null;
+  const trendLen = work.report.comparison?.trend_series?.labels.length ?? 0;
+  state.repTrendIdx = Math.max(0, trendLen - 1);
+
+  const hasGroup = work.report.sections.some((s) => s.key === "Ringkasan_Grup");
+  if (state.analystSubTab === "Ringkasan_Grup" && !hasGroup) {
+    state.analystSubTab = "Laba_Rugi";
+  }
+  const firstSec = work.report.sections.find((s) => s.key === state.analystSubTab) ?? work.report.sections[0];
+  state.selectedRowKey = firstSec?.rows[0]?.key ?? null;
+}
+
+async function ensureAnalystExtrasLoaded(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId || state.activeTab !== "analyst") return;
+  const key = currentWorkspaceCacheKey();
+  const entry = workspaceCache.get(key);
+  if (!state.closeChecklist) {
+    if (entry?.closeChecklist) {
+      state.closeChecklist = entry.closeChecklist;
+      render();
+    } else {
+      const seq = workReqSeq;
+      api
+        .getCloseChecklist(state.companyId, state.entityId, state.cycle, state.period)
+        .then((chk) => {
+          if (seq !== workReqSeq || currentWorkspaceCacheKey() !== key) return;
+          state.closeChecklist = chk;
+          const cached = workspaceCache.get(key);
+          if (cached) cached.closeChecklist = chk;
+          if (state.activeTab === "analyst") render();
+        })
+        .catch(() => undefined);
+    }
+  }
+  if (isReportSectionKey(state.analystSubTab)) {
+    const cachedSum = entry?.contextSummaries[state.analystSubTab];
+    if (cachedSum) {
+      state.contextSummary = cachedSum;
+      state.contextSummaryLoading = false;
+      if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
+        render();
+      }
+    } else {
+      void loadContextSummary(state.analystSubTab);
+    }
+  } else {
+    state.contextSummary = null;
+  }
+}
+
+async function loadWorkspace(forceDiscard = false, bypassCache = false): Promise<void> {
   if (!state.session || !state.companyId || !state.entityId) return;
   if (state.draftDirty && !forceDiscard) {
     setFeedback("warn", "Terdapat perubahan draf yang belum disimpan. Simpan atau klik Muat Ulang kembali.");
   }
+  const key = currentWorkspaceCacheKey();
   const seq = ++workReqSeq;
+  if (!bypassCache) {
+    const cached = workspaceCache.get(key);
+    if (cached) {
+      state.workLoading = false;
+      state.workError = null;
+      applyWorkspaceToState(cached.workspace, cached.closeChecklist);
+      storeWorkspaceCacheEntry(key, cached);
+      if (state.activeTab === "analyst") {
+        state.contextSummary = isReportSectionKey(state.analystSubTab)
+          ? (cached.contextSummaries[state.analystSubTab] ?? null)
+          : null;
+        render();
+        void ensureAnalystExtrasLoaded();
+      } else {
+        state.contextSummary = null;
+        render();
+      }
+      return;
+    }
+  }
+
   state.workLoading = true;
   state.workError = null;
   render();
 
+  const needAnalystExtras = state.activeTab === "analyst";
   try {
-    const work = await api.getWorkspace(state.companyId, state.entityId, state.cycle, state.period);
+    const [work, closeChk] = await Promise.all([
+      api.getWorkspace(state.companyId, state.entityId, state.cycle, state.period),
+      needAnalystExtras
+        ? api
+            .getCloseChecklist(state.companyId, state.entityId, state.cycle, state.period)
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]);
     if (seq !== workReqSeq) return;
-    state.workspace = work;
-    state.draft = cloneDraft(work.draft);
-    state.draftDirty = false;
-    state.conflict409 = null;
-    state.simResult = null;
-    state.simError = null;
-    state.lastRun = null;
-    state.repSelectedPubId = null;
-    state.repPublication = null;
-    state.repPubError = null;
-    const trendLen = work.report.comparison?.trend_series?.labels.length ?? 0;
-    state.repTrendIdx = Math.max(0, trendLen - 1);
-
-    const hasGroup = work.report.sections.some((s) => s.key === "Ringkasan_Grup");
-    if (state.analystSubTab === "Ringkasan_Grup" && !hasGroup) {
-      state.analystSubTab = "Laba_Rugi";
+    storeWorkspaceCacheEntry(key, {
+      workspace: work,
+      closeChecklist: closeChk,
+      contextSummaries: {},
+    });
+    applyWorkspaceToState(work, closeChk);
+    if (needAnalystExtras && isReportSectionKey(state.analystSubTab)) {
+      void loadContextSummary(state.analystSubTab);
+    } else {
+      state.contextSummary = null;
     }
-    const firstSec = work.report.sections.find((s) => s.key === state.analystSubTab) ?? work.report.sections[0];
-    state.selectedRowKey = firstSec?.rows[0]?.key ?? null;
   } catch (err) {
     if (seq !== workReqSeq) return;
     if (handleAuthFailure(err)) return;
@@ -535,11 +678,191 @@ async function loadSources(): Promise<void> {
   }
 }
 
+async function loadStartupStatuses(): Promise<void> {
+  const [demoRes, onbRes] = await Promise.all([
+    api.getDemoStatus().catch(() => ({ demo_enabled: false, roles: [] })),
+    api.getOnboardingStatus().catch(() => null),
+  ]);
+  state.demoStatus = demoRes;
+  if (onbRes) state.onboardingStatus = onbRes;
+  if (!state.session) render();
+}
+
+function isReportSectionKey(sub: AnalystSubTab): sub is SectionKey {
+  return (
+    sub === "Laba_Rugi" ||
+    sub === "Arus_Kas" ||
+    sub === "Proyeksi_Kas" ||
+    sub === "Neraca" ||
+    sub === "Pajak" ||
+    sub === "Ringkasan_Grup"
+  );
+}
+
+async function loadNotifications(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId) return;
+  const seq = ++notifReqSeq;
+  state.notifLoading = true;
+  if (state.notifDrawerOpen) render();
+  try {
+    const res = await api.getNotifications(state.companyId, state.entityId, {
+      status: state.notifStatusFilter,
+      category: state.notifCategoryFilter,
+    });
+    if (seq !== notifReqSeq) return;
+    state.notifUnreadCount = res.unread_count;
+    state.notifItems = res.items;
+  } catch (err) {
+    if (seq !== notifReqSeq) return;
+    if (handleAuthFailure(err)) return;
+  } finally {
+    if (seq === notifReqSeq) {
+      state.notifLoading = false;
+      render();
+    }
+  }
+}
+
+async function loadAlertRules(targetEntityId?: string): Promise<void> {
+  const ent = targetEntityId || state.adminAlertEntityId || state.entityId || state.companyId;
+  if (!state.session || !state.companyId || !ent) return;
+  state.adminAlertEntityId = ent;
+  state.alertRulesLoading = true;
+  render();
+  try {
+    const res = await api.getAlertRules(state.companyId, ent);
+    state.alertRulesCanEdit = res.can_edit;
+    state.alertRules = res.rules;
+    state.waBinding = res.wa_binding;
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+  } finally {
+    state.alertRulesLoading = false;
+    render();
+  }
+}
+
+async function loadContextSummary(sectionKey: SectionKey): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId) return;
+  const key = currentWorkspaceCacheKey();
+  const cachedSum = workspaceCache.get(key)?.contextSummaries[sectionKey];
+  if (cachedSum) {
+    state.contextSummary = cachedSum;
+    state.contextSummaryLoading = false;
+    if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
+      render();
+    }
+    return;
+  }
+  const seq = ++ctxSumReqSeq;
+  state.contextSummaryLoading = true;
+  if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
+    render();
+  }
+  try {
+    const res = await api.getContextSummary(
+      state.companyId,
+      state.entityId,
+      state.cycle,
+      state.period,
+      sectionKey,
+    );
+    if (seq !== ctxSumReqSeq) return;
+    state.contextSummary = res;
+    const entry = workspaceCache.get(key);
+    if (entry) entry.contextSummaries[sectionKey] = res;
+  } catch (err) {
+    if (seq !== ctxSumReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    state.contextSummary = null;
+  } finally {
+    if (seq === ctxSumReqSeq) {
+      state.contextSummaryLoading = false;
+      if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
+        render();
+      }
+    }
+  }
+}
+
+async function loadAdminLlmConfig(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminLlmLoading = true;
+  render();
+  try {
+    state.adminLlmConfig = await api.getAdminLlmConfig();
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat konfigurasi LLM.");
+  } finally {
+    state.adminLlmLoading = false;
+    render();
+  }
+}
+
+async function loadAdminScheduler(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminSchedulerLoading = true;
+  render();
+  try {
+    state.adminScheduler = await api.getAdminScheduler();
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat status penjadwal WIB.");
+  } finally {
+    state.adminSchedulerLoading = false;
+    render();
+  }
+}
+
+async function loadAdminBotStatus(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminBotStatusLoading = true;
+  render();
+  try {
+    state.adminBotStatus = await api.getAdminBotStatus();
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memeriksa status gateway WhatsApp.");
+  } finally {
+    state.adminBotStatusLoading = false;
+    render();
+  }
+}
+
+async function loadAdmin(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminLoading = true;
+  render();
+  try {
+    const [uRes, eRes, llmRes, schedRes, botRes] = await Promise.all([
+      api.getAdminUsers(),
+      api.getAdminEntities(),
+      api.getAdminLlmConfig().catch(() => null),
+      api.getAdminScheduler().catch(() => null),
+      api.getAdminBotStatus().catch(() => null),
+    ]);
+    state.adminUsers = uRes.users;
+    state.adminEntities = eRes.entities;
+    if (llmRes) state.adminLlmConfig = llmRes;
+    if (schedRes) state.adminScheduler = schedRes;
+    if (botRes) state.adminBotStatus = botRes;
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat data Admin.");
+  } finally {
+    state.adminLoading = false;
+    render();
+  }
+}
+
 async function loadActiveTabData(): Promise<void> {
   if (state.activeTab === "monitoring") {
     await loadMonitoring();
   } else if (state.activeTab === "planning") {
     await Promise.all([loadPlanning(), loadSources()]);
+  } else if (state.activeTab === "admin") {
+    await loadAdmin();
   } else {
     await loadWorkspace(true);
   }
@@ -618,10 +941,71 @@ const shellHandlers: ShellHandlers = {
       lastRenderedTab = null;
       setFeedback("ok", `Selamat datang, ${res.session.full_name}.`);
       render();
+      void loadNotifications();
       await loadActiveTabData();
     } catch (err) {
       setFeedback("error", err instanceof Error ? err.message : "Gagal masuk ke sistem.");
       render();
+    }
+  },
+
+  async onDemoLogin(role: "cfo" | "analyst") {
+    state.feedback = null;
+    try {
+      const res = await api.demoLogin(role);
+      state.session = res.session;
+      const firstScope = res.session.scopes[0];
+      if (!firstScope) {
+        setFeedback("warn", "Akun demo belum memiliki cakupan entitas.");
+        render();
+        return;
+      }
+      state.companyId = firstScope.company_id;
+      state.entityId = firstScope.entity_id;
+      syncCycleAndPeriodForCurrentScope();
+      state.activeTab = "monitoring";
+      lastRenderedTab = null;
+      setFeedback("info", `Masuk dalam Mode Demo (Baca Saja): ${res.session.full_name}.`);
+      render();
+      void loadNotifications();
+      await loadActiveTabData();
+    } catch (err) {
+      setFeedback("error", err instanceof Error ? err.message : "Gagal masuk ke mode demo.");
+      render();
+    }
+  },
+
+  async onBootstrapOnboarding(payload) {
+    state.feedback = null;
+    state.onboardingSubmitting = true;
+    render();
+    try {
+      const res = await api.bootstrapOnboarding(payload);
+      state.session = res.session;
+      state.onboardingStatus = {
+        initialized: true,
+        demo_enabled: Boolean(state.demoStatus?.demo_enabled),
+        has_admin_user: true,
+        company_id: res.session.company_id,
+        company_name: payload.company_name,
+      };
+      const firstScope = res.session.scopes[0];
+      if (firstScope) {
+        state.companyId = firstScope.company_id;
+        state.entityId = firstScope.entity_id;
+        syncCycleAndPeriodForCurrentScope();
+      }
+      state.activeTab = "monitoring";
+      lastRenderedTab = null;
+      setFeedback("ok", `Perusahaan ${payload.company_name} berhasil diinisialisasi. Selamat datang, ${res.session.full_name}.`);
+      render();
+      void loadNotifications();
+      await loadActiveTabData();
+    } catch (err) {
+      setFeedback("error", err instanceof Error ? err.message : "Gagal melakukan aktivasi perusahaan baru.");
+      render();
+    } finally {
+      state.onboardingSubmitting = false;
     }
   },
 
@@ -631,11 +1015,7 @@ const shellHandlers: ShellHandlers = {
     } catch {
       // Abaikan galat jaringan saat mencabut sesi; bersihkan memori lokal
     }
-    setAuthToken(null);
-    Object.assign(state, createInitialState());
-    lastRenderedTab = null;
-    const printHost = document.getElementById("print-report");
-    if (printHost) printHost.innerHTML = "";
+    resetSessionState();
     setFeedback("info", "Anda telah keluar dari sesi veriFAT Web.");
     render();
   },
@@ -653,8 +1033,14 @@ const shellHandlers: ShellHandlers = {
     } else if (tab === "planning") {
       if (!state.planData) void loadPlanning();
       if (!state.planSourceData) void loadSources();
-    } else if ((tab === "analyst" || tab === "reporting") && !state.workspace) {
-      void loadWorkspace(true);
+    } else if (tab === "admin") {
+      void loadAdmin();
+    } else if (tab === "analyst" || tab === "reporting") {
+      if (!state.workspace) {
+        void loadWorkspace(true, false);
+      } else if (tab === "analyst") {
+        void ensureAnalystExtrasLoaded();
+      }
     }
   },
 
@@ -677,8 +1063,12 @@ const shellHandlers: ShellHandlers = {
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
+    state.contextSummary = null;
+    state.notifItems = [];
+    state.alertRules = [];
     state.feedback = null;
     render();
+    void loadNotifications();
     void loadActiveTabData();
   },
 
@@ -730,20 +1120,161 @@ const shellHandlers: ShellHandlers = {
       document.getElementById("btn-mob-sheet")?.focus();
     }
   },
+
+  onToggleNotifDrawer(open: boolean) {
+    state.notifDrawerOpen = open;
+    if (open) {
+      state.unitPopoverOpen = false;
+      state.mobileSheetOpen = false;
+    }
+    syncNotificationDrawerDom(open);
+    if (open) {
+      void loadNotifications();
+      document.getElementById("btn-close-notif")?.focus();
+    } else {
+      document.getElementById("btn-notif-bell")?.focus();
+    }
+  },
+
+  async onChangeNotifFilter(status: NotificationFilterStatus, category: NotificationFilterCategory) {
+    state.notifStatusFilter = status;
+    state.notifCategoryFilter = category;
+    await loadNotifications();
+  },
+
+  async onActNotification(notificationId: string, payload: NotificationActionRequest) {
+    try {
+      await api.actOnNotification(state.companyId, state.entityId, notificationId, payload);
+      setFeedback(
+        "ok",
+        payload.action === "resolve"
+          ? "Notifikasi ditandai selesai."
+          : payload.action === "snooze"
+            ? "Notifikasi ditunda selama 24 jam."
+            : "Notifikasi ditandai sudah dibaca.",
+      );
+      await loadNotifications();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui status notifikasi.");
+      render();
+    }
+  },
+
+  async onEvaluateAlerts() {
+    if (state.session?.is_demo) return;
+    state.notifEvaluating = true;
+    render();
+    try {
+      const res = await api.evaluateAlerts(state.companyId, state.entityId, {});
+      const created = res.created_notifications ?? 0;
+      setFeedback("ok", res.message || `Evaluasi pengingat selesai (${created} notifikasi baru).`);
+      await loadNotifications();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan evaluasi pengingat.");
+    } finally {
+      state.notifEvaluating = false;
+      render();
+    }
+  },
 };
 
 const analystHandlers: AnalystHandlers = {
-  onReloadWorkspace: loadWorkspace,
+  onReloadWorkspace: (forceDiscard = false) => {
+    if (forceDiscard || !state.draftDirty) clearWorkspaceCache();
+    return loadWorkspace(forceDiscard, true);
+  },
   onSelectSubTab(sub: AnalystSubTab) {
     state.analystSubTab = sub;
     state.analystDrawerOpen = false;
     const sec = state.workspace?.report.sections.find((s) => s.key === sub);
     if (sec) state.selectedRowKey = sec.rows[0]?.key ?? null;
-    render();
+    if (isReportSectionKey(sub)) {
+      state.contextSummary = null;
+      state.contextSummaryLoading = true;
+      if (!syncAnalystSubTabDom(state, analystHandlers)) {
+        render();
+      }
+      void loadContextSummary(sub);
+    } else {
+      state.contextSummary = null;
+      state.contextSummaryLoading = false;
+      if (!syncAnalystSubTabDom(state, analystHandlers)) {
+        render();
+      }
+    }
+  },
+  onToggleContextSummary(collapsed: boolean) {
+    state.contextSummaryCollapsed = collapsed;
+    const sec = state.workspace?.report.sections.find((s) => s.key === state.analystSubTab);
+    if (!syncContextSummaryCollapseDom(collapsed, sec?.title ?? "")) {
+      render();
+    }
+  },
+  onToggleCloseChecklist(collapsed: boolean) {
+    state.closeChecklistCollapsed = collapsed;
+    if (!syncCloseChecklistCollapseDom(collapsed)) {
+      render();
+    }
   },
   onSelectComparator(cmp: ComparatorKey) {
     state.comparator = cmp;
+    if (!syncAnalystComparatorDom(state, analystHandlers)) {
+      render();
+    }
+  },
+  onSelectOpenPeriodBasis(basis) {
+    state.openPeriodBasis = basis;
+    if (!syncAnalystComparatorDom(state, analystHandlers)) {
+      render();
+    }
+  },
+  async onOpenDrilldown(accountKey: string) {
+    state.drilldownOpen = true;
+    state.drilldownLoading = true;
+    state.drilldownData = null;
     render();
+    try {
+      state.drilldownData = await api.getAccountDrilldown(
+        state.companyId,
+        state.entityId,
+        state.cycle,
+        state.period,
+        accountKey,
+      );
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      setFeedback("error", err instanceof Error ? err.message : "Gagal memuat penelusuran varians.");
+    } finally {
+      state.drilldownLoading = false;
+      render();
+    }
+  },
+  onCloseDrilldown() {
+    state.drilldownOpen = false;
+    render();
+  },
+  async onUpdateCloseStep(targetEntity: string, stepKey: string, nextStatus: "pending" | "done") {
+    try {
+      state.closeChecklist = await api.updateCloseChecklistStep(
+        state.companyId,
+        state.entityId,
+        state.cycle,
+        state.period,
+        targetEntity,
+        stepKey,
+        { status: nextStatus },
+      );
+      const cached = workspaceCache.get(currentWorkspaceCacheKey());
+      if (cached) cached.closeChecklist = state.closeChecklist;
+      setFeedback("ok", "Status daftar periksa tutup buku diperbarui.");
+      render();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui daftar periksa tutup buku.");
+      render();
+    }
   },
   onSelectRow(rowKey: string) {
     state.selectedRowKey = rowKey;
@@ -899,6 +1430,7 @@ const analystHandlers: AnalystHandlers = {
       state.workspace.revision = res.revision;
       state.draftDirty = false;
       state.conflict409 = null;
+      clearWorkspaceCache();
       setFeedback("ok", `Draf revisi ${res.revision} tersimpan.`);
       render();
     } catch (err) {
@@ -959,7 +1491,8 @@ const analystHandlers: AnalystHandlers = {
         },
       );
       setFeedback("ok", `Koreksi telah disahkan (${res.approved_count} pos, revisi ${res.revision}).`);
-      await loadWorkspace(true);
+      clearWorkspaceCache();
+      await loadWorkspace(true, true);
     } catch (err) {
       if (handleAuthFailure(err)) return;
       setFeedback("error", err instanceof Error ? err.message : "Pengesahan paket koreksi gagal.");
@@ -982,6 +1515,7 @@ const analystHandlers: AnalystHandlers = {
       );
       state.lastRun = res;
       state.workspace.report = res.report;
+      clearWorkspaceCache();
       setFeedback(
         res.ready ? "ok" : "warn",
         res.ready
@@ -1014,12 +1548,26 @@ function renderWorkspace(slot: HTMLElement): void {
         state.monDateError = message;
         render();
       },
-      onChartModeChange(mode) {
+      async onChartModeChange(mode) {
         state.monChartMode = mode;
+        if (mode === "monthly") {
+          const startMs = Date.parse(`${state.monStartDate}T00:00:00Z`);
+          const endMs = Date.parse(`${state.monEndDate}T00:00:00Z`);
+          const daysSpan = Number.isFinite(startMs) && Number.isFinite(endMs) ? (endMs - startMs) / 86_400_000 : 0;
+          if (daysSpan < 58 && (state.monStartDate !== "2026-01-01" || state.monEndDate !== "2026-12-31")) {
+            state.monDateError = null;
+            state.monStartDate = "2026-01-01";
+            state.monEndDate = "2026-12-31";
+            await loadMonitoring();
+            return;
+          }
+        }
         const len =
-          mode === "daily"
-            ? (state.monOverview?.daily_series.length ?? 0)
-            : (state.monOverview?.weekly_series.length ?? 0);
+          mode === "monthly"
+            ? (state.monOverview?.monthly_series?.length ?? 0)
+            : mode === "daily"
+              ? (state.monOverview?.daily_series.length ?? 0)
+              : (state.monOverview?.weekly_series.length ?? 0);
         state.monChartIdx = Math.max(0, len - 1);
         render();
       },
@@ -1048,6 +1596,292 @@ function renderWorkspace(slot: HTMLElement): void {
         restoreMonitoringDrawerFocus();
       },
       onChangeKpiSlots: handleChangeKpiSlots,
+      async onDecideInvoiceDraft(draftId: string, action: "approve" | "reject", note?: string) {
+        try {
+          await api.decideMonitoringInvoiceDraft(state.companyId, state.entityId, draftId, { action, note });
+          setFeedback(
+            "ok",
+            action === "approve"
+              ? "Draf faktur WhatsApp disetujui dan masuk ke daftar tagihan."
+              : "Draf faktur WhatsApp telah ditolak.",
+          );
+          await loadMonitoring();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memproses keputusan draf faktur.");
+          render();
+        }
+      },
+      onSelectMonOpsTab(tab) {
+        state.monOpsTab = tab;
+        render();
+      },
+      async onImportBankStatement(contentText: string, format: "auto" | "csv" | "mt940") {
+        try {
+          const res = await api.importBankStatements(state.companyId, state.entityId, {
+            source_format: format,
+            content_text: contentText,
+          });
+          setFeedback(
+            "ok",
+            `Mutasi ${res.source_format.toUpperCase()}: ${res.inserted_count} baris diimpor, ${res.auto_matched_count} cocok otomatis, ${res.skipped_duplicate_count} duplikat dilewati.`,
+          );
+          await loadMonitoring();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mengimpor mutasi bank.");
+          render();
+        }
+      },
+      async onConfirmBankMatch(lineId: string, status: "confirmed" | "unmatched", targetRef: string) {
+        try {
+          await api.confirmBankMatch(state.companyId, state.entityId, {
+            statement_line_id: lineId,
+            target_type: "manual",
+            target_ref: targetRef,
+            status,
+          });
+          setFeedback("ok", "Status rekonsiliasi mutasi bank berhasil diperbarui.");
+          await loadMonitoring();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui rekonsiliasi bank.");
+          render();
+        }
+      },
+    });
+    return;
+  }
+
+  if (state.activeTab === "admin") {
+    renderAdminView(slot, state, {
+      onSelectAdminTab(tab) {
+        state.adminTab = tab;
+        render();
+        if (tab === "llm" && !state.adminLlmConfig) {
+          void loadAdminLlmConfig();
+        } else if (tab === "alerts") {
+          const targetEnt =
+            state.adminAlertEntityId || state.adminEntities[0]?.entity_id || state.entityId || state.companyId;
+          void loadAlertRules(targetEnt);
+          void loadAdminScheduler();
+          void loadAdminBotStatus();
+        }
+      },
+      onReloadAdmin: loadAdmin,
+      onReloadBotStatus: loadAdminBotStatus,
+      async onCreateUser(payload) {
+        try {
+          await api.createAdminUser(payload);
+          setFeedback("ok", `Operator ${payload.username} berhasil ditambahkan.`);
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menambahkan operator.");
+          render();
+        }
+      },
+      async onToggleUserActive(userId, nextActive) {
+        try {
+          await api.updateAdminUser(userId, { is_active: nextActive });
+          setFeedback("ok", nextActive ? "Akun operator diaktifkan kembali." : "Akun operator dinonaktifkan.");
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui status operator.");
+          render();
+        }
+      },
+      onToggleEditUserScopes(userId: string | null) {
+        state.adminEditingScopeUserId = userId && state.adminEditingScopeUserId === userId ? null : userId;
+        render();
+      },
+      async onUpdateUserScopes(userId: string, scopes: AdminScopeGrantInput[]) {
+        state.adminUserSavingId = userId;
+        render();
+        try {
+          const res = await api.updateAdminUser(userId, { scopes });
+          state.adminUsers = state.adminUsers.map((u) => (u.user_id === userId ? res.user : u));
+          state.adminEditingScopeUserId = null;
+          setFeedback("ok", "Cakupan unit, cabang, dan hak akses operator berhasil diperbarui.");
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui cakupan operator.");
+        } finally {
+          state.adminUserSavingId = null;
+          render();
+        }
+      },
+      async onUpsertEntity(payload) {
+        try {
+          await api.upsertAdminEntity(payload);
+          clearWorkspaceCache();
+          const freshSession = await api.getSession().catch(() => null);
+          if (freshSession) state.session = freshSession;
+          setFeedback("ok", `Entitas ${payload.entity_name} berhasil disimpan.`);
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan entitas.");
+          render();
+        }
+      },
+      async onSaveLlmConfig(payload: AdminLlmConfigRequest) {
+        state.adminLlmSaving = true;
+        render();
+        try {
+          const res = await api.updateAdminLlmConfig(payload);
+          state.adminLlmConfig = res;
+          setFeedback("ok", `Konfigurasi LLM (${res.provider} | ${res.model_name}) berhasil disimpan.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan konfigurasi LLM.");
+        } finally {
+          state.adminLlmSaving = false;
+          render();
+        }
+      },
+      async onTestLlmConfig(payload: AdminLlmTestRequest) {
+        state.adminLlmTesting = true;
+        render();
+        try {
+          const res = await api.testAdminLlmConfig(payload);
+          state.adminLlmTestResult = res;
+          setFeedback(res.ok ? "ok" : "warn", res.message);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan uji koneksi LLM.");
+        } finally {
+          state.adminLlmTesting = false;
+          render();
+        }
+      },
+      async onSelectAdminAlertEntity(entityId: string) {
+        state.adminAlertEntityId = entityId;
+        await loadAlertRules(entityId);
+      },
+      async onSaveAlertRules(entityId: string, rules: AlertRuleItemInput[]) {
+        state.alertRulesSaving = true;
+        render();
+        try {
+          const res = await api.updateAlertRules(state.companyId, entityId, { rules });
+          state.alertRulesCanEdit = res.can_edit;
+          state.alertRules = res.rules;
+          state.waBinding = res.wa_binding;
+          setFeedback("ok", `Pengaturan 5 aturan pengingat untuk ${entityId} berhasil disimpan.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan pengaturan pengingat.");
+        } finally {
+          state.alertRulesSaving = false;
+          render();
+        }
+      },
+      async onBindAdminUserWa(userId: string, whatsappE164: string, prefs?: AdminWhatsappPreferencesRequest) {
+        state.adminWaSavingUserId = userId;
+        render();
+        try {
+          const res = await api.bindAdminUserWhatsapp(userId, {
+            whatsapp_e164: whatsappE164,
+            ...(prefs ?? {}),
+          });
+          state.adminUsers = state.adminUsers.map((u) =>
+            u.user_id === userId
+              ? {
+                  ...u,
+                  wa_bound: res.bound,
+                  wa_masked_number: res.masked_number,
+                  wa_preferences: res.wa_preferences ?? u.wa_preferences,
+                }
+              : u,
+          );
+          setFeedback("ok", `Nomor WhatsApp ${res.masked_number ?? ""} berhasil ditautkan untuk operator.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menautkan nomor WhatsApp operator.");
+        } finally {
+          state.adminWaSavingUserId = null;
+          render();
+        }
+      },
+      async onUpdateAdminUserWaPrefs(userId: string, prefs: AdminWhatsappPreferencesRequest) {
+        state.adminWaSavingUserId = userId;
+        render();
+        try {
+          const res = await api.updateAdminUserWhatsappPreferences(userId, prefs);
+          state.adminUsers = state.adminUsers.map((u) =>
+            u.user_id === userId
+              ? {
+                  ...u,
+                  wa_bound: res.bound,
+                  wa_masked_number: res.masked_number,
+                  wa_preferences: res.wa_preferences ?? u.wa_preferences,
+                }
+              : u,
+          );
+          setFeedback("ok", "Preferensi tupoksi dan pesan otonom WhatsApp berhasil disimpan.");
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan preferensi pesan otonom WhatsApp.");
+        } finally {
+          state.adminWaSavingUserId = null;
+          render();
+        }
+      },
+      async onUnbindAdminUserWa(userId: string) {
+        state.adminWaSavingUserId = userId;
+        render();
+        try {
+          await api.unbindAdminUserWhatsapp(userId);
+          state.adminUsers = state.adminUsers.map((u) =>
+            u.user_id === userId ? { ...u, wa_bound: false, wa_masked_number: null } : u,
+          );
+          setFeedback("info", "Tautan nomor WhatsApp operator telah dicabut.");
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mencabut tautan WhatsApp operator.");
+        } finally {
+          state.adminWaSavingUserId = null;
+          render();
+        }
+      },
+      async onSaveScheduler(payload: AdminSchedulerSettingsRequest) {
+        state.adminSchedulerSaving = true;
+        render();
+        try {
+          state.adminScheduler = await api.updateAdminScheduler(payload);
+          setFeedback("ok", "Pengaturan penjadwal otomatis WIB berhasil disimpan.");
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan pengaturan penjadwal WIB.");
+        } finally {
+          state.adminSchedulerSaving = false;
+          render();
+        }
+      },
+      async onRunSchedulerNow(jobType: SchedulerJobType, dryRun: boolean, entityId?: string | null) {
+        state.adminSchedulerRunningJob = jobType;
+        render();
+        try {
+          const res = await api.runAdminSchedulerNow({
+            job_type: jobType,
+            entity_id: entityId ?? null,
+            dry_run: dryRun,
+          });
+          setFeedback(res.status === "ok" ? "ok" : "warn", res.summary);
+          await loadAdminScheduler();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan pekerjaan penjadwal.");
+        } finally {
+          state.adminSchedulerRunningJob = null;
+          render();
+        }
+      },
+      onToggleSchedulerDryRun(dryRun: boolean) {
+        state.adminSchedulerDryRun = dryRun;
+      },
+      onReloadScheduler: loadAdminScheduler,
     });
     return;
   }
@@ -1267,6 +2101,7 @@ function renderWorkspace(slot: HTMLElement): void {
           );
           state.planCommitModalOpen = false;
           state.workspace = null;
+          clearWorkspaceCache();
           setFeedback(
             "ok",
             basisType === "budget"
@@ -1282,14 +2117,40 @@ function renderWorkspace(slot: HTMLElement): void {
           render();
         }
       },
-      async onUpdateSourceMode(sourceType: SourceModeType) {
+      async onUpdateSourceMode(sourceType: SourceModeType, extra?: Partial<UpdateSourceModeRequest>) {
         try {
-          await api.updateSourceMode(state.companyId, state.entityId, { source_type: sourceType });
-          setFeedback("ok", `Mode sumber data aktual diperbarui ke ${sourceType}.`);
+          await api.updateSourceMode(state.companyId, state.entityId, {
+            source_type: sourceType,
+            ...(extra ?? {}),
+          });
+          setFeedback("ok", `Pengaturan sumber data (${sourceType}) berhasil disimpan.`);
           await loadSources();
         } catch (err) {
           if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal mengganti mode sumber data.");
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan pengaturan sumber data.");
+          render();
+        }
+      },
+      async onTriggerLiveSync(sourceType: "google_sheets_live" | "local_folder_sync", testOnly: boolean) {
+        state.planLiveSyncBusy = true;
+        render();
+        try {
+          const res = await api.syncLiveSource(state.companyId, state.entityId, {
+            source_type: sourceType,
+            test_only: testOnly,
+          });
+          state.planLiveSyncResult = res;
+          if (res.status === "preview_ready" && res.preview) {
+            state.planUploadPreview = res.preview;
+          }
+          if (!testOnly && res.ok) clearWorkspaceCache();
+          setFeedback(res.ok ? "ok" : "warn", res.message);
+          await loadSources();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan sinkronisasi sumber data live.");
+        } finally {
+          state.planLiveSyncBusy = false;
           render();
         }
       },
@@ -1326,6 +2187,7 @@ function renderWorkspace(slot: HTMLElement): void {
             allow_partial: false,
           });
           state.planUploadPreview = null;
+          clearWorkspaceCache();
           const rowsCount = res.rows_written ?? res.valid_row_count ?? 0;
           setFeedback("ok", `Berkas aktual disimpan (${rowsCount} baris ke DuckDB).`);
           await Promise.all([loadSources(), loadPlanning()]);
@@ -1337,16 +2199,43 @@ function renderWorkspace(slot: HTMLElement): void {
       },
       async onSyncErp(sourceType: "accurate_online" | "mekari_jurnal") {
         try {
+          const oauthSt = state.planSourceData?.oauth_connections?.[sourceType];
+          const action = oauthSt?.connected ? "fetch_trial_balance" : "check_connection";
           const res = await api.syncErpSource(state.companyId, state.entityId, {
             source_type: sourceType,
-            action: "check_connection",
+            action,
+            period_id: state.period.length === 7 ? state.period : "2026-09",
           });
           state.planErpResult = res;
+          if (action === "fetch_trial_balance") clearWorkspaceCache();
           setFeedback("info", res.message);
           render();
         } catch (err) {
           if (handleAuthFailure(err)) return;
           setFeedback("error", err instanceof Error ? err.message : "Gagal menguji koneksi ERP.");
+          render();
+        }
+      },
+      async onConnectErpSandbox(sourceType: "accurate_online" | "mekari_jurnal") {
+        try {
+          const st = await api.startErpOAuth(state.companyId, state.entityId, sourceType, "sandbox");
+          const done = await api.completeErpOAuth(state.companyId, state.entityId, sourceType, st.state, "sandbox-code");
+          setFeedback("ok", done.message);
+          await loadSources();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mengaktifkan Mode Sandbox ERP.");
+          render();
+        }
+      },
+      async onDisconnectErpOAuth(sourceType: "accurate_online" | "mekari_jurnal") {
+        try {
+          await api.disconnectErpOAuth(state.companyId, state.entityId, sourceType);
+          setFeedback("info", "Koneksi OAuth ERP telah diputuskan.");
+          await loadSources();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memutuskan koneksi OAuth ERP.");
           render();
         }
       },
@@ -1388,7 +2277,8 @@ function renderWorkspace(slot: HTMLElement): void {
             run_id: runId,
           },
         );
-        await loadWorkspace(true);
+        clearWorkspaceCache();
+        await loadWorkspace(true, true);
         await loadPublication(res.id);
         setFeedback("ok", `Laporan resmi Versi ${res.version} berhasil diterbitkan dan terkunci permanen.`);
         render();
@@ -1413,6 +2303,84 @@ function renderWorkspace(slot: HTMLElement): void {
         window.print();
       }
     },
+    onToggleWaPanel() {
+      state.repWaPanelOpen = !state.repWaPanelOpen;
+      render();
+    },
+    onToggleWaApproved(checked: boolean) {
+      state.repWaApproved = checked;
+      render();
+    },
+    async onNotifyWa(pubId: string, dryRun: boolean) {
+      try {
+        const res = await api.notifyPublicationWa(
+          state.companyId,
+          state.entityId,
+          state.cycle,
+          state.period,
+          pubId,
+          { wa_distribution_approved: state.repWaApproved, dry_run: dryRun },
+        );
+        state.repWaPreview = res;
+        setFeedback(
+          res.mode === "blocked" ? "warn" : "ok",
+          dryRun
+            ? "Pratinjau pesan WhatsApp bebas PII berhasil dibuat."
+            : res.mode === "sent"
+              ? "Ringkasan laporan resmi berhasil dikirim via WhatsApp."
+              : `Pengiriman WhatsApp tertahan (${res.gateway_status}).`,
+        );
+        render();
+      } catch (err) {
+        if (handleAuthFailure(err)) return;
+        setFeedback("error", err instanceof Error ? err.message : "Gagal memproses notifikasi WhatsApp.");
+        render();
+      }
+    },
+    async onDownloadXlsx(pubId: string, version: number) {
+      try {
+        const fname = `veriFAT_${state.entityId}_${state.period}_v${version}.xlsx`;
+        await api.downloadPublicationXlsx(
+          state.companyId,
+          state.entityId,
+          state.cycle,
+          state.period,
+          pubId,
+          fname,
+        );
+        setFeedback("ok", `Berkas Excel (${fname}) berhasil diunduh.`);
+        render();
+      } catch (err) {
+        if (handleAuthFailure(err)) return;
+        setFeedback("error", err instanceof Error ? err.message : "Gagal mengunduh berkas Excel.");
+        render();
+      }
+    },
+    async onOpenDrilldown(accountKey: string) {
+      state.drilldownOpen = true;
+      state.drilldownLoading = true;
+      state.drilldownData = null;
+      render();
+      try {
+        state.drilldownData = await api.getAccountDrilldown(
+          state.companyId,
+          state.entityId,
+          state.cycle,
+          state.period,
+          accountKey,
+        );
+      } catch (err) {
+        if (handleAuthFailure(err)) return;
+        setFeedback("error", err instanceof Error ? err.message : "Gagal memuat penelusuran varians.");
+      } finally {
+        state.drilldownLoading = false;
+        render();
+      }
+    },
+    onCloseDrilldown() {
+      state.drilldownOpen = false;
+      render();
+    },
   });
 }
 
@@ -1433,6 +2401,10 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (state.notifDrawerOpen) {
+    shellHandlers.onToggleNotifDrawer(false);
+    return;
+  }
   if (state.unitPopoverOpen) {
     shellHandlers.onToggleUnitPopover(false);
     return;
@@ -1465,6 +2437,11 @@ document.addEventListener("keydown", (e) => {
     document.getElementById("btn-toggle-plan-dock")?.focus();
     return;
   }
+  if (state.drilldownOpen) {
+    state.drilldownOpen = false;
+    render();
+    return;
+  }
   if (state.mobileSheetOpen) {
     shellHandlers.onToggleMobileSheet(false);
   }
@@ -1476,3 +2453,4 @@ window.addEventListener("afterprint", () => {
 
 syncPrintOrientationStyle(state.printOrientation);
 render();
+void loadStartupStatuses();

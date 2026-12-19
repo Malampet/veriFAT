@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 IDENTIFIER_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")
@@ -31,24 +30,44 @@ def reporting_data(report: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in report.items() if k not in {"simulation_inputs", "analyst_tables"}}
 
 
-def load_group_rules(root: Path) -> dict[str, Any]:
-    path = Path(root) / "config" / "group" / "intercompany_rules.json"
-    if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+from engine import (
+    get_entity_level,
+    get_parent_entity_id,
+    get_reporting_scope,
+    is_demo_config_active,
+    is_demo_mode_enabled,
+    list_child_entities,
+    list_top_level_units,
+    load_entity_profiles,
+    load_group_rules,
+    resolve_active_company_id,
+    resolve_config_root,
+    resolve_entities_dir,
+    resolve_entity_dir,
+    resolve_group_dir,
+)
 
-
-def load_entity_profiles(root: Path, company_id: str) -> dict[str, dict[str, Any]]:
-    profiles: dict[str, dict[str, Any]] = {}
-    entities_dir = Path(root) / "config" / "entities"
-    if not entities_dir.is_dir():
-        return profiles
-    for path in sorted(entities_dir.glob("*/unit_driver_profile.json")):
-        profile = json.loads(path.read_text(encoding="utf-8-sig"))
-        entity_id = profile["entity_id"]
-        if profile["company_id"] != company_id:
-            continue
-        if not IDENTIFIER_RE.fullmatch(entity_id) or entity_id != path.parent.name or entity_id == company_id:
-            raise ValueError("Identitas unit pada konfigurasi tidak sah.")
-        profiles[entity_id] = profile
-    return profiles
+__all__ = [
+    "ALL_PERMISSIONS",
+    "CYCLES",
+    "IDENTIFIER_RE",
+    "PERIOD_RE",
+    "digest",
+    "get_entity_level",
+    "get_parent_entity_id",
+    "get_reporting_scope",
+    "is_demo_config_active",
+    "is_demo_mode_enabled",
+    "list_child_entities",
+    "list_top_level_units",
+    "load_entity_profiles",
+    "load_group_rules",
+    "pack",
+    "reporting_data",
+    "resolve_active_company_id",
+    "resolve_config_root",
+    "resolve_entities_dir",
+    "resolve_entity_dir",
+    "resolve_group_dir",
+    "utc_now_iso",
+]

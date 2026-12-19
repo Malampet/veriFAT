@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Mapping
+
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")
 
 FAT_REPORT_SCOPE: tuple[str, ...] = (
     "Laba Rugi",
@@ -57,17 +61,11 @@ def format_workbook_filename(
     return f"{brand}_{role_norm}_{suffix}"
 
 
-def resolve_workbook_drive_subpath(
+def resolve_cycle_subpath(
     period_id: str,
     cycle: str = "Bulanan",
 ) -> tuple[str, ...]:
-    """Menentukan jalur subfolder resmi di dalam folder unit bisnis Google Drive.
-
-    Aturan resmi:
-    - Bulanan    -> ("Bulanan", "<YYYY>")
-    - Triwulanan -> ("Triwulanan", "<YYYY>")
-    - Tahunan    -> ("Tahunan",)  (tanpa subfolder tahun)
-    """
+    """Menentukan struktur jalur siklus arsip laporan (Bulanan, Triwulanan, atau Tahunan)."""
     parts = period_id.strip().split("-")
     if len(parts) != 2 or len(parts[0]) != 4 or len(parts[1]) != 2:
         raise ValueError(f"Format period_id harus YYYY-MM: {period_id!r}")
@@ -131,7 +129,7 @@ def plan_cycle_production_sequence(
             "period_id": pid,
             "cycle": cyc_label,
             "title": format_workbook_filename(brand_name, role, pid, cycle=cyc_label),
-            "subpath": resolve_workbook_drive_subpath(pid, cycle=cyc_label),
+            "subpath": resolve_cycle_subpath(pid, cycle=cyc_label),
         }
 
     def _month_is_historical(m_pid: str) -> bool:
@@ -318,10 +316,170 @@ def compute_file_sha256(file_path: str | Path) -> str:
     return hasher.hexdigest()
 
 
+def is_demo_mode_enabled() -> bool:
+    """Memeriksa apakah mode demo eksplisit diaktifkan melalui variabel lingkungan VERIFAT_DEMO_MODE."""
+    return os.getenv("VERIFAT_DEMO_MODE", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def is_demo_config_active(root: Path | str) -> bool:
+    """Menentukan apakah konfigurasi demo aktif (selalu False apabila konfigurasi produksi sudah terpasang)."""
+    base = Path(root)
+    if (base / "config" / "group" / "intercompany_rules.json").is_file():
+        return False
+    profile_env = os.getenv("VERIFAT_CONFIG_PROFILE", "").strip().lower()
+    if profile_env == "production":
+        return False
+    return is_demo_mode_enabled() or profile_env == "demo"
+
+
+def resolve_config_root(root: Path | str) -> Path:
+    """Mengembalikan akar konfigurasi aktif: fixtures/demo/config untuk demo atau config untuk produksi."""
+    base = Path(root)
+    demo_cfg = base / "fixtures" / "demo" / "config"
+    if is_demo_config_active(base) and demo_cfg.is_dir():
+        return demo_cfg
+    return base / "config"
+
+
+def resolve_group_dir(root: Path | str) -> Path:
+    """Mengembalikan direktori konfigurasi grup aktif."""
+    return resolve_config_root(root) / "group"
+
+
+def resolve_entities_dir(root: Path | str) -> Path:
+    """Mengembalikan direktori entitas aktif."""
+    return resolve_config_root(root) / "entities"
+
+
+def resolve_entity_dir(root: Path | str, entity_id: str) -> Path:
+    """Menyelesaikan direktori konfigurasi untuk satu entity_id."""
+    base = Path(root)
+    primary = resolve_entities_dir(base) / entity_id
+    if primary.is_dir():
+        return primary
+    prod_candidate = base / "config" / "entities" / entity_id
+    if is_demo_config_active(base) and prod_candidate.is_dir():
+        return prod_candidate
+    return primary
+
+
+def load_group_rules(root: Path | str) -> dict[str, Any]:
+    """Memuat intercompany_rules.json dari direktori konfigurasi grup aktif."""
+    path = resolve_group_dir(root) / "intercompany_rules.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def load_entity_profiles(root: Path | str, company_id: str | None = None) -> dict[str, dict[str, Any]]:
+    """Memuat seluruh profil entitas aktif (unit dan cabang) pada akar konfigurasi."""
+    base = Path(root)
+    dirs: list[Path] = []
+    primary = resolve_entities_dir(base)
+    if primary.is_dir():
+        dirs.append(primary)
+    prod_entities = base / "config" / "entities"
+    if is_demo_config_active(base) and prod_entities.is_dir() and prod_entities.resolve() != primary.resolve():
+        dirs.append(prod_entities)
+
+    profiles: dict[str, dict[str, Any]] = {}
+    for entities_dir in dirs:
+        for path in sorted(entities_dir.glob("*/unit_driver_profile.json")):
+            profile = json.loads(path.read_text(encoding="utf-8-sig"))
+            entity_id = str(profile.get("entity_id", "")).strip()
+            prof_company = str(profile.get("company_id", "")).strip()
+            if company_id is not None and prof_company != company_id:
+                continue
+            if not _SAFE_ID_RE.fullmatch(entity_id) or entity_id != path.parent.name or (company_id and entity_id == company_id):
+                raise ValueError("Identitas unit pada konfigurasi tidak sah.")
+            profiles[entity_id] = profile
+    return profiles
+
+
+def resolve_active_company_id(conn: Any | None, root: Path | str) -> str | None:
+    """Mencari company_id aktif dari DB atau konfigurasi aktif tanpa fallback hardcoded demo."""
+    if conn is not None:
+        try:
+            row = conn.execute(
+                """
+                SELECT company_id
+                FROM company_profiles
+                ORDER BY onboarding_completed DESC, created_at ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row:
+                val = row["company_id"] if isinstance(row, Mapping) else row[0]
+                if val:
+                    return str(val)
+        except Exception:
+            pass
+        try:
+            row = conn.execute(
+                """
+                SELECT company_id
+                FROM app_users
+                WHERE is_active = TRUE AND is_demo = FALSE
+                ORDER BY created_at ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            if row:
+                val = row["company_id"] if isinstance(row, Mapping) else row[0]
+                if val:
+                    return str(val)
+        except Exception:
+            pass
+    rules = load_group_rules(root)
+    if rules.get("company_id"):
+        return str(rules["company_id"])
+    profiles = load_entity_profiles(root, None)
+    if profiles:
+        first = next(iter(profiles.values()))
+        if first.get("company_id"):
+            return str(first["company_id"])
+    return None
+
+
+def get_entity_level(profile: Mapping[str, Any] | None) -> str:
+    if not profile:
+        return "unit"
+    val = str(profile.get("entity_level") or "unit").strip().lower()
+    return val if val in ("group", "unit", "branch") else "unit"
+
+
+def get_parent_entity_id(profile: Mapping[str, Any] | None) -> str | None:
+    if not profile:
+        return None
+    raw = profile.get("parent_entity_id")
+    cleaned = str(raw).strip() if raw else ""
+    return cleaned or None
+
+
+def get_reporting_scope(profile: Mapping[str, Any] | None) -> str:
+    if not profile:
+        return "full_5_fat"
+    val = str(profile.get("reporting_scope") or "full_5_fat").strip().lower()
+    return val if val in ("full_5_fat", "pnl_cash_only") else "full_5_fat"
+
+
+def list_child_entities(profiles: Mapping[str, Mapping[str, Any]], parent_entity_id: str) -> list[str]:
+    return sorted(
+        eid
+        for eid, prof in profiles.items()
+        if get_entity_level(prof) == "branch" and get_parent_entity_id(prof) == parent_entity_id
+    )
+
+
+def list_top_level_units(profiles: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    return sorted(eid for eid, prof in profiles.items() if get_entity_level(prof) == "unit")
+
+
 from .duckdb_loader import (  # noqa: E402
     build_fact_cash_weekly_schema,
     build_fact_ledger_schema,
     build_fact_spend_monthly_schema,
+    ensure_duckdb_hierarchy_columns,
     fetch_entity_cash_runway,
     fetch_entity_mom_yoy,
     fetch_entity_monthly_series,
@@ -345,8 +503,22 @@ __all__ = [
     "PCT_QUANT",
     "RATE_QUANT",
     "ZERO_DECIMAL",
+    "is_demo_mode_enabled",
+    "is_demo_config_active",
+    "resolve_config_root",
+    "resolve_group_dir",
+    "resolve_entities_dir",
+    "resolve_entity_dir",
+    "load_group_rules",
+    "load_entity_profiles",
+    "resolve_active_company_id",
+    "get_entity_level",
+    "get_parent_entity_id",
+    "get_reporting_scope",
+    "list_child_entities",
+    "list_top_level_units",
     "format_workbook_filename",
-    "resolve_workbook_drive_subpath",
+    "resolve_cycle_subpath",
     "plan_cycle_production_sequence",
     "to_decimal",
     "quantize_money",
@@ -358,6 +530,7 @@ __all__ = [
     "build_fact_ledger_schema",
     "build_fact_cash_weekly_schema",
     "build_fact_spend_monthly_schema",
+    "ensure_duckdb_hierarchy_columns",
     "init_verifat_history_db",
     "upsert_dim_entity",
     "upsert_dim_coa_map",

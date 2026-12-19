@@ -1,0 +1,77 @@
+# Product Requirements Document (`PRD.md`)
+
+**Status:** `approved`  
+**Produk:** `veriFAT` (`SOT_veriFAT_2`)  
+**Rujukan:** [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [AGENTS.md](AGENTS.md)
+
+---
+
+## `01` Ringkasan Produk
+
+| Atribut | Ketentuan |
+| :--- | :--- |
+| **Produk** | **veriFAT**, aplikasi kendali keuangan, perencanaan, pelaporan 5 FAT, dan pengingat WhatsApp berbasis angka `Decimal` teraudit. |
+| **Platform** | Aplikasi web (`Vite + TypeScript` dan `FastAPI Core`) serta kanal WhatsApp (`verifat-bot`). |
+| **Pengguna** | Pemilik usaha, direksi, dan tim keuangan. |
+| **Tujuan** | Menyatukan pencatatan, anggaran, laporan 5 FAT, konsolidasi grup, dan pengingat WhatsApp dengan satu angka identik (selisih `Rp 0`). |
+
+---
+
+## `02` Masalah dan Tujuan
+
+### Masalah yang Diselesaikan
+1. **Budgeting, forecasting, dan analisis varians masih terpisah.** Tim keuangan mengerjakan anggaran tahunan, prakiraan, dan analisis selisih pada berkas berbeda. Saat angka aktual berubah, proyeksi dan penyebab selisih harus dihitung ulang dari awal.
+2. **Akses data dan pengingat masih lambat tanpa WhatsApp.** Pemilik usaha dan direksi tidak selalu sempat membuka web setiap hari untuk memantau kas atau menanyakan kondisi unit, sedangkan meminta rekap manual ke tim keuangan memakan waktu.
+3. **Tutup buku dan konsolidasi multi-unit rawan selisih.** Penggabungan laporan keuangan lintas unit dan pencocokan transaksi antarunit secara manual memperlambat tutup buku serta membuat pendapatan grup rawan terhitung ganda.
+
+### Tujuan veriFAT
+1. **Satu platform untuk anggaran, prakiraan, dan analisis varians.** Menyatukan penyusunan anggaran, prakiraan berkala, dan analisis selisih realisasi pada satu ruang kerja yang langsung terhubung ke data aktual buku besar.
+2. **Asisten `veriFAT-Bot` langsung di WhatsApp.** Menyediakan pengingat jatuh tempo dan tanya-jawab angka keuangan di WhatsApp sesuai hak akses unit, dengan angka yang sama persis seperti di web.
+3. **Tutup buku 5 Laporan Keuangan dan konsolidasi berselisih `Rp 0`.** Menghasilkan 5 Laporan Keuangan serta Konsolidasi Grup otomatis yang hanya boleh terbit jika enam cek keseimbangan dan eliminasi antarunit cocok penuh.
+
+---
+
+## `03` Pengguna Target
+
+| Peran | Tanggung Jawab | Aktivitas Inti |
+| :--- | :--- | :--- |
+| **Pemilik Usaha** | Memantau kas harian, tagihan jatuh tempo, dan menerima pengingat langsung di WhatsApp. | `Pantau Kas` · `Cek Jatuh Tempo` · `Tanya WA` |
+| **Direksi** | Membaca 6 bab Laporan Resmi, meninjau konsolidasi grup, dan menetapkan keputusan bisnis. | `Tinjau Laporan` · `Evaluasi Grup` · `Putuskan` |
+| **Tim Keuangan** | Menutup buku 5 FAT, menyusun anggaran dan prakiraan, merekonsiliasi akun, serta mengelola RBAC, entitas, dan aturan pengingat. | `Tutup Buku` · `Susun Anggaran` · `Kelola Sistem` |
+
+---
+
+## `04` Fitur Inti
+
+1. **Monitoring Harian:** KPI 60:40, batas kas 14 hari, utang pemasok (AP + antrean OCR WA), piutang 5 kelompok umur (AR Aging), dan rekonsiliasi mutasi bank (`CSV`/`MT940`).
+2. **Anggaran & Prakiraan (9 Metode):** Matriks 12 bulan (`2025` sampai `2028`), 4 metode anggaran (`Driver-Based`, `Incremental`, `Zero-Based`, `Flexible`), 5 metode prakiraan (`Driver-Based`, `Holt-Winters`, `Hybrid`, `Linear Trend`, `Moving Average 3M`), 4 pendorong berbobot 100, serta unggah `CSV`/`XLSX` dan OAuth 2.0 `Accurate Online` / `Mekari Jurnal`.
+3. **Ruang Analis 5 FAT:** Daftar Periksa Tutup Buku 4 tahap, Kartu Ringkasan Konteks otomatis terverifikasi `SHA-256` (tanpa kotak chat di Web), *drill-down* jurnal `Rp 0`, koreksi atomik, simulasi *What-If*, dan kurasi 4 temuan.
+4. **Laporan Resmi Direksi (6 Bab):** Arsip terkunci permanen di PostgreSQL 16 (Ringkasan, Laba Rugi, Arus Kas PSAK 2, Neraca 13 pos, Proyeksi Kas 6 Bulan, Pajak), cetak PDF A4 skala `1,00` (Potret dan Lanskap), dan ekspor lokal `.xlsx` 6 lembar.
+5. **Konsolidasi Grup & Hierarki 3 Tingkat:** Penggabungan kinerja grup, unit bisnis, dan cabang (termasuk cabang `full_5_fat` serta `pnl_cash_only` dengan sub-konsolidasi ke Unit Induk tanpa penghitungan ganda) serta eliminasi transaksi antarunit otomatis dan blokir terbit jika status `blocked_mismatch`.
+6. **Pengingat WA, Lonceng & Admin:** Lonceng Notifikasi Web (kotak masuk murni), 5 aturan pengingat WIB (AP, AR, kas, lonjakan >5%, ringkasan harian), tanya-jawab teks/suara WA terikat RBAC, Ruang Admin 4 sub-tab, dan Mode Demo Baca-Saja (`HTTP 403`).
+
+---
+
+## `05` Ruang Lingkup Produk
+
+### Inti Produksi Aktif (`SOT_veriFAT_2`)
+- Autentikasi `scrypt`, inisialisasi mandiri perusahaan baru pada paket produksi bersih (`config/` terpisah dari `fixtures/demo/config/`), RBAC 5 tingkat dengan pewarisan `Unit -> Cabang`, dan Mode Demo Baca-Saja.
+- 4 ruang kerja utama, 1 Ruang Admin 4 sub-tab, dan Lonceng Notifikasi bergaya Mercury.
+- DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (11 migrasi, pemicu arsip permanen).
+- Mesin 5 FAT (`11` modul `engine/`), 9 metode perencanaan, konsolidasi grup, cetak PDF A4 6 halaman, dan ekspor Excel 6 lembar.
+- Runtime `verifat-bot` 3 agen (`agent-orchestra`, `agent-finance`, `verifat-bot Core`), Dual-LLM (Gemini/Ollama/Deterministik), OWASP `llm-security`, antrean suara `faster-whisper`, dan transport `GoWA` / `Meta Cloud API`.
+
+### Tahap Lanjut (Ekspansi)
+- Konektor ERP tambahan di luar `Accurate Online` dan `Mekari Jurnal`.
+- Skalabilitas di atas 10 entitas lintas sektor dengan cadangan otomatis klaster.
+- Skenario *What-If* lintas industri dan promosi tampilan dokumen visual *bento-grid* setelah peninjauan.
+
+---
+
+## `06` Kriteria Selesai (*Acceptance Criteria*)
+
+| Kriteria | Ukuran Lulus |
+| :--- | :--- |
+| **Alur Kritis & Keseimbangan** | Seluruh 4+1 ruang kerja, 6 cek *tie-out* `Rp 0`, PDF A4, Excel `.xlsx`, dan pengingat Web/WA menampilkan angka identik. |
+| **Keamanan & Batas Akses** | RBAC unit dan nomor WA ditegakkan (`403` untuk akses tidak sah dan Mode Demo), PII diblokir *fail-closed*, dan uji OWASP `llm-security` lulus. |
+| **Build, Kontrak & Uji** | Paritas OpenAPI 3.1 1:1, `pytest` backend & `tests/bot_ai/`, `validate_phase1_contracts.py`, `ruff check`, serta `typecheck`, `build`, `test`, dan `test:e2e` frontend lulus penuh. |

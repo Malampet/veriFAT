@@ -6,8 +6,8 @@ from engine.duckdb_loader import (
     fetch_entity_mom_yoy, ingest_ledger_records, ingest_treasury_period_feed,
     init_verifat_history_db, validate_records_with_quarantine,
 )
-from engine.opsi1_analyst_builder import build_opsi1_analyst_batch_requests
-from engine.sot_fat_5_reports_builder import compute_5_fat_unit_statements
+from engine.fat_statements import _derive_12m_series, compute_5_fat_unit_statements
+from engine.period_comparison import build_cycle_comparison_payload
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,14 +39,6 @@ def load(db, period, records):
 def close(books, period):
     db, root = books
     return compute_5_fat_unit_statements(db_path=db, entity_id=UNIT, period_id=period, verifat_root=root)
-
-
-def workbook(st, cycle):
-    from engine.opsi1_analyst_builder import OPSI1_ANALYST_ALL_TABS
-    ids = {tab:i for i,tab in enumerate(OPSI1_ANALYST_ALL_TABS,1)}
-    result = build_opsi1_analyst_batch_requests(st,st["analytics_bundle"],ids,cycle_mode=cycle)
-    writes = [r["updateCells"] for r in result["requests"] if "updateCells" in r]
-    return ids,result,writes
 
 
 def test_rejects_foreign_identity_date_and_currency(books):
@@ -93,12 +85,16 @@ def test_actual_budget_forecast_and_closed_dates(books):
     after = close(books, "2026-09")
     assert before["proyeksi_kas"] == after["proyeksi_kas"]
     assert before["analytics_bundle"]["forecast_models"] == after["analytics_bundle"]["forecast_models"]
-    ids,wb,writes = workbook(after, "monthly")
-    profit = next(w for w in writes if w.get("start",{}).get("sheetId")==ids["Laba_Rugi"])
-    cells = [v["userEnteredValue"] for v in profit["rows"][3]["values"]]
-    assert [cells[i]["numberValue"] for i in (4,5,8)] == [100,250,150]
-    assert "E4-F4" in cells[6]["formulaValue"]
-    assert wb["comparison_payload"]["trend_series"]["rev_jt"][:3] == ["n.a."]*3
+    assert after["source_periods"]["actual"]["2026-09"]["GRP-4100"] == 100
+    assert after["source_periods"]["budget"]["2026-09"]["GRP-4100"] == 250
+    assert after["source_periods"]["forecast"]["2026-09"]["GRP-4100"] == 150
+    comparison = build_cycle_comparison_payload(
+        statements=after,
+        multi_year_history=after["source_periods"]["actual"],
+        s12_current_year=_derive_12m_series(after),
+        effective_cycle="monthly",
+    )
+    assert comparison["trend_series"]["rev_jt"][:3] == ["n.a."] * 3
 
 
 def test_cash_actual_only_and_independent_tieout(books):
@@ -142,15 +138,7 @@ def test_settlement_evidence_is_scoped_and_not_counted_twice(books):
     assert pay["pph_badan"]["paid_idr"] == "20.00"
     assert pay["pph_badan"]["filing_status"] == "Dilaporkan"
     assert "pph_25" not in pay
-    for cycle,amt,status in (("monthly",{"numberValue":20},{"stringValue":"Dilaporkan"}),
-                             ("quarterly",{"stringValue":"n.a."},{"stringValue":"n.a."})):
-        ids, _, writes = workbook(close(books,"2026-09"), cycle)
-        grid = next(w for w in writes if w["start"]["sheetId"]==ids["Data_Deret_12B"])["rows"]
-        assert grid[65]["values"][4]["userEnteredValue"] == amt
-        assert grid[66]["values"][4]["userEnteredValue"] == status
-        identity = [c["userEnteredValue"]["stringValue"] for c in grid[150]["values"][:4]]
-        assert identity == ["induk_group_01",UNIT,"2026-09","Bulanan" if cycle=="monthly" else "Triwulanan"]
-        assert grid[151]["values"][0]["userEnteredValue"] == {"stringValue":"n.a."}
+    assert close(books, "2026-09")["pajak"]["payment_evidence_by_period"]["2026-09"]["pph_badan"]["paid_idr"] == "20.00"
 
 
 def test_six_independent_accounts_can_reconcile(books):

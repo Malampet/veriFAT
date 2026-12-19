@@ -1,78 +1,111 @@
-# Piagam Operasional dan Ketentuan Agen `veriFAT` (`SOT_veriFAT_2`)
+# AI Agent Instructions (`AGENTS.md`)
 
 **Status:** `approved`  
-**Indeks *Skill*:** `agent/skills/INDEX.md`  
-**Blueprint Arsitektur Internal:** `verifat_architecture_blueprint.html`
+**Repositori:** `SOT_veriFAT_2`  
+**Pusat 4 Dokumen SOT:** [docs/sot/README.md](docs/sot/README.md) (`PRD.md`, `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`, `AGENTS.md`)  
+**Indeks *Skill*:** [agent/skills/INDEX.md](agent/skills/INDEX.md)
 
 ---
 
-## 1. Daftar Nama Resmi Agen dan Pembagian Peran
+## `01` Konteks Proyek
 
-| Nama Resmi Agen | Peran & Tanggung Jawab | *Skill* Wajib |
+> **Baca dokumen rujukan. Pahami kontrak kode. Ubah secara terukur.**  
+> `veriFAT` (`SOT_veriFAT_2`) dibangun di atas `FastAPI Core`, `DuckDB`, `PostgreSQL 16`, dan `Vite TypeScript`. Pisahkan tegas antara **agen *runtime* produk** dan **tim agen pengembang repositori**.
+
+### A. Agen *Runtime* (`veriFAT Bot` & Pelaporan di Web dan WhatsApp)
+
+| Agen *Runtime* | Peran | *Skill* Wajib |
 | :--- | :--- | :--- |
-| **`agent-finance`** | Koordinator utama dan supervisor sesi. Mengklasifikasikan 8 mode kerja, menanyakan `preferensi_ekspor_pdf`, menjaga pemisahan folder `04 - Analyst` dan `05 - Reporting`, menjalankan gerbang PII dan idempotensi, serta mengelola delegasi satu arah (DAG). | `finance-supervisor-core`, `verifat-strategic-compact`, `verifat-continuous-learning` |
-| **`fpa-reporting-agent`** | Eksekutor analitik, pelaporan resmi 5 FAT, dan konsolidasi grup. Membangun kertas kerja `04 - Analyst` (11 tab unit / 12 tab grup), menerbitkan `05 - Reporting` (7 tab unit / 8 tab grup) 2 tahap via `IMPORTRANGE` murni, serta menyusun temuan teraudit. | `fpa-analytical-forecasting-core`, `fpa-reporting-core`, `group-consolidation-core`, `verifat-iterative-retrieval` |
-| ***Ephemeral Worker* (per `entity_id`)** | Pekerja terisolasi sekali pakai per unit bisnis saat memproses multi-entitas agar parameter sektor, profil pendorong, dan data buku besar tidak saling bercampur lintas entitas. | Mengikuti *skill* yang didelegasikan oleh `agent-finance` secara asiklik (tanpa *loop*) |
+| **`agent-orchestra`** | Mengelola percakapan WA dan permintaan ringkasan Web agar maksud, memori 3 sampai 5 giliran per `user_id`, keamanan OWASP, dan keluaran seragam antar-pengguna. | `verifat-orchestra-router`, `verifat-output-standardizer`, `verifat-session-memory-guard`, `verifat-consistency-eval`, `llm-security`, `chief-of-staff` |
+| **`agent-finance`** | Memeriksa angka, RBAC per unit/perusahaan, PII (*fail-closed*), isolasi proses & pengingat per `entity_id`, cek kesehatan data, eliminasi grup, dan Gerbang Promosi. | `finance-supervisor-core`, `group-consolidation-core`, `verifat-continuous-learning`, `verifat-strategic-compact` |
+| **`verifat-bot Core` / `fpa-reporting-agent`** | Menjalankan analitik `Decimal`, Kartu Ringkasan Konteks Web, Laporan Resmi 6 bab terkunci permanen, 5 aturan pengingat AP/AR/Kas/Lonjakan, dan audit angka terhadap JSON sumber. | `fpa-analytical-forecasting-core`, `fpa-reporting-core`, `verifat-iterative-retrieval`, `humanizer-indonesia` |
+| ***Ephemeral Worker* (per `entity_id`)** | Pekerja terisolasi sekali pakai per unit bisnis saat memproses multi-entitas agar parameter sektor, profil pendorong, dan data buku besar tidak bercampur lintas entitas. | Mengikuti *skill* yang didelegasikan `agent-finance` secara asiklik (DAG) |
+
+### B. Tim Pengembang (Di Luar *Runtime*)
+
+| Peran | Kepemilikan Folder & Berkas |
+| :--- | :--- |
+| **Orchestrator `verifat-web`** | `.agents/skills/verifat-web/SKILL.md`, `docs/sot/`, persetujuan `web/contracts/openapi.yaml`, dan tinjauan lintas peran. |
+| **`agent-frontend`** | `web/frontend/` (`prototypes/`, `src/`, uji Playwright dan visual 3 layar). |
+| **`agent-backend`** | `web/backend/` (termasuk `services/bot_ai/`), `web/infra/`, `web/contracts/openapi.yaml`, `db/schema_verifat_history.sql`, dan `tests/bot_ai/`. |
 
 ---
 
-## 2. Delapan Mode Kerja Resmi
+## `02` Peta Sumber Kebenaran (*Source of Truth*)
 
-Setiap permintaan pengguna wajib diklasifikasikan terlebih dahulu oleh `agent-finance`:
-
-1. `MONTHLY_FPA_REPORTING` -> `05 - Reporting/<Nama Bisnis>/` (`<Nama Merek>_reporting_<MM/YY>`, `Q<1-4>/<YY>`, `FY/<YY>`).
-2. `MONTHLY_FPA_ANALYST` -> `04 - Analyst/<Nama Bisnis>/` (`<Nama Merek>_analyst_<MM/YY>`, `Q<1-4>/<YY>`, `FY/<YY>`).
-3. `GROUP_CONSOLIDATION` -> `04 - Analyst/Konsolidasi Grup/` dan `05 - Reporting/Konsolidasi Grup/`.
-4. `CASH_AND_TREASURY_ALERT` -> audit likuiditas harian/mingguan dan lantai kas 14 hari.
-5. `SPEND_AND_AP_REVIEW` -> evaluasi lonjakan biaya operasional, pemasok, dan komitmen jatuh tempo.
-6. `TAX_COMPLIANCE_PREP` -> estimasi dan cadangan kas pajak internal (dilarang melapor SPT otomatis ke otoritas pajak).
-7. `BOARD_DECISION_MEMO` -> memo keputusan direksi 5 bagian teraudit JSON Pointer dan `/humanizer-indonesia`.
-8. `GOVERNANCE_AND_LEARNING_REVIEW` -> peninjauan *instinct* terisolasi per `company_id` dan Gerbang Promosi Perubahan.
+1. **[docs/sot/PRD.md](docs/sot/PRD.md):** Ringkasan produk, pengguna, 6 fitur inti, ruang lingkup, dan kriteria selesai.
+2. **[docs/sot/DESIGN_SYSTEM.md](docs/sot/DESIGN_SYSTEM.md) / [DESIGN.md](DESIGN.md):** Palet Mercury, tipografi `Sora` + `Public Sans`, spasi, radius, komponen, *states*, responsif, dan cetak A4.
+3. **[docs/sot/ARCHITECTURE.md](docs/sot/ARCHITECTURE.md) / [verifat_architecture_blueprint.html](verifat_architecture_blueprint.html):** Alur 4 tahap, *stack*, 11 migrasi PG16, 9 tabel DuckDB, 11 `engine/`, keamanan, dan *failure handling*.
+4. **[web/contracts/openapi.yaml](web/contracts/openapi.yaml) & [agent/skills/INDEX.md](agent/skills/INDEX.md):** Kontrak API 1:1 dan 7 *skill* inti FAT.
 
 ---
 
-## 3. Aturan Kerja Inti (`approved`)
+## `03` Alur Kerja (6 Langkah, 8 Mode Kerja, dan Aktivasi Perusahaan Baru)
 
-1. **Pertanyaan Awal `preferensi_ekspor_pdf`:** Wajib konfirmasi (`ya` atau `tidak`) di awal sesi pelaporan/analisis. Jika `tidak`, tidak ada berkas PDF lokal yang diekspor.
-2. **Pemisahan Tegas Folder & Penamaan Berkas:**
-   - Subfolder wajib menggunakan nama bisnis lengkap (`entity_name`), ditambah `Konsolidasi Grup`.
-   - Subfolder siklus otomatis (`resolve_workbook_drive_subpath`): `Bulanan/<YYYY>/`, `Triwulanan/<YYYY>/`, dan `Tahunan/`.
-3. **Kebijakan Ketergantungan Siklus (`cycle_dependency_policy`):**
-   - Jalankan `engine.plan_cycle_production_sequence` sebelum memproduksi `Triwulanan` atau `Tahunan`.
-   - Periode historis (`< operational_start_period`) secara bawaan cukup diproduksi pada tingkat Triwulanan/Tahunan; periode berjalan maju (`>= operational_start_period`) diproduksi kronologis Bulanan -> Triwulanan -> Tahunan sambil melewati berkas yang sudah ada.
-4. **Pewarnaan Angka Khusus Kolom *Versus* (`numeric_coloring_policy`):**
-   - Warna hijau/merah angka hanya diterapkan pada kolom pembanding (*versus*): `BvA`, `FvA`, `YoY`, `FoF`, dan `Delta`. Kolom nominal atau rasio non-*versus* tidak diberi warna hijau/merah.
-5. **Komparasi 3 Siklus Tanpa Proxy Statis (`period_comparison_policy`):**
-   - Seluruh pembanding periode sebelumnya wajib menggunakan data aktual lintas tahun dari DuckDB (`engine/period_comparison.py`), tanpa perkiraan statis (`0,92x`).
-   - Jika data pembanding belum lengkap (atau cakupan konsolidasi grup belum penuh seluruh entitas), tampilkan `"n.a."` menggunakan rumus `IF` bersarang (`=IF(NOT(ISNUMBER(...)),"n.a.",...)`).
-   - Bulanan: `MoM`, Neraca `M-2/M-1/M`, tren `6 Bulan Aktual`. Triwulanan: `QoQ`, Neraca `Q-2/Q-1/Qx`, tren `4 Kuartal`. Tahunan: `FY vs FY Lalu`, Neraca `FY-2/FY-1/FY`, tren `4 Kuartal`.
-6. **Penerbitan Reporting 2 Tahap (`IMPORTRANGE` Murni):**
-   - Tahap A: kirim sel, format, dan blok `=IMPORTRANGE($B$1, ...)` murni (7 blok unit / 8 blok grup, tanpa `IFERROR` cadangan angka).
-   - Otorisasi akses `IMPORTRANGE` pada `Data_5_FAT!K3` hingga *readback* menunjukkan `0 #REF!`.
-   - Tahap B: kirim grafik native dalam `batchUpdate` terpisah, sembunyikan `Data_5_FAT`, lalu jalankan audit *readback* nol galat formula dan seluruh *tie-out* `COCOK` (`Rp 0`).
-   - Gunakan perintah `prepare`, `finish`, dan `verify` di `tools/verify_phase6_readback.py` sesuai README. Siapkan workbook privat. Distribusi otomatis ke direksi ditahan selama persetujuan operasional tim keuangan belum tersedia.
-7. **Konektor WhatsApp Satu Arah (`GoWA`):**
-   - Gunakan `engine/whatsapp_outbound.py` dan `engine/pii_guard.py` dengan protokol GoWA (`whatsapp_gateway/docker-compose.yml`).
-   - Format vertikal murni (satu poin per baris, tanpa karakter pipa `|`, tanpa emoji, tanpa tanda pisah *em/en dash*), 3 siklus utama (`daily`, `weekly`, `monthly`) ditambah opsi `quarterly`/`annual`, *fail-closed* PII guard, dan idempotensi per penerima pada `state/wa_delivery_receipts.json`.
-8. **Bahasa dan Audit Angka:**
-   - Seluruh narasi bahasa Indonesia wajib sederhana, jelas, formal sesuai EYD, tanpa *em/en dash*, tanpa klise AI, tanpa riwayat perubahan di dalam isi dokumen, serta lolos `auditor/analytics_auditor.py` (nol angka karangan).
+### Enam Langkah Kerja Agen
+1. **`Inspect`:** Baca 4 dokumen di `docs/sot/`, `openapi.yaml`, dan konfigurasi entitas.
+2. **`Plan`:** Tetapkan ruang lingkup, batas kepemilikan berkas satu penulis, dan rencana uji.
+3. **`Implement`:** Ubah seminimal mungkin sesuai kontrak; pisahkan `prototypes/` dari `src/`.
+4. **`Test`:** Jalankan uji otomatis backend, `bot_ai`, frontend, dan 6 cek *tie-out* `Rp 0`.
+5. **`Review`:** Cek paritas OpenAPI 1:1, keamanan RBAC/PII/OWASP, dan bahasa EYD.
+6. **`Document`:** Perbarui kontrak dan dokumen dengan menyajikan keadaan terbaru saja.
 
----
+### Delapan Mode Kerja Resmi FAT (Asiklik DAG)
+1. `MONTHLY_FPA_REPORTING`: Laporan Resmi Web 6 bab terkunci permanen (cetak PDF A4 & ekspor Excel `.xlsx` 6 lembar).
+2. `MONTHLY_FPA_ANALYST`: Ruang Analis Web (Tutup Buku 4 tahap, Kartu Konteks, 4 Kurasi Temuan, *Drill-Down* `Rp 0`, *What-If*).
+3. `GROUP_CONSOLIDATION`: Konsolidasi Grup Multi-Unit dan eliminasi antarunit.
+4. `CASH_AND_TREASURY_ALERT`: Audit likuiditas, batas kas 14 hari, rekonsiliasi bank, dan pengingat AP/AR.
+5. `SPEND_AND_AP_REVIEW`: Evaluasi lonjakan biaya (>5%) dan tagihan jatuh tempo.
+6. `TAX_COMPLIANCE_PREP`: Estimasi cadangan kas pajak internal (tanpa lapor SPT otomatis).
+7. `BOARD_DECISION_MEMO`: Memo direksi 5 bagian teraudit JSON Pointer dan `/humanizer-indonesia`.
+8. `GOVERNANCE_AND_LEARNING_REVIEW`: Tinjauan *instinct* per `company_id` dan Gerbang Promosi Perubahan.
 
-## 4. Prosedur Aktivasi bagi Agen Baru pada Perusahaan Baru
-
-1. Baca berkas ini (`AGENTS.md`) dan `agent/skills/INDEX.md`, lalu jalankan uji mandiri paket (`pytest tests -v`).
-2. Salin templat dari `config/templates/` ke `config/entities/<entity_id>/` (`unit_driver_profile.json`, `group_coa_map.json`) dan (jika multi-unit) `config/group/` (`group_consolidation_map.json`, `intercompany_rules.json`).
+### Prosedur Aktivasi bagi Agen Baru pada Perusahaan Baru
+1. Baca [docs/sot/README.md](docs/sot/README.md), berkas ini, dan [agent/skills/INDEX.md](agent/skills/INDEX.md), lalu jalankan `pytest tests -v`.
+2. Jalankan inisialisasi mandiri perusahaan baru melalui `POST /api/v1/onboarding/bootstrap` (atau salin templat dari `config/templates/` ke `config/entities/<entity_id>/` dan `config/group/`); data demo terisolasi pada `fixtures/demo/config/`.
 3. Validasi seluruh konfigurasi menggunakan `python tools/validate_phase1_contracts.py`.
-4. Inisialisasi basis data DuckDB lokal dari `db/schema_verifat_history.sql` dan muat data aktual tervalidasi Pandera melalui `engine/duckdb_loader.py`.
-5. Siapkan `whatsapp_gateway/.env` dari `whatsapp_gateway/.env.example`, jalankan `docker compose up -d`, lakukan `--pair-phone`, lalu uji pengiriman dengan `--dry-run` sebelum `--send`.
+4. Inisialisasi DuckDB dari `db/schema_verifat_history.sql` dan muat data aktual lewat `engine/duckdb_loader.py` atau unggah `CSV`/Excel pada veriFAT Web.
+5. Jalankan PostgreSQL 16, veriFAT Web, dan gateway WhatsApp sesuai `web/README.md` dan `web/infra/docker-compose.yml`.
 
 ---
 
-## 5. Garis Merah Mutlak
+## `04` Aturan Kerja (*Wajib vs Dilarang*)
 
-- Dilarang memakai rumus volatil `INDIRECT()` atau `OFFSET()`.
-- Dilarang membungkus `IMPORTRANGE` dengan `IFERROR(..., angka_statis)` atau menulis angka KPI/tabel secara *hardcoded* pada tab presentasi `05 - Reporting`.
-- Dilarang mencampur kertas kerja `04 - Analyst` ke dalam `05 - Reporting`, memakai `SPARKLINE`, atau mengunggah `.xlsx`/`.pdf`/`.json` ke Google Drive.
-- Dilarang menerbitkan `05 - Reporting/Konsolidasi Grup` apabila `consolidation_status == "blocked_mismatch"`.
-- Dilarang mengirim pesan WhatsApp yang mengandung PII mentah (nomor telepon, rekening bank, NPWP, NIK, atau email) maupun mengirim SPT otomatis ke otoritas pajak.
+| Wajib Dilakukan (*Do*) | Garis Merah Mutlak (*Avoid*) |
+| :--- | :--- |
+| Pakai komponen Mercury, `Decimal` Python, dan kontrak OpenAPI 3.1 yang ada. | Dilarang mengarang angka, memakai angka *hardcoded*, atau melewati 6 *tie-out* `Rp 0`. |
+| Warna hijau/merah khusus kolom *versus* (`BvA`, `FvA`, `YoY`, `FoF`, `Delta`); pembanding aktual DuckDB (`period_comparison_policy`) tanpa proxy statis (`0,92x`), kosong tampil `"n.a."` atau `null`. | Dilarang mengubah atau menghapus arsip terbitan pada tabel `publications`. |
+| Jalankan `engine.plan_cycle_production_sequence` (`cycle_dependency_policy`) dengan struktur siklus `Bulanan/<YYYY>/`, `Triwulanan/<YYYY>/`, dan `Tahunan/` memakai nama bisnis lengkap (`entity_name`). | Dilarang menerbitkan konsolidasi jika `consolidation_status == "blocked_mismatch"`. |
+| Bahasa Indonesia formal EYD, format vertikal WA, tanpa narasi riwayat perubahan, tahan kirim WA direksi saat `VERIFAT_BOARD_DELIVERY_ENABLED=0`. | Dilarang mengirim PII mentah, pipa `|`, emoji, atau tanda pisah panjang (*em/en dash*). |
+| Tegakkan RBAC per unit/nomor WA dan batas satu penulis per berkas. | Dilarang membuka akses tulis di Mode Demo (`HTTP 403`) atau melapor SPT otomatis. |
+
+---
+
+## `05` Daftar Cek Validasi
+
+- [ ] **Paket & Kontrak:** `pytest tests -v` dan `python tools/validate_phase1_contracts.py`.
+- [ ] **Backend & Bot AI:** `ruff check web/backend`, `pytest web/backend/tests -v`, dan `pytest tests/bot_ai -v`.
+- [ ] **Frontend Build:** `npm --prefix web/frontend run typecheck` dan `npm --prefix web/frontend run build`.
+- [ ] **UI & E2E:** `npm --prefix web/frontend test` dan `npm --prefix web/frontend run test:e2e` (`1440x900`, `768x1024`, `390x844`).
+- [ ] **Audit:** Paritas OpenAPI 1:1, 6 *tie-out* `Rp 0`, dan `auditor/analytics_auditor.py` bersih.
+
+---
+
+## `06` Protokol Penanganan Konflik
+
+> **Identifikasi konflik sebelum berasumsi.** Cek dokumen, bandingkan dengan kode, lalu minta keputusan pengguna.
+
+1. Periksa 4 dokumen inti pada `docs/sot/` (`PRD.md`, `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`, `AGENTS.md`).
+2. Bandingkan dengan `web/contracts/openapi.yaml`, migrasi PostgreSQL, dan `db/schema_verifat_history.sql`.
+3. Nyatakan konflik atau ketidakpastian secara singkat dan objektif.
+4. Minta keputusan pengguna daripada menebak asumsi.
+
+---
+
+## `07` Definisi Selesai (*Definition of Done*)
+
+| Pilar | Syarat |
+| :--- | :--- |
+| **Kebutuhan Terpenuhi** | Fitur sesuai `docs/sot/PRD.md`, 6 *tie-out* `Rp 0`, angka Web/PDF/Excel/WA identik. |
+| **Terverifikasi** | Seluruh uji otomatis, keamanan RBAC/PII/OWASP, lint, dan tipe lulus penuh. |
+| **Dokumen Mutakhir** | `openapi.yaml`, kontrak JSON, dan 4 dokumen di `docs/sot/` selaras dalam EYD tanpa riwayat perubahan. |

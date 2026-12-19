@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -12,22 +11,30 @@ VERIFAT_ROOT = Path(__file__).resolve().parent.parent
 if str(VERIFAT_ROOT) not in sys.path:
     sys.path.insert(0, str(VERIFAT_ROOT))
 
-from engine import (  # noqa: E402
+from auditor.analytics_auditor import validate_curated_findings
+from engine import (
     FAT_REPORT_SCOPE,
     ZERO_DECIMAL,
     canonical_sha256,
     format_money,
+    resolve_entity_dir,
+    resolve_group_dir,
     to_decimal,
 )
-from auditor.analytics_auditor import validate_curated_findings
-from engine.opsi1_analyst_builder import _derive_12m_series
-from engine.duckdb_loader import duckdb  # noqa: E402
-from engine.group_consolidation_engine import run_group_consolidation  # noqa: E402
-from engine.unit_financial_sources import BS_KEYS, CF_KEYS, PL_KEYS, PROJECTION, TAX_KEYS
-from engine.period_comparison import _shift_ym, _fmt_ym
-from engine.sot_fat_5_reports_builder import (  # noqa: E402
+from engine.duckdb_loader import duckdb
+from engine.fat_statements import (
+    _derive_12m_series,
     compute_5_fat_unit_statements,
     load_entity_catalog,
+)
+from engine.group_consolidation_engine import run_group_consolidation
+from engine.period_comparison import _fmt_ym, _shift_ym
+from engine.unit_financial_sources import (
+    BS_KEYS,
+    CF_KEYS,
+    PL_KEYS,
+    PROJECTION,
+    TAX_KEYS,
 )
 
 
@@ -102,12 +109,18 @@ def _group_accounts(accounts, eliminations):
             if seller.startswith("GRP-4"):
                 affected.add("GRP-4100")
                 affected.add("GRP-4900" if seller == "GRP-4900" else "REV-EXT")
+                if result.get("CF-IN") is not None:
+                    result["CF-IN"] -= value
             if buyer.startswith("GRP-5"):
                 affected.add("GRP-5000")
+                if result.get("CF-HPP") is not None:
+                    result["CF-HPP"] += value
             elif buyer.startswith("GRP-6"):
                 affected.add("GRP-6100")
                 if seller.startswith("GRP-4"):
                     affected.add("GRP-GP")
+                if result.get("CF-OPEX") is not None:
+                    result["CF-OPEX"] += value
         for key in affected:
             if result.get(key) is not None:
                 result[key] -= value
@@ -117,8 +130,9 @@ def _group_accounts(accounts, eliminations):
     return {key: value for key, value in result.items() if value is not None}
 
 
-def _plan_legs(db_path, entity_ids, cutoff):
-    con = duckdb.connect(str(db_path), read_only=True)
+def _plan_legs(db_path, entity_ids, cutoff, *, conn: Any = None):
+    owns_conn = conn is None
+    con = duckdb.connect(str(db_path), read_only=True) if owns_conn else conn
     try:
         rows = con.execute("""
             WITH plans AS (
@@ -131,7 +145,8 @@ def _plan_legs(db_path, entity_ids, cutoff):
                    SUM(amount_decimal),bool_and(comparator_status='present')
             FROM plans GROUP BY 1,2,3,4,5""", [entity_ids, cutoff]).fetchall()
     finally:
-        con.close()
+        if owns_conn:
+            con.close()
     return {(basis, pid, unit, account, party): amount if present else None
             for basis, pid, unit, account, party, amount, present in rows}
 
@@ -146,14 +161,13 @@ def aggregate_group_5_fat_consolidation(*, db_path: Path, period_id: str = "2026
     annual = cycle_mode.lower() in {"annual", "tahunan", "yearly", "fy"}
     year, month = map(int, period_id.split("-"))
     label = f"FY/{str(year)[2:]}" if annual else f"Q{month // 3}/{str(year)[2:]}"
-    cfg = verifat_root / "config"
     def read(path):
-        return json.loads(path.read_text(encoding="utf-8"))
-    rules = read(cfg / "group" / "intercompany_rules.json")
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    rules = read(resolve_group_dir(verifat_root) / "intercompany_rules.json")
     company = rules["company_id"]
     ids = rules["group_scope_entity_ids"]
-    profiles = {e: read(cfg/"entities"/e/"unit_driver_profile.json") for e in ids}
-    coa = {e: read(cfg/"entities"/e/"group_coa_map.json") for e in ids}
+    profiles = {e: read(resolve_entity_dir(verifat_root, e) / "unit_driver_profile.json") for e in ids}
+    coa = {e: read(resolve_entity_dir(verifat_root, e) / "group_coa_map.json") for e in ids}
     active = [r for r in rules["rules"] if r.get("is_active", True)]
     cache = {}
     def consolidate(pid):

@@ -13,8 +13,10 @@ import type {
   PlanningScenarioKey,
   ScoredDriverItem,
   SourceModeType,
+  UpdateSourceModeRequest,
   UploadSourceFormat,
 } from "../api/types";
+import { renderCardBlockSkeleton, renderPlanningSkeleton } from "../components/skeleton";
 import type { AppState, PlanningDockTab } from "../state";
 import { hasPerm } from "../state";
 import { bindInteractiveCharts, encodeChartTip } from "../components/chart_interact";
@@ -46,7 +48,8 @@ export interface PlanningHandlers {
   onAutoFill: (strategy: AutoFillStrategy, growthPct: string, opexGrowthPct: string) => Promise<void>;
   onToggleCommitModal: (open: boolean) => void;
   onCommitVersion: (basisType: PlanningBasisType, note: string) => Promise<void>;
-  onUpdateSourceMode: (sourceType: SourceModeType) => Promise<void>;
+  onUpdateSourceMode: (sourceType: SourceModeType, extra?: Partial<UpdateSourceModeRequest>) => Promise<void>;
+  onTriggerLiveSync?: (sourceType: "google_sheets_live" | "local_folder_sync", testOnly: boolean) => Promise<void>;
   onUploadPreview: (
     filename: string,
     sourceFormat: UploadSourceFormat,
@@ -56,6 +59,8 @@ export interface PlanningHandlers {
   ) => Promise<void>;
   onCommitUpload: (batchId: string) => Promise<void>;
   onSyncErp: (sourceType: "accurate_online" | "mekari_jurnal") => Promise<void>;
+  onConnectErpSandbox?: (sourceType: "accurate_online" | "mekari_jurnal") => Promise<void>;
+  onDisconnectErpOAuth?: (sourceType: "accurate_online" | "mekari_jurnal") => Promise<void>;
 }
 
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
@@ -152,6 +157,14 @@ const SOURCE_LABELS: Record<SourceModeType, { title: string; desc: string }> = {
   spreadsheet_upload: {
     title: "Unggah CSV / Excel",
     desc: "Impor neraca saldo Accurate atau Mekari Jurnal dengan pemetaan COA ke GRP-*.",
+  },
+  google_sheets_live: {
+    title: "Google Sheets Privat (Live)",
+    desc: "Tarik otomatis transaksi kas harian atau neraca saldo dari tautan Google Sheets privat via Service Account.",
+  },
+  local_folder_sync: {
+    title: "Folder Sinkronisasi Lokal",
+    desc: "Pantau berkas .xlsx atau .csv di folder Google Drive Desktop atau OneDrive Sync dengan anti-duplikat SHA-256.",
   },
   accurate_online: {
     title: "Accurate Online",
@@ -1063,13 +1076,23 @@ function renderDockDriversHtml(
 
 function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: boolean, isGroup: boolean): string {
   if (state.planSourceLoading && !state.planSourceData) {
-    return `<div class="state-box" role="status"><p>Memuat status sumber data aktual...</p></div>`;
+    return renderCardBlockSkeleton(4, "Memuat status sumber data aktual...");
   }
   const src = state.planSourceData;
   const activeType: SourceModeType = src?.active_source.source_type ?? "dummy_seeded";
-  const modes: SourceModeType[] = ["dummy_seeded", "spreadsheet_upload", "accurate_online", "mekari_jurnal"];
+  const modes: SourceModeType[] = [
+    "dummy_seeded",
+    "spreadsheet_upload",
+    "google_sheets_live",
+    "local_folder_sync",
+    "accurate_online",
+    "mekari_jurnal",
+  ];
   const preview = state.planUploadPreview;
   const erp = state.planErpResult;
+  const liveRes = state.planLiveSyncResult;
+  const activeMeta = (src?.active_source.metadata ?? {}) as Record<string, unknown>;
+  const liveCreds = src?.active_source.live_credentials;
 
   const modeCardsHtml = modes
     .map((m) => {
@@ -1162,14 +1185,36 @@ function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: bo
     `
     : "";
 
+  const oauthMap = src?.oauth_connections ?? {};
   const erpBlock = !isGroup && canEdit
     ? `
       <div class="plan-source-subbox">
-        <h3>Konektor API ERP</h3>
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
-          <button type="button" class="btn" data-erp-check="accurate_online" style="flex:1;">Uji Accurate Online</button>
-          <button type="button" class="btn" data-erp-check="mekari_jurnal" style="flex:1;">Uji Mekari Jurnal</button>
-        </div>
+        <h3>Konektor API ERP (OAuth 2.0 &amp; Sandbox)</h3>
+        ${(["accurate_online", "mekari_jurnal"] as const)
+          .map((prov) => {
+            const st = oauthMap[prov];
+            const label = prov === "accurate_online" ? "Accurate Online" : "Mekari Jurnal";
+            const badge = st?.connected
+              ? `<span class="badge is-ok">${st.mode === "sandbox" ? "Sandbox Aktif" : "OAuth Aktif"}</span>`
+              : `<span class="badge">Belum Tersambung</span>`;
+            return `
+              <div style="margin-top:8px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); display:flex; flex-direction:column; gap:6px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <strong style="font-size:0.84rem;">${label}</strong>
+                  ${badge}
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${
+                    st?.connected
+                      ? `<button type="button" class="btn btn-primary" data-erp-check="${prov}" style="flex:1;">Tarik Neraca Saldo</button>
+                         <button type="button" class="btn" data-erp-disconnect="${prov}">Putuskan</button>`
+                      : `<button type="button" class="btn btn-soft" data-erp-sandbox="${prov}" style="flex:1;">Aktifkan Mode Sandbox</button>
+                         <button type="button" class="btn" data-erp-check="${prov}">Uji Koneksi</button>`
+                  }
+                </div>
+              </div>`;
+          })
+          .join("")}
         ${
           erp
             ? `<p class="subline" style="margin-top:8px;"><strong>${esc(erp.provider ?? erp.source_type)} (${esc(erp.connection_status)}):</strong> ${esc(erp.message)}</p>`
@@ -1200,10 +1245,97 @@ function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: bo
         </div>`
       : "";
 
+  const liveBusy = state.planLiveSyncBusy;
+  const metaDataKind = String(activeMeta.data_kind ?? "daily_cash") === "trial_balance" ? "trial_balance" : "daily_cash";
+  const gsheetsBlock =
+    !isGroup && canEdit && activeType === "google_sheets_live"
+      ? `
+      <div class="plan-source-subbox">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+          <h3 style="margin:0;">Konfigurasi Google Sheets Privat</h3>
+          <span class="badge ${liveCreds?.has_credentials ? "is-ok" : "is-warn"}">
+            ${liveCreds?.has_credentials ? "Kredensial Tersimpan" : "Belum Ada Kredensial"}
+          </span>
+        </div>
+        ${
+          liveCreds?.client_email
+            ? `<p class="subline" style="margin:0 0 8px;">Bagikan izin Viewer spreadsheet ke: <strong>${esc(liveCreds.client_email)}</strong></p>`
+            : `<p class="subline" style="margin:0 0 8px;">Tempel JSON Service Account Google Cloud atau atur env VERIFAT_GSHEETS_SA_JSON_PATH di server.</p>`
+        }
+        <form id="form-live-gsheets" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="field">
+            <label for="inp-gsheets-url">Tautan atau ID Google Sheets</label>
+            <input id="inp-gsheets-url" type="text" placeholder="https://docs.google.com/spreadsheets/d/..." value="${esc(String(activeMeta.spreadsheet_url ?? activeMeta.spreadsheet_id ?? ""))}" ${liveBusy ? "disabled" : ""}>
+          </div>
+          <div class="field">
+            <label for="inp-gsheets-range">Rentang Tab</label>
+            <input id="inp-gsheets-range" type="text" placeholder="KasHarian!A1:F500" value="${esc(String(activeMeta.sheet_range ?? "KasHarian!A1:F500"))}" ${liveBusy ? "disabled" : ""}>
+          </div>
+          <div class="field">
+            <label for="inp-gsheets-kind">Jenis Data</label>
+            <select id="inp-gsheets-kind" ${liveBusy ? "disabled" : ""}>
+              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Otomatis ke DuckDB jika 100% valid)</option>
+              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Masuk Antrean Pratinjau)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="inp-gsheets-sa">JSON Service Account (Opsional, Dienkripsi Fernet)</label>
+            <textarea id="inp-gsheets-sa" rows="3" placeholder='{"type":"service_account","client_email":"...","private_key":"..."}' ${liveBusy ? "disabled" : ""}></textarea>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary" style="flex:1;" ${liveBusy ? "disabled" : ""}>Simpan Pengaturan</button>
+            <button type="button" class="btn btn-soft" data-live-sync="google_sheets_live" data-live-test="1" ${liveBusy ? "disabled" : ""}>Uji Koneksi</button>
+            <button type="button" class="btn" data-live-sync="google_sheets_live" data-live-test="0" ${liveBusy ? "disabled" : ""}>${liveBusy ? "Menarik..." : "Tarik Sekarang"}</button>
+          </div>
+        </form>
+        ${
+          liveRes && liveRes.source_type === "google_sheets_live"
+            ? `<p class="subline" style="margin-top:8px;"><strong>Status (${esc(liveRes.status)}):</strong> ${esc(liveRes.message)}</p>`
+            : ""
+        }
+      </div>
+    `
+      : "";
+
+  const localFolderBlock =
+    !isGroup && canEdit && activeType === "local_folder_sync"
+      ? `
+      <div class="plan-source-subbox">
+        <h3>Konfigurasi Folder Sinkronisasi Lokal</h3>
+        <p class="subline" style="margin:0 0 8px;">Arahkan ke subfolder relatif di dalam akar izin server (bawaan state/sync_inbox atau env VERIFAT_ALLOWED_SYNC_ROOTS).</p>
+        <form id="form-live-local" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="field">
+            <label for="inp-local-folder">Jalur Folder atau Berkas (.csv / .xlsx)</label>
+            <input id="inp-local-folder" type="text" placeholder="bu_01_fnb" value="${esc(String(activeMeta.folder_path ?? state.entityId))}" ${liveBusy ? "disabled" : ""}>
+          </div>
+          <div class="field">
+            <label for="inp-local-kind">Jenis Data</label>
+            <select id="inp-local-kind" ${liveBusy ? "disabled" : ""}>
+              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Otomatis ke DuckDB jika 100% valid)</option>
+              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Masuk Antrean Pratinjau)</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary" style="flex:1;" ${liveBusy ? "disabled" : ""}>Simpan Pengaturan</button>
+            <button type="button" class="btn btn-soft" data-live-sync="local_folder_sync" data-live-test="1" ${liveBusy ? "disabled" : ""}>Uji Jalur</button>
+            <button type="button" class="btn" data-live-sync="local_folder_sync" data-live-test="0" ${liveBusy ? "disabled" : ""}>${liveBusy ? "Menarik..." : "Tarik Sekarang"}</button>
+          </div>
+        </form>
+        ${
+          liveRes && liveRes.source_type === "local_folder_sync"
+            ? `<p class="subline" style="margin-top:8px;"><strong>Status (${esc(liveRes.status)}):</strong> ${esc(liveRes.message)}</p>`
+            : ""
+        }
+      </div>
+    `
+      : "";
+
   return `
     ${isGroup ? `<div class="feedback-banner is-info" style="margin-bottom:10px;">Pengaturan sumber data aktual dilakukan pada tingkat unit bisnis.</div>` : ""}
     <div style="display:flex; flex-direction:column; gap:8px;">
       ${modeCardsHtml}
+      ${gsheetsBlock}
+      ${localFolderBlock}
       ${uploadBlock}
       ${erpBlock}
       ${mappingsSummary}
@@ -1217,7 +1349,7 @@ export function renderPlanningView(
   handlers: PlanningHandlers,
 ): void {
   if (state.planLoading && !state.planData) {
-    slot.innerHTML = `<div class="state-box" role="status"><p>Memuat ruang kerja Anggaran dan Prakiraan...</p></div>`;
+    slot.innerHTML = renderPlanningSkeleton();
     return;
   }
 
@@ -1619,6 +1751,42 @@ export function renderPlanningView(
     });
   });
 
+  slot.querySelector<HTMLFormElement>("#form-live-gsheets")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const spreadsheetUrl = slot.querySelector<HTMLInputElement>("#inp-gsheets-url")?.value.trim() ?? "";
+    const sheetRange = slot.querySelector<HTMLInputElement>("#inp-gsheets-range")?.value.trim() || "KasHarian!A1:F500";
+    const dataKind = slot.querySelector<HTMLSelectElement>("#inp-gsheets-kind")?.value || "daily_cash";
+    const saJson = slot.querySelector<HTMLTextAreaElement>("#inp-gsheets-sa")?.value.trim() || null;
+    void handlers.onUpdateSourceMode("google_sheets_live", {
+      metadata: {
+        spreadsheet_url: spreadsheetUrl,
+        sheet_range: sheetRange,
+        data_kind: dataKind,
+      },
+      service_account_json: saJson,
+    });
+  });
+
+  slot.querySelector<HTMLFormElement>("#form-live-local")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const folderPath = slot.querySelector<HTMLInputElement>("#inp-local-folder")?.value.trim() ?? "";
+    const dataKind = slot.querySelector<HTMLSelectElement>("#inp-local-kind")?.value || "daily_cash";
+    void handlers.onUpdateSourceMode("local_folder_sync", {
+      metadata: {
+        folder_path: folderPath,
+        data_kind: dataKind,
+      },
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-live-sync]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const st = btn.dataset.liveSync as "google_sheets_live" | "local_folder_sync" | undefined;
+      const testOnly = btn.dataset.liveTest === "1";
+      if (st && handlers.onTriggerLiveSync) void handlers.onTriggerLiveSync(st, testOnly);
+    });
+  });
+
   slot.querySelector<HTMLFormElement>("#form-plan-upload")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const fileInp = slot.querySelector<HTMLInputElement>("#inp-upload-file");
@@ -1660,6 +1828,20 @@ export function renderPlanningView(
     btn.addEventListener("click", () => {
       const vendor = btn.dataset.erpCheck as "accurate_online" | "mekari_jurnal";
       if (vendor) void handlers.onSyncErp(vendor);
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-erp-sandbox]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const vendor = btn.dataset.erpSandbox as "accurate_online" | "mekari_jurnal";
+      if (vendor && handlers.onConnectErpSandbox) void handlers.onConnectErpSandbox(vendor);
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-erp-disconnect]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const vendor = btn.dataset.erpDisconnect as "accurate_online" | "mekari_jurnal";
+      if (vendor && handlers.onDisconnectErpOAuth) void handlers.onDisconnectErpOAuth(vendor);
     });
   });
 

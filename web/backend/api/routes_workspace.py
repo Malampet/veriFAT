@@ -7,7 +7,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from engine import format_money
 from web.backend.api.deps import (
@@ -29,12 +29,19 @@ from web.backend.api.deps import (
 from web.backend.api.schemas import (
     AnalyzeFindingsRequest,
     ApproveRequest,
+    CloseChecklistStepRequest,
     RunRequest,
     SaveDraftRequest,
     SimulationRequest,
     scenario_for_scope,
 )
+from web.backend.services.bot_ai.core_analyzer import build_context_summary
+from web.backend.services.close_checklist import (
+    get_close_checklist,
+    update_close_checklist_step,
+)
 from web.backend.services.common import digest, pack, utc_now_iso
+from web.backend.services.drilldown import get_account_drilldown
 from web.backend.services.duckdb_snapshot import SourceConflict
 from web.backend.services.financial_reports import finding_issues, simulate
 from web.backend.services.findings_analyzer import analyze_findings
@@ -338,3 +345,82 @@ def run_verification(
             ),
         )
         return remember_idempotency(conn, ws.key, "run", idempotency_key, payload_dict, result)
+
+
+@router.get("/drilldown")
+def workspace_drilldown(
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    account_key: Annotated[str, Query(min_length=1, max_length=40)],
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        return get_account_drilldown(
+            conn,
+            ctx.root,
+            ctx.db_path,
+            company_id=ws.company,
+            entity_id=ws.entity,
+            cycle=ws.cycle,
+            period_id=ws.period,
+            account_key=account_key,
+        )
+
+
+@router.get("/close-checklist")
+def workspace_close_checklist(
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        return get_close_checklist(
+            conn,
+            ctx.root,
+            ctx.db_path,
+            company_id=ws.company,
+            period_id=ws.period,
+        )
+
+
+@router.put("/close-checklist/{target_entity}/{step_key}")
+def workspace_update_close_checklist(
+    target_entity: str,
+    step_key: str,
+    body: CloseChecklistStepRequest,
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    ws.permit("approve")
+    with ctx.pool.transaction() as conn:
+        return update_close_checklist_step(
+            conn,
+            ctx.root,
+            ctx.db_path,
+            company_id=ws.company,
+            entity_id=target_entity,
+            period_id=ws.period,
+            step_key=step_key,
+            status=body.status,
+            actor=ws.operator.username,
+            note=body.note,
+        )
+
+
+@router.get("/context-summary")
+def workspace_context_summary(
+    ws: Annotated[WorkspaceContext, Depends(require_workspace)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    section_key: Annotated[str | None, Query(max_length=40)] = None,
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        history = load_approved_changes(conn, ctx.root, ws)
+        return build_context_summary(
+            conn,
+            ctx.root,
+            ctx.db_path,
+            company_id=ws.company,
+            entity_id=ws.entity,
+            cycle=ws.cycle,
+            period_id=ws.period,
+            section_key=section_key,
+            approved_changes=history,
+        )

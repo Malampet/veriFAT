@@ -815,6 +815,38 @@ def send_with_idempotency(
     }
 
 
+def require_publication_receipt(
+    receipt: dict[str, Any],
+    *,
+    company_id: str,
+    entity_id: str,
+    period_id: str,
+    cadence: str,
+    publication_id: str,
+) -> dict[str, Any]:
+    """Memastikan bukti terbitan web resmi cocok sebelum pengiriman laporan direksi."""
+    cycle_aliases = {
+        "monthly": "Bulanan",
+        "quarterly": "Triwulanan",
+        "annual": "Tahunan",
+    }
+    expected_cycle = cycle_aliases.get(cadence, cadence)
+    if receipt.get("status") not in {"VERIFIED", "MATCHED"}:
+        raise ValueError("Bukti terbitan laporan belum berstatus VERIFIED.")
+    checks = (
+        ("company_id", company_id),
+        ("entity_id", entity_id),
+        ("period_id", period_id),
+        ("publication_id", publication_id),
+    )
+    for key, expected in checks:
+        if receipt.get(key) != expected:
+            raise ValueError(f"Bukti terbitan tidak cocok pada bidang {key}.")
+    if receipt.get("cycle") not in {cadence, expected_cycle}:
+        raise ValueError("Bukti terbitan tidak cocok pada bidang cycle.")
+    return receipt
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Klien outbound WhatsApp veriFAT (GoWA)")
     parser.add_argument("--env", type=Path, default=DEFAULT_ENV_PATH, help="Path berkas .env GoWA")
@@ -901,15 +933,21 @@ def main() -> None:
     if is_live_send and board_report:
         if os.environ.get("VERIFAT_BOARD_DELIVERY_ENABLED", cfg.get("VERIFAT_BOARD_DELIVERY_ENABLED", "0")) != "1":
             raise ValueError("Pengiriman laporan direksi ditahan. VERIFAT_BOARD_DELIVERY_ENABLED belum diaktifkan operator.")
-        from engine.reporting_release import require_delivery_receipt
         if not args.readback_receipt or source.get("company_id") != args.company_id:
-            raise ValueError("Bukti pembacaan akhir dan identitas perusahaan wajib untuk pengiriman laporan.")
-        entity_id, period_id, spreadsheet_id = (source.get(k) for k in ("entity_id", "period_id", "reporting_spreadsheet_id"))
-        if not all((entity_id, period_id, spreadsheet_id)):
-            raise ValueError("Identitas unit, periode, dan workbook tujuan wajib untuk pengiriman laporan.")
-        require_delivery_receipt(json.loads(args.readback_receipt.read_text(encoding="utf-8")),
-                                 company_id=args.company_id, entity_id=entity_id, period_id=period_id,
-                                 cadence=args.cadence, spreadsheet_id=spreadsheet_id)
+            raise ValueError("Bukti terbitan resmi dan identitas perusahaan wajib untuk pengiriman laporan.")
+        entity_id = source.get("entity_id")
+        period_id = source.get("period_id")
+        publication_id = source.get("publication_id")
+        if not all((entity_id, period_id, publication_id)):
+            raise ValueError("Identitas unit, periode, dan ID terbitan web wajib untuk pengiriman laporan.")
+        require_publication_receipt(
+            json.loads(args.readback_receipt.read_text(encoding="utf-8")),
+            company_id=args.company_id,
+            entity_id=entity_id,
+            period_id=period_id,
+            cadence=args.cadence,
+            publication_id=publication_id,
+        )
     target = (
         args.to
         or (os.environ.get("WA_INTERNAL_GROUP_JID") or cfg.get("WA_INTERNAL_GROUP_JID") if is_live_send else None)

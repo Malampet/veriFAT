@@ -1,6 +1,8 @@
 export type Permission = "read" | "edit" | "approve" | "run" | "publish";
 export type Cycle = "monthly" | "quarterly" | "annual";
 export type CashBand = "green" | "amber" | "red";
+export type EntityLevel = "group" | "unit" | "branch";
+export type ReportingScope = "full_5_fat" | "pnl_cash_only";
 export type PayablesStatusFilter = "all" | "open" | "overdue" | "due_7d" | "paid";
 export type AgingBucket = "overdue" | "due_7d" | "due_later" | "paid";
 export type FindingPriority = "Tinggi" | "Sedang" | "Pantau";
@@ -23,6 +25,11 @@ export interface ScopeItem {
   entity_id: string;
   entity_name: string;
   is_group: boolean;
+  entity_level?: EntityLevel;
+  parent_entity_id?: string | null;
+  reporting_scope?: ReportingScope;
+  has_children?: boolean;
+  children_count?: number;
   permissions: Permission[];
   periods: string[];
 }
@@ -32,8 +39,126 @@ export interface SessionResponse {
   username: string;
   full_name: string;
   company_id: string;
+  is_demo?: boolean;
+  is_admin?: boolean;
   permissions: Permission[];
   scopes: ScopeItem[];
+}
+
+export interface DemoRoleOption {
+  role: "cfo" | "analyst";
+  label: string;
+  description: string;
+}
+
+export interface OnboardingStatusResponse {
+  initialized: boolean;
+  demo_enabled: boolean;
+  has_admin_user: boolean;
+  company_id: string | null;
+  company_name: string | null;
+}
+
+export interface OnboardingEntityInput {
+  entity_id: string;
+  entity_name: string;
+  sector: string;
+  entity_level: "unit" | "branch";
+  parent_entity_id?: string | null;
+  reporting_scope: ReportingScope;
+  min_cash_floor_days?: number;
+  wa_aliases?: string[];
+  erp_branch_code?: string | null;
+}
+
+export interface OnboardingBootstrapRequest {
+  company_id: string;
+  company_name: string;
+  currency_code?: string;
+  fiscal_year_start_month?: number;
+  admin_username: string;
+  admin_full_name: string;
+  admin_password: string;
+  entities: OnboardingEntityInput[];
+}
+
+export interface DemoStatusResponse {
+  demo_enabled: boolean;
+  roles: DemoRoleOption[];
+}
+
+export type WaRecipientRoleProfile = "auto" | "executive" | "unit_manager" | "branch_head";
+
+export interface AdminWaPreferences {
+  recipient_role_profile: WaRecipientRoleProfile;
+  digest_daily_cash: boolean;
+  digest_urgent_bills: boolean;
+  digest_weekly_cash: boolean;
+  digest_monthly_report: boolean;
+  effective_mode: "multi" | "single";
+  effective_entity_count: number;
+}
+
+export interface AdminScopeGrantInput {
+  entity_id: string;
+  is_group_scope: boolean;
+  permissions: Permission[];
+}
+
+export interface AdminUserItem {
+  user_id: string;
+  username: string;
+  full_name: string;
+  company_id: string;
+  is_active: boolean;
+  is_demo: boolean;
+  wa_bound?: boolean;
+  wa_masked_number?: string | null;
+  wa_preferences?: AdminWaPreferences;
+  scopes: AdminScopeGrantInput[];
+  created_at: string;
+}
+
+export interface AdminWhatsappPreferencesRequest {
+  recipient_role_profile?: WaRecipientRoleProfile;
+  digest_daily_cash?: boolean;
+  digest_urgent_bills?: boolean;
+  digest_weekly_cash?: boolean;
+  digest_monthly_report?: boolean;
+}
+
+export interface AdminWhatsappBindingRequest extends AdminWhatsappPreferencesRequest {
+  whatsapp_e164: string;
+}
+
+export interface AdminUserWaBindingResponse {
+  user_id: string;
+  bound: boolean;
+  masked_number: string | null;
+  allowed_entities: string[];
+  wa_preferences?: AdminWaPreferences;
+}
+
+export interface AdminUserWaUnbindResponse {
+  user_id: string;
+  unbound: boolean;
+}
+
+export interface AdminEntityItem {
+  entity_id: string;
+  company_id: string;
+  entity_name: string;
+  sector: string;
+  currency_code: string;
+  min_cash_floor_days: number;
+  entity_level?: "unit" | "branch";
+  parent_entity_id?: string | null;
+  reporting_scope?: ReportingScope;
+  wa_aliases?: string[];
+  erp_branch_code?: string | null;
+  is_active: boolean;
+  config_on_disk: boolean;
+  updated_by: string;
 }
 
 export interface LoginResponse {
@@ -90,6 +215,18 @@ export interface DailyCashPoint {
   closing_balance: MoneyString;
 }
 
+export interface MonthlyCashPoint {
+  period_id: string;
+  month_label: string;
+  opening_balance: MoneyString;
+  cash_in: MoneyString;
+  cash_out: MoneyString;
+  net_cash: MoneyString;
+  closing_balance: MoneyString;
+  peak_daily_burn: MoneyString;
+  runway_days: MoneyString;
+}
+
 export interface MonitoringOverviewResponse {
   company_id: string;
   entity_id: string;
@@ -100,6 +237,7 @@ export interface MonitoringOverviewResponse {
   end_date: string;
   summary: MonitoringSummary;
   units: MonitoringUnitCard[];
+  monthly_series?: MonthlyCashPoint[];
   weekly_series: WeeklyCashPoint[];
   daily_series: DailyCashPoint[];
 }
@@ -194,6 +332,27 @@ export interface ReportRow {
   prior_forecast_series?: NullableMoneyString[];
   fof_series?: NullableMoneyString[];
   filing_status?: string | null;
+  prorata_budget?: NullableMoneyString;
+  prorata_bva?: NullableMoneyString;
+  prorata_bva_pct?: NullableMoneyString;
+  prorata_forecast?: NullableMoneyString;
+  prorata_fva?: NullableMoneyString;
+  prorata_fva_pct?: NullableMoneyString;
+  eac?: NullableMoneyString;
+  is_provisional_accrual?: boolean;
+}
+
+export interface PeriodProgressMeta {
+  is_open: boolean;
+  mode: "FINAL" | "MTD" | "QTD" | "YTD";
+  as_of: string;
+  period_start: string;
+  period_end: string;
+  elapsed_days: number;
+  total_days: number;
+  progress_ratio: string;
+  publish_blocked: boolean;
+  message: string;
 }
 
 export interface ReportSection {
@@ -222,15 +381,20 @@ export interface Neraca3PData {
 }
 
 export interface GroupMatrixRow {
+  row_key: string;
+  label: string;
+  row_type: "unit" | "elimination" | "total";
+  revenue_idr: NullableMoneyString;
+  revenue_share_pct: NullableMoneyString;
+  net_income_idr: NullableMoneyString;
+  net_margin_pct: NullableMoneyString;
+  ending_cash_idr: NullableMoneyString;
   key?: string;
   entity_id?: string;
-  label: string;
-  kind: "unit" | "elimination" | "total";
-  revenue: NullableMoneyString;
-  revenue_share_pct: NullableMoneyString;
-  net_income: NullableMoneyString;
-  net_margin_pct: NullableMoneyString;
-  ending_cash: NullableMoneyString;
+  kind?: "unit" | "elimination" | "total";
+  revenue?: NullableMoneyString;
+  net_income?: NullableMoneyString;
+  ending_cash?: NullableMoneyString;
 }
 
 export interface TrendSeriesData {
@@ -275,6 +439,13 @@ export interface ReportPayload {
   checks: TieOutCheck[];
   ready: boolean;
   status: "ready" | "blocked_mismatch" | "incomplete";
+  entity_level?: EntityLevel;
+  parent_entity_id?: string | null;
+  parent_entity_name?: string | null;
+  reporting_scope?: ReportingScope;
+  has_children?: boolean;
+  consolidated_sections?: string[];
+  period_progress?: PeriodProgressMeta;
   comparison?: ReportComparison;
   group_matrix?: GroupMatrixRow[];
   analyst_tables?: AnalystTable[];
@@ -521,7 +692,14 @@ export type AutoFillStrategy =
   | "linear_trend"
   | "moving_average_3m";
 export type PlanningBasisType = "budget" | "forecast";
-export type SourceModeType = "dummy_seeded" | "spreadsheet_upload" | "accurate_online" | "mekari_jurnal";
+export type SourceModeType =
+  | "dummy_seeded"
+  | "spreadsheet_upload"
+  | "google_sheets_live"
+  | "local_folder_sync"
+  | "accurate_online"
+  | "mekari_jurnal";
+export type LiveSourceDataKind = "daily_cash" | "trial_balance";
 export type UploadSourceFormat = "auto" | "spreadsheet" | "accurate" | "jurnal";
 
 export interface PlanningMethodCatalogItem {
@@ -844,10 +1022,26 @@ export interface SourceBatchSummary {
   committed_at?: string | null;
 }
 
+export interface OAuthProviderStatus {
+  provider: "accurate_online" | "mekari_jurnal" | string;
+  provider_label: string;
+  connected: boolean;
+  mode: "live" | "sandbox" | null;
+  token_expires_at: string | null;
+  connected_by: string | null;
+}
+
+export interface LiveCredentialsInfo {
+  has_credentials: boolean;
+  client_email: string | null;
+  source: "database" | "environment" | "none" | string;
+}
+
 export interface SourceStatusResponse {
   company_id: string;
   entity_id: string;
   is_group: boolean;
+  oauth_connections?: Record<string, OAuthProviderStatus>;
   active_source: {
     source_type: SourceModeType;
     connection_status: string;
@@ -855,6 +1049,7 @@ export interface SourceStatusResponse {
     metadata?: Record<string, unknown>;
     last_sync_at?: string | null;
     mapped_accounts_count: number;
+    live_credentials?: LiveCredentialsInfo;
   };
   available_connectors: SourceConnectorInfo[];
   coa_mappings: CoaMappingItem[];
@@ -874,7 +1069,30 @@ export interface UpdateSourceModeRequest {
   source_type: SourceModeType;
   profile_name?: string | null;
   metadata?: Record<string, unknown>;
+  service_account_json?: string | null;
   coa_overrides?: CoaMappingOverrideInput[];
+}
+
+export interface LiveSourceSyncRequest {
+  source_type?: "google_sheets_live" | "local_folder_sync" | null;
+  test_only?: boolean;
+}
+
+export interface LiveSourceSyncResponse {
+  ok: boolean;
+  status: "connected" | "committed" | "skipped" | "preview_ready" | "warning" | string;
+  source_type: string;
+  data_kind?: LiveSourceDataKind | string;
+  inserted_count?: number;
+  skipped_duplicate_count?: number;
+  error_count?: number;
+  errors?: string[];
+  updated_weeks?: number;
+  latest_date?: string | null;
+  source_sha256?: string | null;
+  batch_id?: string | null;
+  preview?: UploadPreviewResponse | null;
+  message: string;
 }
 
 export interface UploadPreviewRequest {
@@ -938,5 +1156,477 @@ export interface ErpSyncResponse {
   valid_row_count?: number;
   unmapped_row_count?: number;
   error_row_count?: number;
+  message: string;
+}
+
+export interface BotInvoiceDraftItem {
+  id: string;
+  company_id: string;
+  entity_id: string;
+  entity_name: string;
+  invoice_number: string;
+  supplier_name: string;
+  item_name: string;
+  item_category: string;
+  purchase_date: string;
+  term_days: number;
+  due_date: string;
+  amount_idr: MoneyString;
+  confidence: number;
+  status: "pending_review" | "approved" | "rejected";
+  source_channel: string;
+  delivery_key: string | null;
+  reviewed_by: string | null;
+  review_note: string;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface MonitoringInvoiceDraftsResponse {
+  company_id: string;
+  entity_id: string;
+  pending_count: number;
+  drafts: BotInvoiceDraftItem[];
+}
+
+export interface PublicationWaNotifyRequest {
+  wa_distribution_approved: boolean;
+  dry_run: boolean;
+  recipient_phone?: string | null;
+}
+
+export interface PublicationWaNotifyResponse {
+  dispatch_id: string;
+  publication_id: string;
+  mode: "dry_run" | "sent" | "blocked";
+  wa_distribution_approved: boolean;
+  recipient_mask: string;
+  gateway_status: string;
+  message_sha256: string;
+  message_preview: string;
+  created_at: string;
+}
+
+export interface ArAgingBucket {
+  key: string;
+  label: string;
+  amount_idr: MoneyString;
+  count: number;
+}
+
+export interface ArInvoiceItem {
+  id: string;
+  entity_id: string;
+  entity_name: string;
+  invoice_id: string;
+  customer_name: string;
+  invoice_date: string;
+  due_date: string;
+  amount_idr: MoneyString;
+  paid_idr: MoneyString;
+  outstanding_idr: MoneyString;
+  status: "open" | "partial" | "paid";
+  aging_bucket: string;
+  aging_label: string;
+  days_overdue: number;
+}
+
+export interface MonitoringArAgingResponse {
+  company_id: string;
+  entity_id: string;
+  as_of: string;
+  summary: {
+    total_open_ar_idr: MoneyString;
+    total_overdue_ar_idr: MoneyString;
+    open_count: number;
+    buckets: ArAgingBucket[];
+  };
+  invoices: ArInvoiceItem[];
+}
+
+export interface BankStatementLineItem {
+  id: string;
+  entity_id: string;
+  txn_date: string;
+  direction: "credit" | "debit";
+  amount_idr: MoneyString;
+  reference: string;
+  counterparty: string;
+  bank_balance_idr: NullableMoneyString;
+  source_format: "csv" | "mt940";
+  target_type: "ar" | "ap" | "manual";
+  target_ref: string;
+  match_confidence: number;
+  match_status: "auto_matched" | "confirmed" | "unmatched";
+  matched_by: string;
+}
+
+export interface MonitoringBankReconResponse {
+  company_id: string;
+  entity_id: string;
+  summary: {
+    book_cash_idr: MoneyString;
+    bank_balance_idr: NullableMoneyString;
+    variance_idr: NullableMoneyString;
+    total_lines: number;
+    matched_count: number;
+    unmatched_count: number;
+  };
+  lines: BankStatementLineItem[];
+}
+
+export interface DrilldownVarianceStep {
+  key: string;
+  label: string;
+  amount_idr: MoneyString;
+}
+
+export interface DrilldownJournalLine {
+  id: string;
+  entity_id: string;
+  entity_name: string;
+  period_id: string;
+  group_account_code: string;
+  txn_date: string;
+  doc_ref: string;
+  counterparty: string;
+  description: string;
+  amount_idr: MoneyString;
+  unit_volume: string;
+  unit_price_idr: MoneyString;
+  source_type: string;
+}
+
+export interface AccountDrilldownResponse {
+  company_id: string;
+  entity_id: string;
+  cycle: string;
+  period_id: string;
+  account_key: string;
+  group_codes: string[];
+  summary: {
+    ledger_actual_idr: MoneyString;
+    budget_idr: MoneyString;
+    variance_idr: MoneyString;
+    lines_sum_idr: MoneyString;
+    reconciliation_diff_idr: MoneyString;
+    reconciled: boolean;
+    line_count: number;
+  };
+  variance_bridge: DrilldownVarianceStep[];
+  lines: DrilldownJournalLine[];
+}
+
+export interface CloseChecklistStep {
+  step_key: "actuals_uploaded" | "tieouts_passed" | "analyst_reviewed" | "ready_for_consolidation";
+  label: string;
+  is_auto: boolean;
+  status: "pending" | "done" | "blocked";
+  updated_by: string;
+  note: string;
+}
+
+export interface CloseChecklistUnit {
+  entity_id: string;
+  entity_name: string;
+  unit_ready: boolean;
+  steps: CloseChecklistStep[];
+}
+
+export interface CloseChecklistResponse {
+  company_id: string;
+  period_id: string;
+  group_ready: boolean;
+  blocking_units: string[];
+  units: CloseChecklistUnit[];
+}
+
+// --- Notifikasi Web, Pengingat AP/AR/Kas, Ringkasan Konteks & Konfigurasi LLM ---
+
+export type NotificationStatus = "unread" | "read" | "snoozed" | "resolved";
+export type NotificationFilterStatus = "all" | "unread" | "read" | "snoozed" | "resolved";
+export type NotificationCategory =
+  | "ap_due"
+  | "ar_due"
+  | "cash_floor"
+  | "cost_spike"
+  | "consolidation"
+  | "daily_digest"
+  | "weekly_digest"
+  | "monthly_digest"
+  | "sync_warning";
+export type NotificationFilterCategory = "all" | NotificationCategory;
+
+export interface WebNotificationItem {
+  id: string;
+  company_id?: string;
+  entity_id?: string;
+  category: NotificationCategory | string;
+  severity: "high" | "medium" | "low" | string;
+  title: string;
+  summary: string;
+  amount_idr?: NullableMoneyString;
+  due_date?: string | null;
+  target_route?: string | null;
+  status: NotificationStatus | string;
+  snoozed_until?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface NotificationListResponse {
+  company_id: string;
+  entity_id: string;
+  unread_count: number;
+  items: WebNotificationItem[];
+}
+
+export interface NotificationActionRequest {
+  action: "mark_read" | "resolve" | "snooze";
+  snooze_hours?: number;
+}
+
+export interface NotificationActionResponse {
+  id: string;
+  status: NotificationStatus | string;
+  snoozed_until?: string | null;
+  updated_at?: string | null;
+}
+
+export type AlertRuleKey =
+  | "ap_due_urgent"
+  | "ar_due_urgent"
+  | "cash_floor_warning"
+  | "spend_price_spike"
+  | "daily_digest";
+
+export type AlertChannel = "web" | "whatsapp";
+
+export interface AlertRuleItem {
+  rule_key: AlertRuleKey;
+  label?: string;
+  description?: string;
+  enabled: boolean;
+  schedule_wib: string;
+  threshold_days?: number | null;
+  threshold_pct?: string | null;
+  channels: AlertChannel[];
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AlertRuleItemInput {
+  rule_key: AlertRuleKey;
+  enabled: boolean;
+  schedule_wib: string;
+  threshold_days?: number | null;
+  threshold_pct?: string | null;
+  channels: AlertChannel[];
+}
+
+export interface AlertRulesUpdateRequest {
+  rules: AlertRuleItemInput[];
+}
+
+export interface WhatsappBindingRequest {
+  whatsapp_e164: string;
+}
+
+export interface WhatsappBindingResponse {
+  bound: boolean;
+  masked_number: string | null;
+  allowed_entities: string[];
+}
+
+export interface AlertRulesResponse {
+  company_id: string;
+  entity_id: string;
+  can_edit: boolean;
+  rules: AlertRuleItem[];
+  wa_binding: WhatsappBindingResponse;
+}
+
+export interface AlertEvaluateRequest {
+  dispatch_date?: string | null;
+}
+
+export interface AlertEvaluateResponse {
+  evaluated_rules?: number;
+  created_notifications?: number;
+  wa_dispatched?: number;
+  unread_count?: number;
+  message?: string;
+}
+
+export interface ContextSummaryHighlight {
+  metric_key: string;
+  label: string;
+  value_idr: MoneyString;
+  comparator_basis: string;
+  delta_idr?: NullableMoneyString;
+  delta_pct?: string | null;
+  higher_is_better: boolean;
+  explanation: string;
+}
+
+export interface ContextSummaryResponse {
+  section_key: string;
+  headline: string;
+  highlights: ContextSummaryHighlight[];
+  source_sha256: string;
+  audit_status: "verified" | string;
+}
+
+export type LlmProviderKey = "gemini" | "ollama" | "deterministic";
+
+export interface AdminLlmConfigRequest {
+  provider: LlmProviderKey;
+  model_name?: string | null;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+  base_url?: string;
+  timeout_sec?: number;
+  max_daily_calls?: number;
+}
+
+export interface AdminLlmConfigResponse {
+  company_id: string;
+  provider: LlmProviderKey;
+  model_name: string;
+  base_url?: string;
+  timeout_sec?: number;
+  max_daily_calls?: number;
+  has_api_key: boolean;
+  api_key_source?: string;
+  api_key_masked: string;
+  updated_by?: string;
+  updated_at?: string | null;
+}
+
+export interface AdminLlmTestRequest {
+  provider?: LlmProviderKey | null;
+  model_name?: string | null;
+  api_key?: string | null;
+  base_url?: string | null;
+  timeout_sec?: number | null;
+}
+
+export interface AdminLlmTestResponse {
+  ok: boolean;
+  provider: string;
+  model_name: string;
+  latency_ms: number;
+  message: string;
+}
+
+export type SchedulerJobType = "sync" | "daily_alerts" | "weekly_digest" | "monthly_digest";
+
+export interface AdminSchedulerSettings {
+  company_id: string;
+  enabled: boolean;
+  send_whatsapp_live: boolean;
+  sync_interval_minutes: number;
+  weekly_enabled: boolean;
+  weekly_day_of_week: number;
+  weekly_time_wib: string;
+  monthly_enabled: boolean;
+  monthly_day_of_month: number;
+  monthly_time_wib: string;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AdminSchedulerSettingsRequest {
+  enabled: boolean;
+  send_whatsapp_live: boolean;
+  sync_interval_minutes: number;
+  weekly_enabled: boolean;
+  weekly_day_of_week: number;
+  weekly_time_wib: string;
+  monthly_enabled: boolean;
+  monthly_day_of_month: number;
+  monthly_time_wib: string;
+}
+
+export interface AdminSchedulerRunLogItem {
+  id: string;
+  job_type: SchedulerJobType | string;
+  entity_id?: string | null;
+  trigger_mode: "scheduled" | "manual" | string;
+  status: "ok" | "skipped" | "warning" | "error" | string;
+  summary: string;
+  details?: Record<string, unknown>;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface AdminSyncWorkerStatus {
+  scheduler_enabled: boolean;
+  interval_minutes: number;
+  running: boolean;
+  total_runs: number;
+  last_run_at?: string | null;
+  last_duration_ms?: number | null;
+  last_status: string;
+  last_label?: string;
+  last_error?: string | null;
+  duckdb_exists?: boolean;
+  wal_active?: boolean;
+}
+
+export interface AdminSchedulerResponse {
+  company_id: string;
+  timezone: string;
+  now_wib: string;
+  scheduler_enabled_env: boolean;
+  scheduler_running: boolean;
+  board_delivery_enabled: boolean;
+  settings: AdminSchedulerSettings;
+  schedule_summary: {
+    sync: string;
+    daily_alerts: string;
+    weekly_digest: string;
+    monthly_digest: string;
+  };
+  sync_worker: AdminSyncWorkerStatus;
+  recent_logs: AdminSchedulerRunLogItem[];
+}
+
+export interface AdminSchedulerRunNowRequest {
+  job_type: SchedulerJobType;
+  entity_id?: string | null;
+  dry_run?: boolean;
+}
+
+export interface AdminSchedulerRunNowResponse {
+  ok: boolean;
+  job_type: SchedulerJobType | string;
+  status: string;
+  log_id?: string | null;
+  summary: string;
+}
+
+export type BotGatewayStatusCode =
+  | "active"
+  | "disconnected"
+  | "unreachable"
+  | "auth_error"
+  | "misconfigured";
+
+export interface AdminBotStatusResponse {
+  company_id: string;
+  transport: "gowa" | "meta_cloud" | string;
+  status: BotGatewayStatusCode;
+  configured: boolean;
+  reachable: boolean;
+  authenticated: boolean;
+  device_connected: boolean;
+  endpoint_host?: string | null;
+  device_id?: string | null;
+  device_name?: string | null;
+  masked_bot_phone?: string | null;
+  webhook_secret_configured: boolean;
+  latency_ms: number;
+  checked_at: string;
   message: string;
 }

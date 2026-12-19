@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-from engine.pdf_a4_exporter import save_and_optionally_merge_pdfs
 from tools import validate_phase1_contracts as validator
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,11 +52,6 @@ def test_learning_approval_and_company_are_enforced(tmp_path):
     put(path, doc)
     assert validator.validate_package(root) == []
 
-
-def test_pdf_disabled_never_creates_a_directory(tmp_path):
-    out = tmp_path / "pdf"
-    receipt = save_and_optionally_merge_pdfs({"Pajak": b"%PDF-test"}, out, "unit.pdf", pdf_export_requested=False)
-    assert receipt["per_tab_pdfs"] == [] and not out.exists()
 
 def test_mapping_versions_can_change_between_closures(tmp_path):
     root = kit(tmp_path)

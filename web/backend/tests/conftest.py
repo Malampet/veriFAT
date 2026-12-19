@@ -13,21 +13,49 @@ from fastapi.testclient import TestClient
 from web.backend.app import create_app
 from web.backend.db import apply_migrations, transaction
 from web.backend.services.auth import create_user
-from web.backend.tools.seed_2026_jan_sep import COMPANY_ID, UNIT_IDS, seed_verifat_2026
+from web.backend.tools.seed_2026_jan_sep import (
+    COMPANY_ID,
+    TARGET_AS_OF,
+    UNIT_IDS,
+    seed_verifat_2026,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE_DUCKDB = ROOT / "state" / "analytics" / "verifat_history.duckdb"
 
 
 def live_pg_dsn() -> str | None:
     return (os.getenv("VERIFAT_PG_TEST_DSN") or os.getenv("VERIFAT_PG_DSN") or "").strip() or None
 
 
+@pytest.fixture(autouse=True)
+def _default_demo_config_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mengaktifkan profil demo secara bawaan untuk uji regresi eksisting (uji produksi bersih menghapusnya)."""
+    if "VERIFAT_CONFIG_PROFILE" not in os.environ:
+        monkeypatch.setenv("VERIFAT_CONFIG_PROFILE", "demo")
+
+
 @pytest.fixture(scope="session")
 def seeded_source_db() -> Path:
-    if not SOURCE_DUCKDB.is_file():
-        seed_verifat_2026(root=ROOT, db_path=SOURCE_DUCKDB)
-    return SOURCE_DUCKDB
+    seed_dir = ROOT / ".pytest_cache" / f"verifat_seed_{TARGET_AS_OF.isoformat()}"
+    seed_db = seed_dir / "verifat_history.duckdb"
+    seed_csv = seed_dir / "daily_transactions_2026_full.csv"
+    ready_flag = seed_dir / ".ready"
+    if ready_flag.is_file() and seed_db.is_file() and seed_csv.is_file():
+        return seed_db
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    if ready_flag.exists():
+        ready_flag.unlink()
+    prev_profile = os.environ.get("VERIFAT_CONFIG_PROFILE")
+    os.environ["VERIFAT_CONFIG_PROFILE"] = "demo"
+    try:
+        seed_verifat_2026(root=ROOT, db_path=seed_db, target_as_of=TARGET_AS_OF)
+    finally:
+        if prev_profile is None:
+            os.environ.pop("VERIFAT_CONFIG_PROFILE", None)
+        else:
+            os.environ["VERIFAT_CONFIG_PROFILE"] = prev_profile
+    ready_flag.write_text(TARGET_AS_OF.isoformat(), encoding="utf-8")
+    return seed_db
 
 
 @pytest.fixture
@@ -51,6 +79,26 @@ def pg_dsn() -> str:
         conn.execute(
             """
             TRUNCATE TABLE
+                company_profiles,
+                live_source_credentials,
+                automation_run_logs,
+                automation_scheduler_settings,
+                alert_dispatch_logs,
+                llm_provider_configs,
+                wa_conversation_state,
+                web_notifications,
+                alert_rule_configs,
+                user_wa_bindings,
+                close_checklist_items,
+                journal_entry_lines,
+                bank_recon_matches,
+                bank_statement_lines,
+                monitoring_ar_invoices,
+                erp_oauth_tokens,
+                erp_oauth_states,
+                entity_registry,
+                publication_wa_dispatches,
+                monitoring_invoice_drafts,
                 planning_versions,
                 planning_scenarios,
                 actuals_import_batches,

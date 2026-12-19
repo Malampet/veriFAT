@@ -1,10 +1,28 @@
 import { loadSavedKpiSlots } from "./components/kpi_picker";
 import type {
+  AccountDrilldownResponse,
+  AdminBotStatusResponse,
+  AdminEntityItem,
+  AdminLlmConfigResponse,
+  AdminLlmTestResponse,
+  AdminSchedulerResponse,
+  AdminUserItem,
+  AlertRuleItem,
+  CloseChecklistResponse,
+  ContextSummaryResponse,
   Cycle,
+  DemoStatusResponse,
   DraftPayload,
   ErpSyncResponse,
+  LiveSourceSyncResponse,
+  MonitoringArAgingResponse,
+  MonitoringBankReconResponse,
+  MonitoringInvoiceDraftsResponse,
   MonitoringOverviewResponse,
   MonitoringPayablesResponse,
+  NotificationFilterCategory,
+  NotificationFilterStatus,
+  OnboardingStatusResponse,
   PayablesStatusFilter,
   PlanCadence,
   PlanMode,
@@ -15,6 +33,7 @@ import type {
   PlanningScenarioKey,
   PlanningWorkspaceResponse,
   PublicationDetailResponse,
+  PublicationWaNotifyResponse,
   RunResponse,
   ScopeItem,
   SectionKey,
@@ -22,10 +41,12 @@ import type {
   SimulationResponse,
   SourceStatusResponse,
   UploadPreviewResponse,
+  WebNotificationItem,
+  WhatsappBindingResponse,
   WorkspaceResponse,
 } from "./api/types";
 
-export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "reporting";
+export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "reporting" | "admin";
 export type PlanningDockTab = "drivers" | "sources";
 export type AnalystSubTab =
   | "Laba_Rugi"
@@ -47,6 +68,7 @@ export type ReportingChapter =
   | "Pajak";
 
 export type ComparatorKey = "BvA" | "FvA" | "Periode" | "YoY" | "YTD" | "FoF";
+export type OpenPeriodBasis = "prorata" | "full";
 export type PrintOrientation = "portrait" | "landscape";
 
 export interface FeedbackBanner {
@@ -71,7 +93,7 @@ export interface AppState {
   // Monitoring (Ruang 1)
   monStartDate: string;
   monEndDate: string;
-  monChartMode: "weekly" | "daily";
+  monChartMode: "monthly" | "weekly" | "daily";
   monChartIdx: number;
   monStatusFilter: PayablesStatusFilter;
   monSearch: string;
@@ -82,6 +104,10 @@ export interface AppState {
   monError: string | null;
   monOverview: MonitoringOverviewResponse | null;
   monPayables: MonitoringPayablesResponse | null;
+  monInvoiceDrafts: MonitoringInvoiceDraftsResponse | null;
+  monOpsTab: "ap" | "ar" | "bank";
+  monArAging: MonitoringArAgingResponse | null;
+  monBankRecon: MonitoringBankReconResponse | null;
 
   // Anggaran & Prakiraan (Ruang 2 / Opsi 2 Matriks Kerja Bergulir)
   planMode: PlanMode;
@@ -106,6 +132,8 @@ export interface AppState {
   planSourceData: SourceStatusResponse | null;
   planUploadPreview: UploadPreviewResponse | null;
   planErpResult: ErpSyncResponse | null;
+  planLiveSyncResult: LiveSourceSyncResponse | null;
+  planLiveSyncBusy: boolean;
 
   // Ruang Analis (Ruang 2)
   workLoading: boolean;
@@ -116,6 +144,7 @@ export interface AppState {
   conflict409: string | null;
   analystSubTab: AnalystSubTab;
   comparator: ComparatorKey;
+  openPeriodBasis: OpenPeriodBasis;
   selectedRowKey: string | null;
   analystDrawerOpen: boolean;
   selectedLedgerIdx: number;
@@ -137,6 +166,57 @@ export interface AppState {
   repPublication: PublicationDetailResponse | null;
   repTrendIdx: number;
   repWaterfallIdx: number;
+  repWaPanelOpen: boolean;
+  repWaApproved: boolean;
+  repWaPreview: PublicationWaNotifyResponse | null;
+  demoStatus: DemoStatusResponse | null;
+  onboardingStatus: OnboardingStatusResponse | null;
+  onboardingSubmitting: boolean;
+  adminTab: "users" | "entities" | "llm" | "alerts";
+  adminUsers: AdminUserItem[];
+  adminEntities: AdminEntityItem[];
+  adminLoading: boolean;
+  adminLlmConfig: AdminLlmConfigResponse | null;
+  adminLlmLoading: boolean;
+  adminLlmSaving: boolean;
+  adminLlmTesting: boolean;
+  adminLlmTestResult: AdminLlmTestResponse | null;
+  adminAlertEntityId: string;
+  adminWaSavingUserId: string | null;
+  adminUserSavingId: string | null;
+  adminEditingScopeUserId: string | null;
+  adminScheduler: AdminSchedulerResponse | null;
+  adminSchedulerLoading: boolean;
+  adminSchedulerSaving: boolean;
+  adminSchedulerRunningJob: string | null;
+  adminSchedulerDryRun: boolean;
+  adminBotStatus: AdminBotStatusResponse | null;
+  adminBotStatusLoading: boolean;
+
+  // Lonceng Notifikasi (Kotak Masuk Murni) & Aturan Pengingat (Admin)
+  notifDrawerOpen: boolean;
+  notifStatusFilter: NotificationFilterStatus;
+  notifCategoryFilter: NotificationFilterCategory;
+  notifUnreadCount: number;
+  notifItems: WebNotificationItem[];
+  notifLoading: boolean;
+  notifEvaluating: boolean;
+  alertRulesCanEdit: boolean;
+  alertRules: AlertRuleItem[];
+  alertRulesLoading: boolean;
+  alertRulesSaving: boolean;
+  waBinding: WhatsappBindingResponse | null;
+
+  // Kartu Ringkasan Konteks Ruang Analis
+  contextSummary: ContextSummaryResponse | null;
+  contextSummaryLoading: boolean;
+  contextSummaryCollapsed: boolean;
+  closeChecklistCollapsed: boolean;
+
+  drilldownOpen: boolean;
+  drilldownLoading: boolean;
+  drilldownData: AccountDrilldownResponse | null;
+  closeChecklist: CloseChecklistResponse | null;
 }
 
 export function createInitialState(): AppState {
@@ -167,6 +247,10 @@ export function createInitialState(): AppState {
     monError: null,
     monOverview: null,
     monPayables: null,
+    monInvoiceDrafts: null,
+    monOpsTab: "ap",
+    monArAging: null,
+    monBankRecon: null,
 
     planMode: "forecast",
     planFiscalYear: 2026,
@@ -190,6 +274,8 @@ export function createInitialState(): AppState {
     planSourceData: null,
     planUploadPreview: null,
     planErpResult: null,
+    planLiveSyncResult: null,
+    planLiveSyncBusy: false,
 
     workLoading: false,
     workError: null,
@@ -199,6 +285,7 @@ export function createInitialState(): AppState {
     conflict409: null,
     analystSubTab: "Laba_Rugi",
     comparator: "BvA",
+    openPeriodBasis: "prorata",
     selectedRowKey: null,
     analystDrawerOpen: false,
     selectedLedgerIdx: 0,
@@ -219,6 +306,55 @@ export function createInitialState(): AppState {
     repPublication: null,
     repTrendIdx: 0,
     repWaterfallIdx: 0,
+    repWaPanelOpen: false,
+    repWaApproved: false,
+    repWaPreview: null,
+    demoStatus: null,
+    onboardingStatus: null,
+    onboardingSubmitting: false,
+    adminTab: "users",
+    adminUsers: [],
+    adminEntities: [],
+    adminLoading: false,
+    adminLlmConfig: null,
+    adminLlmLoading: false,
+    adminLlmSaving: false,
+    adminLlmTesting: false,
+    adminLlmTestResult: null,
+    adminAlertEntityId: "",
+    adminWaSavingUserId: null,
+    adminUserSavingId: null,
+    adminEditingScopeUserId: null,
+    adminScheduler: null,
+    adminSchedulerLoading: false,
+    adminSchedulerSaving: false,
+    adminSchedulerRunningJob: null,
+    adminSchedulerDryRun: true,
+    adminBotStatus: null,
+    adminBotStatusLoading: false,
+
+    notifDrawerOpen: false,
+    notifStatusFilter: "unread",
+    notifCategoryFilter: "all",
+    notifUnreadCount: 0,
+    notifItems: [],
+    notifLoading: false,
+    notifEvaluating: false,
+    alertRulesCanEdit: false,
+    alertRules: [],
+    alertRulesLoading: false,
+    alertRulesSaving: false,
+    waBinding: null,
+
+    contextSummary: null,
+    contextSummaryLoading: false,
+    contextSummaryCollapsed: false,
+    closeChecklistCollapsed: false,
+
+    drilldownOpen: false,
+    drilldownLoading: false,
+    drilldownData: null,
+    closeChecklist: null,
   };
 }
 
@@ -244,7 +380,6 @@ export function cloneDraft(raw: DraftPayload | undefined | null): DraftPayload {
   };
 }
 
-export function allowedCyclesForScope(scope: ScopeItem | undefined): Cycle[] {
-  if (scope?.is_group) return ["quarterly", "annual"];
+export function allowedCyclesForScope(_scope: ScopeItem | undefined): Cycle[] {
   return ["monthly", "quarterly", "annual"];
 }

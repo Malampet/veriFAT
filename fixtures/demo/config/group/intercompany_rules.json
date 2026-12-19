@@ -1,0 +1,56 @@
+{
+  "schema_version": "intercompany-rules/1",
+  "company_id": "induk_group_01",
+  "currency_code": "IDR",
+  "group_scope_entity_ids": [
+    "bu_01_fnb",
+    "bu_02_retail",
+    "bu_03_services",
+    "bu_04_coffee"
+  ],
+  "matching_tolerance_amount": "1000.00",
+  "mismatch_policy": "block_publication_and_report_diff",
+  "provisional_propagation_policy": "escalate_open_disclosure",
+  "tie_out_formula": "sum_entities_minus_eliminations_equals_consolidated",
+  "rules": [
+    {
+      "rule_id": "ic_rule_01_retail_to_fnb",
+      "elim_type": "revenue_cogs",
+      "seller_entity_id": "bu_02_retail",
+      "buyer_entity_id": "bu_01_fnb",
+      "seller_group_account": "GRP-4900",
+      "buyer_group_account": "GRP-5900",
+      "elimination_treatment": "eliminate_full_matched_pair",
+      "description": "Eliminasi pasokan bahan baku dan kemasan dari Unit 02 Ritel ke Unit 01 Kuliner.",
+      "is_active": true
+    },
+    {
+      "rule_id": "ic_rule_02_services_to_retail",
+      "elim_type": "service_fee",
+      "seller_entity_id": "bu_03_services",
+      "buyer_entity_id": "bu_02_retail",
+      "seller_group_account": "GRP-4900",
+      "buyer_group_account": "GRP-6900",
+      "elimination_treatment": "eliminate_full_matched_pair",
+      "description": "Eliminasi jasa konsultasi operasional dan sistem dari Unit 03 Jasa ke Unit 02 Ritel.",
+      "is_active": true
+    },
+    {
+      "rule_id": "ic_rule_03_ar_ap_retail_fnb",
+      "elim_type": "ar_ap",
+      "seller_entity_id": "bu_02_retail",
+      "buyer_entity_id": "bu_01_fnb",
+      "seller_group_account": "GRP-1290",
+      "buyer_group_account": "GRP-2190",
+      "elimination_treatment": "eliminate_receivable_and_payable",
+      "description": "Eliminasi saldo piutang dan utang antarunit antara Unit 02 Ritel dan Unit 01 Kuliner.",
+      "is_active": true
+    }
+  ],
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  }
+}

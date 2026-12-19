@@ -1,7 +1,36 @@
 """Saldo unit dan versi pembanding yang tersedia pada tanggal penutupan."""
 
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+
+
+def _q2(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _populate_direct_operating_cash_flows(
+    m: dict[str, Decimal],
+    raw_ledger: dict[str, Decimal],
+) -> None:
+    """Melengkapi pos arus kas operasi metode langsung secara deterministik agar tepat sama dengan CFO."""
+    has_explicit_hpp = "CF-HPP" in raw_ledger
+    has_explicit_opex = "CF-OPEX" in raw_ledger
+    if not has_explicit_hpp and "GRP-5000" in m and "CF-CFO" in m:
+        m["CF-HPP"] = -_q2(abs(m["GRP-5000"]))
+    if not has_explicit_opex and "GRP-6100" in m and "CF-CFO" in m:
+        raw_depr = raw_ledger.get("GRP-6300")
+        if raw_depr is not None:
+            depr = max(Decimal("0.00"), _q2(raw_depr))
+        elif "GRP-EBITDA" in m and "GRP-EBIT" in m:
+            depr = max(Decimal("0.00"), _q2(m["GRP-EBITDA"] - m["GRP-EBIT"]))
+        else:
+            depr = Decimal("0.00")
+        m["CF-OPEX"] = -_q2(max(Decimal("0.00"), m["GRP-6100"] - depr))
+    if (
+        (not has_explicit_hpp or not has_explicit_opex)
+        and all(k in m for k in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-CFO"))
+    ):
+        m["CF-TAXWC"] = _q2(m["CF-CFO"] - m["CF-IN"] - m["CF-HPP"] - m["CF-OPEX"])
 
 
 BS_KEYS = {
@@ -110,6 +139,13 @@ def amounts(ledger, basis):
     ratio("CF-CONV","CF-CFO","GRP-NI")
     if "BS-CASH" in m:
         m["GRP-1110"] = m["BS-CASH"]
+    if "WC-DSO" not in ledger and "BS-AR" in m and m.get("GRP-4100") and abs(m["GRP-4100"]) > Decimal(0):
+        m["WC-DSO"] = _q2(max(Decimal("0.00"), m["BS-AR"]) * Decimal(30) / abs(m["GRP-4100"]))
+    if "WC-DIO" not in ledger and "BS-INV" in m and m.get("GRP-5000") and abs(m["GRP-5000"]) > Decimal(0):
+        m["WC-DIO"] = _q2(max(Decimal("0.00"), m["BS-INV"]) * Decimal(30) / abs(m["GRP-5000"]))
+    if "WC-DPO" not in ledger and "BS-AP" in m and m.get("GRP-5000") and abs(m["GRP-5000"]) > Decimal(0):
+        m["WC-DPO"] = _q2(max(Decimal("0.00"), m["BS-AP"]) * Decimal(30) / abs(m["GRP-5000"]))
+    _populate_direct_operating_cash_flows(m, ledger)
     return m
 
 
@@ -161,6 +197,7 @@ def read_period_sources(conn, entity_id, cutoff):
     for pid,*values in cash_rows:
         m = history.setdefault("actual",{}).setdefault(pid,{})
         m.update(zip(("CF-BEGIN","CF-END","CF-IN","CF-OUT","CF-NET","CF-BURN","CF-RUN"),values))
+        _populate_direct_operating_cash_flows(m, groups.get("actual",{}).get(pid,{}))
         if m["CF-BEGIN"] + m["CF-NET"] != m["CF-END"] and pid == cutoff:
             provisional = True
     current = history.get("actual",{}).get(cutoff,{})

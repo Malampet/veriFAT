@@ -18,5 +18,76 @@ services:
       retries: 10
       start_period: 10s
 
+  gowa:
+    image: ${GOWA_IMAGE:-aldinokemal2104/go-whatsapp-web-multidevice:latest}
+    container_name: verifat-web-gowa
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GOWA_PORT:-3010}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: Asia/Jakarta
+    volumes:
+      - verifat_gowa_data:/app/storages
+    command:
+      - rest
+      - --basic-auth=${GOWA_BASIC_AUTH_USER:-fat_finance}:${GOWA_BASIC_AUTH_PASSWORD:?Wajib mengisi GOWA_BASIC_AUTH_PASSWORD pada berkas .env}
+      - --port=3000
+      - --os=veriFAT-Bot
+      - --autoreply=
+      - --auto-mark-read=false
+      - --auto-download-media=false
+      - --webhook=${GOWA_WEBHOOK_URL:-http://host.docker.internal:8770/api/v1/bot/whatsapp/gowa-webhook}
+      - --webhook-secret=${GOWA_WEBHOOK_SECRET:?Wajib mengisi GOWA_WEBHOOK_SECRET pada berkas .env}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -O /dev/null --timeout=3 http://127.0.0.1:3000/ 2>&1 | grep -qE 'HTTP/1\\.[01] (200|401)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  verifat-web:
+    build:
+      context: ../..
+      dockerfile: web/infra/Dockerfile
+    container_name: verifat-web-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gowa:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${VERIFAT_WEB_PORT:-8770}:8770"
+    environment:
+      VERIFAT_PG_DSN: postgresql://${VERIFAT_PG_USER:-verifat_app}:${VERIFAT_PG_PASSWORD}@postgres:5432/${VERIFAT_PG_DB:-verifat_web}
+      VERIFAT_DUCKDB_PATH: /app/state/analytics/verifat_history.duckdb
+      VERIFAT_ROOT: /app
+      VERIFAT_SESSION_SECRET: ${VERIFAT_SESSION_SECRET:-VerifatSessionSecretKeyLocal2026Minimum32Chars}
+      VERIFAT_DEMO_MODE: ${VERIFAT_DEMO_MODE:-false}
+      VERIFAT_CONFIG_PROFILE: ${VERIFAT_CONFIG_PROFILE:-production}
+      VERIFAT_BOT_BRIDGE_TOKEN: ${VERIFAT_BOT_BRIDGE_TOKEN:-}
+      VERIFAT_OAUTH_ENCRYPTION_KEY: ${VERIFAT_OAUTH_ENCRYPTION_KEY:-}
+      VERIFAT_AUTOMATION_SCHEDULER_ENABLED: ${VERIFAT_AUTOMATION_SCHEDULER_ENABLED:-true}
+      VERIFAT_SYNC_SCHEDULER_ENABLED: ${VERIFAT_SYNC_SCHEDULER_ENABLED:-true}
+      VERIFAT_BOARD_DELIVERY_ENABLED: ${VERIFAT_BOARD_DELIVERY_ENABLED:-0}
+      VERIFAT_ALLOWED_SYNC_ROOTS: ${VERIFAT_ALLOWED_SYNC_ROOTS:-/app/state/sync_inbox}
+      GOWA_BASE_URL: http://gowa:3000
+      GOWA_BASIC_AUTH_USER: ${GOWA_BASIC_AUTH_USER:-fat_finance}
+      GOWA_BASIC_AUTH_PASSWORD: ${GOWA_BASIC_AUTH_PASSWORD:-}
+      GOWA_WEBHOOK_SECRET: ${GOWA_WEBHOOK_SECRET:-}
+      GOWA_DEVICE_ID: ${GOWA_DEVICE_ID:-mahkota-finance}
+    volumes:
+      - verifat_duckdb_data:/app/state/analytics
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/v1/auth/demo-status', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
 volumes:
   verifat_pg_data:
+  verifat_duckdb_data:
+  verifat_gowa_data:

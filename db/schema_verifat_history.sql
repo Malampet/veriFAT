@@ -5,12 +5,15 @@
 -- Aturan Isolasi: Berkas ini 100% lokal dan tidak pernah diunggah ke Drive.
 -- ============================================================================
 
--- 1. Dimensi Entitas (Mendukung 1 perusahaan induk hingga 10+ unit bisnis heterogen)
+-- 1. Dimensi Entitas (Mendukung 1 perusahaan induk hingga 10+ unit bisnis dan cabang 3 tingkat)
 CREATE TABLE IF NOT EXISTS dim_entity (
     entity_id               VARCHAR NOT NULL PRIMARY KEY,
     company_id              VARCHAR NOT NULL,
     entity_name             VARCHAR NOT NULL,
     sector                  VARCHAR NOT NULL,
+    entity_level            VARCHAR NOT NULL DEFAULT 'unit' CHECK (entity_level IN ('group', 'unit', 'branch')),
+    parent_entity_id        VARCHAR,
+    reporting_scope         VARCHAR NOT NULL DEFAULT 'full_5_fat' CHECK (reporting_scope IN ('full_5_fat', 'pnl_cash_only')),
     currency_code           VARCHAR NOT NULL DEFAULT 'IDR',
     fiscal_year_start_month INTEGER NOT NULL DEFAULT 1 CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
     is_active               BOOLEAN NOT NULL DEFAULT TRUE,
@@ -187,6 +190,22 @@ CREATE TABLE IF NOT EXISTS fact_intercompany_elim (
     CHECK (seller_entity_id <> buyer_entity_id),
     FOREIGN KEY (seller_entity_id) REFERENCES dim_entity(entity_id),
     FOREIGN KEY (buyer_entity_id) REFERENCES dim_entity(entity_id)
+);
+
+-- 8. Fakta Faktur Piutang Klien (AR Aging & Pengingat ar_due_urgent per entity_id)
+CREATE TABLE IF NOT EXISTS fact_ar_invoices (
+    company_id              VARCHAR NOT NULL,
+    entity_id               VARCHAR NOT NULL,
+    invoice_number          VARCHAR NOT NULL,
+    client_group            VARCHAR NOT NULL,
+    issue_date              DATE NOT NULL,
+    due_date                DATE NOT NULL,
+    amount_decimal          DECIMAL(18, 2) NOT NULL CHECK (amount_decimal >= 0.00),
+    status                  VARCHAR NOT NULL CHECK (status IN ('open', 'overdue', 'paid')),
+    ingestion_run_id        VARCHAR NOT NULL,
+    PRIMARY KEY (company_id, entity_id, invoice_number),
+    FOREIGN KEY (entity_id) REFERENCES dim_entity(entity_id),
+    FOREIGN KEY (ingestion_run_id) REFERENCES meta_ingestion_runs(ingestion_run_id)
 );
 
 -- ============================================================================

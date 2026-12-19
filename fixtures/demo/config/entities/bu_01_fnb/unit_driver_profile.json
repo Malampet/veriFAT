@@ -1,0 +1,91 @@
+{
+  "schema_version": "unit-driver-profile/1",
+  "company_id": "induk_group_01",
+  "entity_id": "bu_01_fnb",
+  "entity_name": "Unit 01 Kuliner dan Restoran",
+  "sector": "fnb_hospitality",
+  "currency_code": "IDR",
+  "revenue_drivers": [
+    {
+      "driver_id": "monthly_covers",
+      "label": "Jumlah Transaksi Pelanggan Bulanan",
+      "unit_of_measure": "transaksi",
+      "driver_role": "volume",
+      "mapped_group_accounts": [
+        "GRP-4100"
+      ],
+      "is_primary_ols_regressor": true,
+      "expected_elasticity_sign": "positive"
+    },
+    {
+      "driver_id": "avg_ticket_size",
+      "label": "Rata-rata Nilai Struk",
+      "unit_of_measure": "IDR",
+      "driver_role": "price",
+      "mapped_group_accounts": [
+        "GRP-4100"
+      ],
+      "is_primary_ols_regressor": true,
+      "expected_elasticity_sign": "positive"
+    }
+  ],
+  "cost_structure": {
+    "fixed_cost_group_accounts": [
+      "GRP-6100",
+      "GRP-6200",
+      "GRP-6300"
+    ],
+    "variable_cost_group_accounts": [
+      "GRP-5100",
+      "GRP-5900"
+    ],
+    "semi_variable_group_accounts": [
+      "GRP-6400"
+    ],
+    "variable_cost_ratio_min": 0.34,
+    "variable_cost_ratio_max": 0.46
+  },
+  "healthy_margin_benchmarks": {
+    "gross_margin_min_pct": 54.0,
+    "gross_margin_target_pct": 62.0,
+    "net_margin_min_pct": 8.0,
+    "net_margin_target_pct": 14.0,
+    "min_cash_runway_days": 14,
+    "benchmark_note": "Acuan margin sehat sektor kuliner dan restoran pada konsolidasi grup."
+  },
+  "seasonality_profile": {
+    "min_history_months_for_seasonal": 12,
+    "seasonal_periods": 12,
+    "preferred_seasonal_model": "holt_winters_additive",
+    "short_history_fallback_method": "linear_trend",
+    "peak_months": [
+      4,
+      6,
+      12
+    ]
+  },
+  "target_criteria_defaults": {
+    "breakeven_enabled": true,
+    "expansion_working_capital_buffer_days": 30,
+    "cash_floor_multiplier_peak_daily_burn": 14,
+    "max_debt_service_to_ebitda_ratio": 2.5
+  },
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  },
+  "entity_level": "unit",
+  "parent_entity_id": null,
+  "reporting_scope": "full_5_fat",
+  "wa_aliases": [
+    "kuliner",
+    "restoran",
+    "resto",
+    "fnb",
+    "unit 01",
+    "unit 1",
+    "unit satu"
+  ]
+}

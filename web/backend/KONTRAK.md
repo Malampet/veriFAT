@@ -14,6 +14,8 @@
 
 ## Tanggung Jawab Teknis Backend
 
+Acuan arsitektur dan tata kelola: [docs/sot/ARCHITECTURE.md](../../docs/sot/ARCHITECTURE.md) dan [docs/sot/AGENTS.md](../../docs/sot/AGENTS.md).
+
 - **Arsitektur Penyimpanan Hibrida Privat:**
   - **DuckDB Analitik (`state/analytics/verifat_history.duckdb`):** sumber kebenaran buku besar 5 FAT, pembanding lintas tahun, konsolidasi grup, kas mingguan, dan belanja/AP. Pembacaan oleh web dilakukan lewat salinan baca (*snapshot*) dengan koreksi resmi diterapkan secara deterministik tanpa mengubah berkas buku impor asli.
   - **PostgreSQL *Self-Hosted* (`web/infra/docker-compose.yml`):** penyimpanan transaksional privat untuk akun operator, RBAC per perusahaan dan unit bisnis, sesi, draf dengan *optimistic locking* (`revision`, konflik HTTP 409), riwayat koreksi resmi teraudit, hasil pemeriksaan (`verification_runs`), arsip terbitan *immutable* (`publications`), dan `idempotency_keys`.
@@ -22,7 +24,7 @@
   - Nilai pembanding yang tidak tersedia dikirim sebagai `null` (bukan `0`), serta menyertakan penanda kolom *versus* vs non-*versus*.
   - Wajib menegakkan otorisasi RBAC di server (`company_id`, `entity_id`, hak grup, dan peran `read`/`edit`/`approve`/`run`/`publish`).
   - Wajib menegakkan `Idempotency-Key` pada endpoint mutasi (`approve`, `runs`, `publish`), memblokir penerbitan konsolidasi saat `consolidation_status == "blocked_mismatch"`, dan menerapkan `engine/pii_guard.py` pada keluaran teks sensitif.
-  - Menjaga paritas perhitungan antara terbitan web, workbook Google Sheets (`services/parity.py`), dan dataset FAT-BOT WhatsApp.
+  - Menjaga kesesuaian angka `Decimal` yang identik antara terbitan veriFAT Web, notifikasi Lonceng Web, dan dataset `verifat-bot` WhatsApp.
 
 ## Skill Wajib `agent-backend`
 

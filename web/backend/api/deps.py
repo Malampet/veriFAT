@@ -82,15 +82,30 @@ def extract_bearer_token(authorization: Annotated[str, Header()] = "") -> str:
 
 
 def require_operator(
+    request: Request,
     token: Annotated[str, Depends(extract_bearer_token)],
     ctx: Annotated[AppContext, Depends(get_context)],
 ) -> Operator:
     with ctx.pool.transaction() as conn:
-        operator = resolve_operator(conn, token)
+        operator = resolve_operator(conn, token, root=ctx.root)
     if operator is None:
         raise HTTPException(401, "Token sesi tidak sah atau sudah kedaluwarsa.")
     if "read" not in operator.all_permissions:
         raise HTTPException(403, "Hak baca diperlukan.")
+    if (
+        operator.is_demo
+        and request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and request.url.path != "/api/v1/auth/logout"
+    ):
+        raise HTTPException(403, "Akun demo hanya memiliki izin baca.")
+    return operator
+
+
+def require_admin(
+    operator: Annotated[Operator, Depends(require_operator)],
+) -> Operator:
+    if not operator.is_admin:
+        raise HTTPException(403, "Halaman Admin memerlukan hak persetujuan dan penerbitan tingkat grup.")
     return operator
 
 
@@ -151,11 +166,7 @@ def require_workspace(
     if cycle not in CYCLES or not PERIOD_RE.fullmatch(period):
         raise HTTPException(422, "Siklus atau periode tidak sah.")
     month = int(period[-2:])
-    if (
-        (cycle == "quarterly" and month % 3)
-        or (cycle == "annual" and month != 12)
-        or (entity == company and cycle == "monthly")
-    ):
+    if (cycle == "quarterly" and month % 3) or (cycle == "annual" and month != 12):
         raise HTTPException(422, "Pilih periode penutup yang sesuai dengan siklus.")
     return WorkspaceContext(
         operator=operator,

@@ -29,8 +29,50 @@ tags:
     description: Anggaran dan prakiraan bergulir 12 bulan berbasis pendorong bisnis, 3 skenario, dan penetapan versi resmi ke 5 laporan keuangan.
   - name: Sources
     description: Pengelolaan sumber data aktual (simulasi, unggah CSV/XLSX, konektor OAuth Accurate Online dan Mekari Jurnal) serta pemetaan COA.
+  - name: Notifications
+    description: Lonceng Notifikasi Web dan panel pengaturan 5 aturan pengingat AP, AR, batas aman kas 14 hari, lonjakan biaya, dan ringkasan harian.
+  - name: Bot
+    description: Pintu masuk runtime verifat-bot WhatsApp terikat RBAC akun PostgreSQL, pagar llm-security, dan dual-provider LLM.
+  - name: Sistem
+    description: Pemeriksaan kesehatan layanan PostgreSQL, DuckDB, dan gateway WhatsApp veriFAT-bot.
 
 paths:
+  /onboarding/status:
+    get:
+      tags: [Auth]
+      summary: Status inisialisasi perusahaan produksi dan ketersediaan mode demo
+      security: []
+      responses:
+        "200":
+          description: Status onboarding perusahaan aktif.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingStatusResponse"
+
+  /onboarding/bootstrap:
+    post:
+      tags: [Auth]
+      summary: Inisialisasi mandiri perusahaan baru, struktur unit dan cabang, serta akun Admin pertama
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OnboardingBootstrapRequest"
+      responses:
+        "200":
+          description: Perusahaan baru berhasil diinisialisasi dan token sesi Admin diterbitkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OnboardingBootstrapResponse"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
   /auth/login:
     post:
       tags: [Auth]
@@ -671,6 +713,766 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
 
+  /sources/{company_id}/{entity_id}/live-sync:
+    post:
+      tags: [Sources]
+      summary: Uji koneksi atau sinkronisasi manual untuk Google Sheets Privat (Opsi 1) atau Folder Lokal (Opsi 4)
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LiveSourceSyncRequest"
+      responses:
+        "200":
+          description: Hasil uji koneksi atau sinkronisasi data live.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveSourceSyncResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /auth/demo-status:
+    get:
+      tags: [Auth]
+      summary: Status ketersediaan mode demo baca-saja dan daftar peran contoh
+      security: []
+      responses:
+        "200":
+          description: Status mode demo baca-saja.
+
+  /auth/demo-login:
+    post:
+      tags: [Auth]
+      summary: Masuk satu klik ke sesi demo baca-saja (CFO atau Analis Unit)
+      security: []
+      responses:
+        "200":
+          description: Sesi demo baca-saja berhasil dibuat.
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: Daftar operator perusahaan dan cakupan RBAC beserta preferensi WhatsApp
+      responses:
+        "200":
+          description: Daftar operator perusahaan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [company_id, users]
+                properties:
+                  company_id:
+                    type: string
+                  users:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminUserItem"
+    post:
+      tags: [Admin]
+      summary: Tambah operator baru beserta cakupan RBAC
+      responses:
+        "200":
+          description: Operator baru berhasil ditambahkan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    $ref: "#/components/schemas/AdminUserItem"
+
+  /admin/users/{user_id}:
+    patch:
+      tags: [Admin]
+      summary: Perbarui profil, status aktif, kata sandi, atau RBAC operator
+      responses:
+        "200":
+          description: Data operator berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user:
+                    $ref: "#/components/schemas/AdminUserItem"
+
+  /admin/users/{user_id}/whatsapp-binding:
+    put:
+      tags: [Admin]
+      summary: Tautkan nomor WhatsApp terenkripsi Fernet serta preferensi otonom awal untuk operator melalui halaman Admin
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWhatsappBindingRequest"
+      responses:
+        "200":
+          description: Nomor WhatsApp operator berhasil ditautkan secara terenkripsi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserWaBindingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Admin]
+      summary: Cabut tautan nomor WhatsApp operator melalui halaman Admin
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Tautan nomor WhatsApp operator dicabut.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/users/{user_id}/whatsapp-preferences:
+    patch:
+      tags: [Admin]
+      summary: Perbarui profil tupoksi dan sakelar 4 jenis pesan otonom WhatsApp operator tanpa mengubah nomor WA
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWhatsappPreferencesRequest"
+      responses:
+        "200":
+          description: Preferensi WhatsApp otonom operator berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserWaBindingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/entities:
+    get:
+      tags: [Admin]
+      summary: Daftar entitas bisnis terdaftar dalam hierarki 3 tingkat
+      responses:
+        "200":
+          description: Daftar entitas bisnis (unit dan cabang).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entities:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminEntityItem"
+    post:
+      tags: [Admin]
+      summary: Tambah atau perbarui profil entitas bisnis (unit atau cabang) dan sinkron ke DuckDB
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpsertEntityRequest"
+      responses:
+        "200":
+          description: Profil entitas berhasil disimpan.
+
+  /monitoring/invoices/draft:
+    post:
+      tags: [MonitoringBotBridge]
+      summary: Terima draf faktur OCR dari verifat-bot secara idempoten
+      security: []
+      responses:
+        "200":
+          description: Draf faktur OCR tersimpan atau diulang secara idempoten.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /monitoring/{company}/{entity}/invoice-drafts:
+    get:
+      tags: [Monitoring]
+      summary: Daftar antrean draf faktur OCR WhatsApp pada cakupan monitoring
+      responses:
+        "200":
+          description: Daftar antrean draf faktur OCR.
+
+  /monitoring/{company}/{entity}/invoice-drafts/{draft_id}/decision:
+    post:
+      tags: [Monitoring]
+      summary: Setujui atau tolak draf faktur OCR WhatsApp
+      responses:
+        "200":
+          description: Keputusan draf faktur tersimpan.
+
+  /monitoring/{company}/{entity}/ar:
+    get:
+      tags: [Monitoring]
+      summary: Daftar Piutang Usaha (AR Aging) dalam 5 kelompok umur
+      responses:
+        "200":
+          description: Ringkasan dan daftar faktur Piutang Usaha.
+    post:
+      tags: [Monitoring]
+      summary: Tambah atau perbarui faktur Piutang Usaha
+      responses:
+        "200":
+          description: Faktur piutang tersimpan.
+
+  /monitoring/{company}/{entity}/bank-statements/import:
+    post:
+      tags: [Monitoring]
+      summary: Impor mutasi bank CSV atau MT940 dan jalankan pencocokan otomatis
+      responses:
+        "200":
+          description: Hasil impor dan pencocokan otomatis mutasi bank.
+
+  /monitoring/{company}/{entity}/bank-recon:
+    get:
+      tags: [Monitoring]
+      summary: Ringkasan dan daftar baris rekonsiliasi mutasi bank
+      responses:
+        "200":
+          description: Data rekonsiliasi saldo buku kas terhadap rekening bank.
+
+  /monitoring/{company}/{entity}/bank-recon/match:
+    post:
+      tags: [Monitoring]
+      summary: Konfirmasi atau batalkan pencocokan baris mutasi bank
+      responses:
+        "200":
+          description: Status pencocokan mutasi bank diperbarui.
+
+  /sources/{company_id}/{entity_id}/oauth/{provider}/start:
+    post:
+      tags: [Sources]
+      summary: Mulai alur otorisasi OAuth 2.0 ERP atau Mode Sandbox lokal
+      responses:
+        "200":
+          description: State anti-CSRF dan tautan otorisasi OAuth dibuat.
+
+  /sources/{company_id}/{entity_id}/oauth/{provider}/complete:
+    post:
+      tags: [Sources]
+      summary: Selesaikan otorisasi OAuth 2.0 dan simpan token terenkripsi Fernet
+      responses:
+        "200":
+          description: Token OAuth terenkripsi aktif.
+
+  /sources/{company_id}/{entity_id}/oauth/{provider}:
+    delete:
+      tags: [Sources]
+      summary: Putuskan koneksi OAuth 2.0 ERP dan hapus token
+      responses:
+        "200":
+          description: Koneksi OAuth ERP berhasil diputuskan.
+
+  /work/{company}/{entity}/{cycle}/{period}/drilldown:
+    get:
+      tags: [Workspace]
+      summary: Penelusuran varians akun (rincian jurnal Rp 0 dan jembatan varians)
+      responses:
+        "200":
+          description: Rincian jurnal terrekonsiliasi dan dekomposisi varians.
+
+  /work/{company}/{entity}/{cycle}/{period}/close-checklist:
+    get:
+      tags: [Workspace]
+      summary: Papan Daftar Periksa Tutup Buku 4 tahap seluruh unit bisnis
+      responses:
+        "200":
+          description: Status kesiapan tutup buku seluruh unit dan grup.
+
+  /work/{company}/{entity}/{cycle}/{period}/close-checklist/{target_entity}/{step_key}:
+    put:
+      tags: [Workspace]
+      summary: Perbarui status langkah manual Daftar Periksa Tutup Buku
+      responses:
+        "200":
+          description: Daftar periksa tutup buku diperbarui.
+
+  /work/{company}/{entity}/{cycle}/{period}/publications/{pub_id}/notify-wa:
+    post:
+      tags: [Publications]
+      summary: Pratinjau atau kirim notifikasi WhatsApp untuk edisi laporan resmi
+      responses:
+        "200":
+          description: Pratinjau atau status pengiriman notifikasi WhatsApp.
+
+  /work/{company}/{entity}/{cycle}/{period}/publications/{pub_id}/export.xlsx:
+    get:
+      tags: [Publications]
+      summary: Unduh buku kerja Excel (.xlsx) 6 bab terformat dari arsip terbitan resmi
+      responses:
+        "200":
+          description: Berkas biner Excel (.xlsx) 6 bab.
+
+  /work/{company}/{entity}/{cycle}/{period}/context-summary:
+    get:
+      tags: [Workspace]
+      summary: Ambil Kartu Ringkasan Konteks Ruang Analis (maksimal 3 sorotan Decimal terverifikasi SHA-256)
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - $ref: "#/components/parameters/CycleParam"
+        - $ref: "#/components/parameters/PeriodParam"
+        - name: section_key
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [Ringkasan_Grup, Laba_Rugi, Arus_Kas, Proyeksi_Kas, Neraca, Pajak]
+      responses:
+        "200":
+          description: Kartu Ringkasan Konteks teraudit dengan maksimal 3 sorotan varians.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextSummaryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /auth/me/whatsapp-binding:
+    put:
+      tags: [Auth]
+      summary: Tautkan nomor WhatsApp E.164 terenkripsi Fernet ke akun operator aktif
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WhatsappBindingRequest"
+      responses:
+        "200":
+          description: Nomor WhatsApp berhasil ditautkan secara terenkripsi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsappBindingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Auth]
+      summary: Cabut tautan nomor WhatsApp akun operator aktif
+      responses:
+        "200":
+          description: Tautan nomor WhatsApp dicabut.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsappBindingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /notifications/{company_id}/{entity_id}:
+    get:
+      tags: [Notifications]
+      summary: Ambil daftar notifikasi Lonceng Web dan jumlah belum dibaca
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, unread, read, snoozed, resolved]
+            default: all
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, ap_due, ar_due, cash_floor, cost_spike, consolidation, daily_digest, weekly_digest, monthly_digest, sync_warning]
+            default: all
+      responses:
+        "200":
+          description: Daftar notifikasi Lonceng Web terurut terbaru.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /notifications/{company_id}/{entity_id}/{notification_id}:
+    patch:
+      tags: [Notifications]
+      summary: Perbarui status notifikasi Web (tandai dibaca, selesai, atau tunda)
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationActionRequest"
+      responses:
+        "200":
+          description: Status notifikasi diperbarui.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /alerts/rules/{company_id}/{entity_id}:
+    get:
+      tags: [Notifications]
+      summary: Ambil konfigurasi 5 aturan pengingat, status hak ubah, dan status tautan WA
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      responses:
+        "200":
+          description: Konfigurasi 5 aturan pengingat dan status tautan WA tersamarkan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlertRulesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [Notifications]
+      summary: Simpan perubahan 5 aturan pengingat (wajib izin approve atau publish)
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertRulesUpdateRequest"
+      responses:
+        "200":
+          description: Konfigurasi aturan pengingat tersimpan.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /alerts/evaluate/{company_id}/{entity_id}:
+    post:
+      tags: [Notifications]
+      summary: Jalankan evaluator 5 aturan pengingat AP, AR, batas aman kas, lonjakan biaya, dan selisih eliminasi
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertEvaluateRequest"
+      responses:
+        "200":
+          description: Hasil evaluasi pengingat dan notifikasi baru yang tercatat secara idempoten.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /bot/whatsapp/incoming:
+    post:
+      tags: [Bot]
+      summary: Pintu masuk pesan WhatsApp terikat RBAC akun PostgreSQL melalui agent-orchestra
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WhatsappIncomingRequest"
+      responses:
+        "200":
+          description: Jawaban teraudit atau blokir pagar keamanan/RBAC.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsappIncomingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /bot/whatsapp/gowa-webhook:
+    post:
+      tags: [Bot]
+      summary: Webhook pesan masuk WhatsApp dari GoWA terverifikasi tanda tangan HMAC-SHA256
+      parameters:
+        - name: X-Hub-Signature-256
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Tanda tangan HMAC-SHA256 berawalan sha256= dari payload mentah GoWA.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Peristiwa webhook diterima, diabaikan (duplikat/non-pesan/belum tertaut), atau dibalas melalui GoWA.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /admin/llm-config:
+    get:
+      tags: [Admin]
+      summary: Ambil konfigurasi penyedia LLM perusahaan (kunci API tersamarkan, tidak pernah polos)
+      responses:
+        "200":
+          description: Konfigurasi penyedia LLM saat ini.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLlmConfigResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [Admin]
+      summary: Simpan konfigurasi penyedia LLM (Gemini, Ollama, atau Deterministik) dengan enkripsi Fernet
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLlmConfigRequest"
+      responses:
+        "200":
+          description: Konfigurasi LLM tersimpan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLlmConfigResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/llm-config/test:
+    post:
+      tags: [Admin]
+      summary: Uji koneksi penyedia LLM secara nyata (Gemini AI Studio atau Ollama) dengan timeout aman
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminLlmTestRequest"
+      responses:
+        "200":
+          description: Hasil uji koneksi penyedia LLM.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLlmTestResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/sync-status:
+    get:
+      tags: [Admin]
+      summary: Ambil status pekerja sinkronisasi serial DuckDB dan jadwal aktif
+      responses:
+        "200":
+          description: Status pekerja sinkronisasi serial DuckDB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSyncStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/sync-now:
+    post:
+      tags: [Admin]
+      summary: Jalankan sinkronisasi serial DuckDB secara manual melalui antrean tulis aman
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSyncNowRequest"
+      responses:
+        "200":
+          description: Hasil sinkronisasi serial DuckDB dan status terkini.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/scheduler:
+    get:
+      tags: [Admin]
+      summary: Baca status, konfigurasi jadwal otomatisasi WIB, dan 20 log eksekusi terbaru
+      responses:
+        "200":
+          description: Ringkasan status dan konfigurasi penjadwal WIB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSchedulerOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [Admin]
+      summary: Simpan pengaturan penjadwal otomatisasi WIB (harian, mingguan, bulanan, dan selang sinkronisasi)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSchedulerSettingsRequest"
+      responses:
+        "200":
+          description: Konfigurasi penjadwal WIB yang tersimpan beserta log terbaru.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSchedulerOverviewResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/scheduler/run-now:
+    post:
+      tags: [Admin]
+      summary: Jalankan satu pekerjaan penjadwal WIB secara manual (sync, daily_alerts, weekly_digest, atau monthly_digest)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminSchedulerRunNowRequest"
+      responses:
+        "200":
+          description: Hasil eksekusi pekerjaan penjadwal manual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminSchedulerRunNowResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /health:
+    get:
+      tags: [Sistem]
+      summary: Periksa status operasional PostgreSQL, DuckDB, dan gateway WhatsApp veriFAT-bot
+      security: []
+      responses:
+        "200":
+          description: Ringkasan status kesehatan layanan veriFAT Web.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemHealthResponse"
+
+  /admin/bot-status:
+    get:
+      tags: [Admin]
+      summary: Periksa status koneksi gateway WhatsApp GoWA untuk panel Admin
+      responses:
+        "200":
+          description: Status koneksi gateway WhatsApp beserta nomor tersamarkan dan latensi probe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBotStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
 components:
   securitySchemes:
     BearerAuth:
@@ -815,6 +1617,164 @@ components:
           minLength: 6
           maxLength: 128
 
+    OnboardingStatusResponse:
+      type: object
+      required: [initialized, demo_enabled, has_admin_user]
+      properties:
+        initialized:
+          type: boolean
+        demo_enabled:
+          type: boolean
+        has_admin_user:
+          type: boolean
+        company_id:
+          type: [string, "null"]
+        company_name:
+          type: [string, "null"]
+
+    OnboardingEntityInput:
+      type: object
+      required: [entity_id, entity_name]
+      properties:
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        sector:
+          type: string
+          default: other_sector
+        entity_level:
+          type: string
+          enum: [unit, branch]
+          default: unit
+        parent_entity_id:
+          type: [string, "null"]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+          default: full_5_fat
+        wa_aliases:
+          type: array
+          items:
+            type: string
+        erp_branch_code:
+          type: [string, "null"]
+
+    OnboardingBootstrapRequest:
+      type: object
+      required: [company_id, company_name, admin_username, admin_full_name, admin_password, entities]
+      properties:
+        company_id:
+          type: string
+        company_name:
+          type: string
+        currency_code:
+          type: string
+          default: IDR
+        fiscal_year_start_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          default: 1
+        admin_username:
+          type: string
+        admin_full_name:
+          type: string
+        admin_password:
+          type: string
+          minLength: 10
+        entities:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/OnboardingEntityInput"
+
+    OnboardingBootstrapResponse:
+      type: object
+      required: [initialized, company_id, company_name, entities_created, token, expires_at, operator]
+      properties:
+        initialized:
+          type: boolean
+        company_id:
+          type: string
+        company_name:
+          type: string
+        entities_created:
+          type: array
+          items:
+            type: string
+        token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        operator:
+          type: object
+
+    AdminEntityItem:
+      type: object
+      required: [entity_id, entity_name, sector, currency_code, is_active, entity_level, reporting_scope]
+      properties:
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        sector:
+          type: string
+        currency_code:
+          type: string
+        is_active:
+          type: boolean
+        entity_level:
+          type: string
+          enum: [group, unit, branch]
+        parent_entity_id:
+          type: [string, "null"]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+        wa_aliases:
+          type: array
+          items:
+            type: string
+        erp_branch_code:
+          type: [string, "null"]
+        has_children:
+          type: boolean
+        children_count:
+          type: integer
+
+    AdminUpsertEntityRequest:
+      type: object
+      required: [entity_id, entity_name]
+      properties:
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        sector:
+          type: string
+          default: retail_trading
+        currency_code:
+          type: string
+          default: IDR
+        entity_level:
+          type: string
+          enum: [unit, branch]
+          default: unit
+        parent_entity_id:
+          type: [string, "null"]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+          default: full_5_fat
+        wa_aliases:
+          type: array
+          items:
+            type: string
+        erp_branch_code:
+          type: [string, "null"]
+
     ScopeItem:
       type: object
       required: [company_id, entity_id, entity_name, is_group, permissions, periods]
@@ -827,6 +1787,18 @@ components:
           type: string
         is_group:
           type: boolean
+        entity_level:
+          type: string
+          enum: [group, unit, branch]
+        parent_entity_id:
+          type: [string, "null"]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+        has_children:
+          type: boolean
+        children_count:
+          type: integer
         permissions:
           type: array
           items:
@@ -987,6 +1959,38 @@ components:
         closing_balance:
           $ref: "#/components/schemas/MoneyString"
 
+    MonthlyCashPoint:
+      type: object
+      required:
+        - period_id
+        - month_label
+        - opening_balance
+        - cash_in
+        - cash_out
+        - net_cash
+        - closing_balance
+        - peak_daily_burn
+        - runway_days
+      properties:
+        period_id:
+          type: string
+        month_label:
+          type: string
+        opening_balance:
+          $ref: "#/components/schemas/MoneyString"
+        cash_in:
+          $ref: "#/components/schemas/MoneyString"
+        cash_out:
+          $ref: "#/components/schemas/MoneyString"
+        net_cash:
+          $ref: "#/components/schemas/MoneyString"
+        closing_balance:
+          $ref: "#/components/schemas/MoneyString"
+        peak_daily_burn:
+          $ref: "#/components/schemas/MoneyString"
+        runway_days:
+          $ref: "#/components/schemas/MoneyString"
+
     MonitoringOverviewResponse:
       type: object
       required:
@@ -999,6 +2003,7 @@ components:
         - end_date
         - summary
         - units
+        - monthly_series
         - weekly_series
         - daily_series
       properties:
@@ -1025,6 +2030,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MonitoringUnitCard"
+        monthly_series:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthlyCashPoint"
         weekly_series:
           type: array
           items:
@@ -1185,6 +2194,48 @@ components:
         is_versus:
           type: boolean
 
+    PeriodProgress:
+      type: object
+      required:
+        - is_open
+        - mode
+        - as_of
+        - period_start
+        - period_end
+        - elapsed_days
+        - total_days
+        - progress_ratio
+        - publish_blocked
+        - message
+      properties:
+        is_open:
+          type: boolean
+        mode:
+          type: string
+          enum: [FINAL, MTD, QTD, YTD]
+        as_of:
+          type: string
+          format: date
+        period_start:
+          type: string
+          format: date
+        period_end:
+          type: string
+          format: date
+        elapsed_days:
+          type: integer
+          minimum: 0
+        total_days:
+          type: integer
+          minimum: 1
+        progress_ratio:
+          type: string
+          pattern: "^\\d+\\.\\d{4}$"
+        publish_blocked:
+          type: boolean
+        message:
+          type: string
+
     ReportRow:
       type: object
       required: [key, label, unit, value]
@@ -1206,6 +2257,22 @@ components:
           $ref: "#/components/schemas/NullableMoneyString"
         delta:
           $ref: "#/components/schemas/NullableMoneyString"
+        prorata_budget:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prorata_bva:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prorata_bva_pct:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prorata_forecast:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prorata_fva:
+          $ref: "#/components/schemas/NullableMoneyString"
+        prorata_fva_pct:
+          $ref: "#/components/schemas/NullableMoneyString"
+        eac:
+          $ref: "#/components/schemas/NullableMoneyString"
+        is_provisional_accrual:
+          type: [boolean, "null"]
 
     AnalyzeFindingsRequest:
       type: object
@@ -1547,9 +2614,33 @@ components:
           description: >
             Berisi sections (masing-masing dengan columns berisi is_versus dan rows),
             checks (6 rekonsiliasi laporan), ready, status (ready, blocked_mismatch, atau incomplete),
+            period_progress (PeriodProgress: status FINAL vs MTD/QTD/YTD berjalan serta publish_blocked),
             comparison (neraca_3p termasuk row_labels 13 pos dan trend_series), group_matrix
-            (matriks konsolidasi 5 baris pada mode grup atau null pada unit), analyst_tables,
-            serta simulation_inputs.
+            (matriks konsolidasi per unit + eliminasi + total pada mode grup atau null pada unit),
+            analyst_tables, serta simulation_inputs.
+          properties:
+            period_progress:
+              $ref: "#/components/schemas/PeriodProgress"
+            entity_level:
+              type: string
+              enum: [group, unit, branch]
+            parent_entity_id:
+              type: [string, "null"]
+            parent_entity_name:
+              type: [string, "null"]
+            reporting_scope:
+              type: string
+              enum: [full_5_fat, pnl_cash_only]
+            has_children:
+              type: boolean
+            consolidated_sections:
+              type: array
+              items:
+                type: string
+            group_matrix:
+              type: ["array", "null"]
+              items:
+                $ref: "#/components/schemas/GroupMatrixRow"
         source_stamp:
           type: string
         ledger:
@@ -1811,6 +2902,36 @@ components:
           type: [string, "null"]
         fvb_net_income_pct:
           type: [string, "null"]
+
+    GroupMatrixRow:
+      type: object
+      required:
+        - row_key
+        - label
+        - row_type
+        - revenue_idr
+        - revenue_share_pct
+        - net_income_idr
+        - net_margin_pct
+        - ending_cash_idr
+      properties:
+        row_key:
+          type: string
+        label:
+          type: string
+        row_type:
+          type: string
+          enum: [unit, elimination, total]
+        revenue_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        revenue_share_pct:
+          type: [string, "null"]
+        net_income_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        net_margin_pct:
+          type: [string, "null"]
+        ending_cash_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
 
     PlanningMonthOverride:
       type: object
@@ -2300,7 +3421,13 @@ components:
       properties:
         source_type:
           type: string
-          enum: [dummy_seeded, spreadsheet_upload, accurate_online, mekari_jurnal]
+          enum:
+            - dummy_seeded
+            - spreadsheet_upload
+            - google_sheets_live
+            - local_folder_sync
+            - accurate_online
+            - mekari_jurnal
         profile_name:
           type: [string, "null"]
         metadata:
@@ -2309,6 +3436,54 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CoaMappingOverrideInput"
+        service_account_json:
+          type: [string, "null"]
+
+    LiveSourceSyncRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        source_type:
+          type: [string, "null"]
+          enum: [google_sheets_live, local_folder_sync, null]
+        test_only:
+          type: boolean
+          default: false
+
+    LiveSourceSyncResponse:
+      type: object
+      required: [ok, status, source_type, data_kind, message]
+      properties:
+        ok:
+          type: boolean
+        status:
+          type: string
+        source_type:
+          type: string
+          enum: [google_sheets_live, local_folder_sync]
+        data_kind:
+          type: string
+          enum: [daily_cash, trial_balance]
+        inserted_count:
+          type: integer
+        skipped_duplicate_count:
+          type: integer
+        error_count:
+          type: integer
+        errors:
+          type: array
+          items:
+            type: object
+        updated_weeks:
+          type: integer
+        latest_date:
+          type: [string, "null"]
+        source_sha256:
+          type: [string, "null"]
+        batch_id:
+          type: [string, "null"]
+        message:
+          type: string
 
     UploadPreviewRequest:
       type: object
@@ -2484,3 +3659,620 @@ components:
             type: object
         message:
           type: string
+
+    ContextSummaryHighlight:
+      type: object
+      required: [metric_key, label, value_idr, comparator_basis, higher_is_better, explanation]
+      properties:
+        metric_key:
+          type: string
+        label:
+          type: string
+        value_idr:
+          $ref: "#/components/schemas/MoneyString"
+        comparator_basis:
+          type: string
+        delta_idr:
+          $ref: "#/components/schemas/NullableMoneyString"
+        delta_pct:
+          type: [string, "null"]
+        higher_is_better:
+          type: boolean
+        explanation:
+          type: string
+
+    ContextSummaryResponse:
+      type: object
+      required: [section_key, headline, highlights, source_sha256, audit_status]
+      properties:
+        section_key:
+          type: string
+        headline:
+          type: string
+        highlights:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/ContextSummaryHighlight"
+        source_sha256:
+          type: string
+        audit_status:
+          type: string
+          const: verified
+
+    WhatsappBindingRequest:
+      type: object
+      required: [whatsapp_e164]
+      additionalProperties: false
+      properties:
+        whatsapp_e164:
+          type: string
+
+    WaRecipientRoleProfile:
+      type: string
+      enum: [auto, executive, unit_manager, branch_head]
+      default: auto
+
+    AdminWaPreferences:
+      type: object
+      required:
+        - recipient_role_profile
+        - digest_daily_cash
+        - digest_urgent_bills
+        - digest_weekly_cash
+        - digest_monthly_report
+        - effective_mode
+        - effective_entity_count
+      properties:
+        recipient_role_profile:
+          $ref: "#/components/schemas/WaRecipientRoleProfile"
+        digest_daily_cash:
+          type: boolean
+        digest_urgent_bills:
+          type: boolean
+        digest_weekly_cash:
+          type: boolean
+        digest_monthly_report:
+          type: boolean
+        effective_mode:
+          type: string
+          enum: [single, multi, none]
+        effective_entity_count:
+          type: integer
+          minimum: 0
+
+    AdminWhatsappBindingRequest:
+      type: object
+      required: [whatsapp_e164]
+      additionalProperties: false
+      properties:
+        whatsapp_e164:
+          type: string
+        recipient_role_profile:
+          $ref: "#/components/schemas/WaRecipientRoleProfile"
+        digest_daily_cash:
+          type: boolean
+        digest_urgent_bills:
+          type: boolean
+        digest_weekly_cash:
+          type: boolean
+        digest_monthly_report:
+          type: boolean
+
+    AdminWhatsappPreferencesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        recipient_role_profile:
+          $ref: "#/components/schemas/WaRecipientRoleProfile"
+        digest_daily_cash:
+          type: boolean
+        digest_urgent_bills:
+          type: boolean
+        digest_weekly_cash:
+          type: boolean
+        digest_monthly_report:
+          type: boolean
+
+    AdminUserWaBindingResponse:
+      type: object
+      required: [user_id, bound, masked_number, allowed_entities, wa_preferences]
+      properties:
+        user_id:
+          type: string
+        bound:
+          type: boolean
+        masked_number:
+          type: [string, "null"]
+        allowed_entities:
+          type: array
+          items:
+            type: string
+        wa_preferences:
+          $ref: "#/components/schemas/AdminWaPreferences"
+
+    AdminUserItem:
+      type: object
+      required: [user_id, username, full_name, company_id, is_active, is_demo, scopes]
+      properties:
+        user_id:
+          type: string
+        username:
+          type: string
+        full_name:
+          type: string
+        company_id:
+          type: string
+        is_active:
+          type: boolean
+        is_demo:
+          type: boolean
+        wa_bound:
+          type: boolean
+        wa_masked_number:
+          type: [string, "null"]
+        wa_preferences:
+          $ref: "#/components/schemas/AdminWaPreferences"
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [entity_id, is_group_scope, permissions]
+            properties:
+              entity_id:
+                type: string
+              is_group_scope:
+                type: boolean
+              permissions:
+                type: array
+                items:
+                  type: string
+        created_at:
+          type: string
+
+    WhatsappBindingResponse:
+      type: object
+      required: [bound, masked_number, allowed_entities]
+      properties:
+        bound:
+          type: boolean
+        masked_number:
+          type: [string, "null"]
+        allowed_entities:
+          type: array
+          items:
+            type: string
+
+    NotificationActionRequest:
+      type: object
+      required: [action]
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum: [mark_read, resolve, snooze]
+        snooze_hours:
+          type: integer
+          minimum: 1
+          maximum: 168
+          default: 24
+
+    NotificationListResponse:
+      type: object
+      required: [company_id, entity_id, unread_count, items]
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        unread_count:
+          type: integer
+        items:
+          type: array
+          items:
+            type: object
+
+    AlertRuleItemInput:
+      type: object
+      required: [rule_key]
+      additionalProperties: false
+      properties:
+        rule_key:
+          type: string
+          enum: [ap_due_urgent, ar_due_urgent, cash_floor_warning, spend_price_spike, daily_digest]
+        enabled:
+          type: boolean
+          default: true
+        schedule_wib:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+        threshold_days:
+          type: [integer, "null"]
+        threshold_pct:
+          type: [string, "null"]
+        channels:
+          type: array
+          items:
+            type: string
+            enum: [web, whatsapp]
+
+    AlertRulesUpdateRequest:
+      type: object
+      required: [rules]
+      additionalProperties: false
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/AlertRuleItemInput"
+
+    AlertRulesResponse:
+      type: object
+      required: [company_id, entity_id, can_edit, rules, wa_binding]
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        can_edit:
+          type: boolean
+        rules:
+          type: array
+          items:
+            type: object
+        wa_binding:
+          $ref: "#/components/schemas/WhatsappBindingResponse"
+
+    AlertEvaluateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        dispatch_date:
+          type: [string, "null"]
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        send_whatsapp:
+          type: boolean
+          default: false
+        dry_run:
+          type: boolean
+          default: true
+
+    WhatsappIncomingRequest:
+      type: object
+      required: [sender_phone]
+      additionalProperties: false
+      properties:
+        sender_phone:
+          type: string
+        message:
+          type: [string, "null"]
+        audio_base64:
+          type: [string, "null"]
+        audio_transcript_stub:
+          type: [string, "null"]
+        entity_id:
+          type: [string, "null"]
+        period_id:
+          type: [string, "null"]
+
+    WhatsappIncomingResponse:
+      type: object
+      required: [blocked, security_category, reply_text, audit_status, llm_mode]
+      properties:
+        blocked:
+          type: boolean
+        security_category:
+          type: string
+        canonical_intent:
+          type: [object, "null"]
+        metrics:
+          type: object
+        reply_text:
+          type: string
+        source_sha256:
+          type: [string, "null"]
+        audit_status:
+          type: string
+        llm_mode:
+          type: string
+        memory_turns_count:
+          type: integer
+
+    AdminLlmConfigRequest:
+      type: object
+      required: [provider]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [gemini, ollama, deterministic]
+        model_name:
+          type: [string, "null"]
+        api_key:
+          type: [string, "null"]
+        clear_api_key:
+          type: boolean
+          default: false
+        base_url:
+          type: string
+          default: ""
+        timeout_sec:
+          type: integer
+          minimum: 3
+          maximum: 120
+          default: 15
+        max_daily_calls:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 250
+
+    AdminLlmConfigResponse:
+      type: object
+      required: [company_id, provider, model_name, has_api_key, api_key_masked]
+      properties:
+        company_id:
+          type: string
+        provider:
+          type: string
+          enum: [gemini, ollama, deterministic]
+        model_name:
+          type: string
+        base_url:
+          type: string
+        timeout_sec:
+          type: integer
+        max_daily_calls:
+          type: integer
+        has_api_key:
+          type: boolean
+        api_key_source:
+          type: string
+        api_key_masked:
+          type: string
+        updated_by:
+          type: string
+        updated_at:
+          type: [string, "null"]
+
+    AdminLlmTestRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        provider:
+          type: [string, "null"]
+          enum: [gemini, ollama, deterministic, null]
+        model_name:
+          type: [string, "null"]
+        api_key:
+          type: [string, "null"]
+        base_url:
+          type: [string, "null"]
+        timeout_sec:
+          type: [integer, "null"]
+
+    AdminLlmTestResponse:
+      type: object
+      required: [ok, provider, model_name, latency_ms, message]
+      properties:
+        ok:
+          type: boolean
+        provider:
+          type: string
+        model_name:
+          type: string
+        latency_ms:
+          type: integer
+        message:
+          type: string
+
+    AdminSyncNowRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        entity_id:
+          type: [string, "null"]
+
+    AdminSyncStatusResponse:
+      type: object
+      required: [company_id, scheduler_enabled, interval_minutes, running, total_runs, last_status]
+      properties:
+        company_id:
+          type: string
+        scheduler_enabled:
+          type: boolean
+        interval_minutes:
+          type: integer
+        running:
+          type: boolean
+        total_runs:
+          type: integer
+        last_run_at:
+          type: [string, "null"]
+        last_duration_ms:
+          type: [integer, "null"]
+        last_status:
+          type: string
+        last_label:
+          type: string
+        last_error:
+          type: [string, "null"]
+        duckdb_exists:
+          type: boolean
+        wal_active:
+          type: boolean
+
+    AdminSchedulerSettingsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          default: true
+        send_whatsapp_live:
+          type: boolean
+          default: true
+        sync_interval_minutes:
+          type: integer
+          minimum: 15
+          maximum: 60
+          default: 30
+        weekly_enabled:
+          type: boolean
+          default: true
+        weekly_day_of_week:
+          type: integer
+          minimum: 1
+          maximum: 7
+          default: 1
+        weekly_time_wib:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          default: "08:00"
+        monthly_enabled:
+          type: boolean
+          default: true
+        monthly_day_of_month:
+          type: integer
+          minimum: 1
+          maximum: 28
+          default: 1
+        monthly_time_wib:
+          type: string
+          pattern: "^([01]\\d|2[0-3]):[0-5]\\d$"
+          default: "08:30"
+
+    AdminSchedulerRunNowRequest:
+      type: object
+      required: [job_type]
+      additionalProperties: false
+      properties:
+        job_type:
+          type: string
+          enum: [sync, daily_alerts, weekly_digest, monthly_digest]
+        entity_id:
+          type: [string, "null"]
+        dry_run:
+          type: boolean
+          default: true
+
+    AdminSchedulerOverviewResponse:
+      type: object
+      required: [company_id, timezone, now_wib, scheduler_enabled_env, scheduler_running, settings, recent_logs]
+      properties:
+        company_id:
+          type: string
+        timezone:
+          type: string
+        now_wib:
+          type: string
+        scheduler_enabled_env:
+          type: boolean
+        scheduler_running:
+          type: boolean
+        board_delivery_enabled:
+          type: boolean
+        settings:
+          type: object
+        schedule_summary:
+          type: object
+        sync_worker:
+          type: object
+        recent_logs:
+          type: array
+          items:
+            type: object
+
+    AdminSchedulerRunNowResponse:
+      type: object
+      required: [ok, job_type, status, summary]
+      properties:
+        ok:
+          type: boolean
+        job_type:
+          type: string
+          enum: [sync, daily_alerts, weekly_digest, monthly_digest]
+        status:
+          type: string
+        log_id:
+          type: [string, "null"]
+        summary:
+          type: string
+
+    WhatsappGatewayStatus:
+      type: object
+      required:
+        - transport
+        - status
+        - configured
+        - reachable
+        - authenticated
+        - device_connected
+        - webhook_secret_configured
+        - latency_ms
+        - checked_at
+        - message
+      properties:
+        transport:
+          type: string
+          enum: [gowa, meta_cloud]
+        status:
+          type: string
+          enum: [active, disconnected, unreachable, auth_error, misconfigured]
+        configured:
+          type: boolean
+        reachable:
+          type: boolean
+        authenticated:
+          type: boolean
+        device_connected:
+          type: boolean
+        endpoint_host:
+          type: [string, "null"]
+        device_id:
+          type: [string, "null"]
+        device_name:
+          type: [string, "null"]
+        masked_bot_phone:
+          type: [string, "null"]
+        webhook_secret_configured:
+          type: boolean
+        latency_ms:
+          type: integer
+        checked_at:
+          type: string
+        message:
+          type: string
+
+    AdminBotStatusResponse:
+      allOf:
+        - type: object
+          required: [company_id]
+          properties:
+            company_id:
+              type: string
+        - $ref: "#/components/schemas/WhatsappGatewayStatus"
+
+    SystemHealthResponse:
+      type: object
+      required: [ok, service, postgres, duckdb, whatsapp_bot]
+      properties:
+        ok:
+          type: boolean
+        service:
+          type: string
+        postgres:
+          type: string
+          enum: [ok, error]
+        duckdb:
+          type: string
+          enum: [ok, missing]
+        whatsapp_bot:
+          type: object
+          required: [status, device_connected]
+          properties:
+            status:
+              type: string
+              enum: [active, disconnected, unreachable, auth_error, misconfigured]
+            device_connected:
+              type: boolean

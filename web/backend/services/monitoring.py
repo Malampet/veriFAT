@@ -12,13 +12,35 @@ from typing import Any
 
 import duckdb
 
-from engine import ZERO_DECIMAL, format_money, quantize_money
+from engine import (
+    ZERO_DECIMAL,
+    format_money,
+    get_entity_level,
+    get_parent_entity_id,
+    list_child_entities,
+    quantize_money,
+)
 from engine.pii_guard import find_pii_violations
 from web.backend.services.common import load_entity_profiles, load_group_rules
+from web.backend.services.duckdb_sync_worker import duckdb_read_guard
 
 _CSV_FLOWS_CACHE: dict[tuple[str, int], dict[str, dict[str, dict[str, Decimal]]]] = {}
 _JSON_FILE_CACHE: dict[tuple[str, int], dict[str, Any]] = {}
 _CACHE_LOCK = Lock()
+_MONTH_SHORT_ID: dict[str, str] = {
+    "01": "Jan",
+    "02": "Feb",
+    "03": "Mar",
+    "04": "Apr",
+    "05": "Mei",
+    "06": "Jun",
+    "07": "Jul",
+    "08": "Agu",
+    "09": "Sep",
+    "10": "Okt",
+    "11": "Nov",
+    "12": "Des",
+}
 
 
 def _read_cached_json(path: Path) -> dict[str, Any]:
@@ -85,17 +107,38 @@ def _resolve_companion_paths(root: Path, db_path: Path) -> tuple[Path | None, Pa
     return csv_path, snap_path
 
 
-def _resolve_members(root: Path, company_id: str, entity_id: str) -> tuple[list[str], str, bool, dict[str, dict[str, Any]]]:
+def _resolve_members(
+    root: Path, company_id: str, entity_id: str
+) -> tuple[list[str], str, bool, dict[str, dict[str, Any]], dict[str, Any]]:
     profiles = load_entity_profiles(root, company_id)
     if entity_id == company_id:
         rules = load_group_rules(root)
-        members = list(rules.get("group_scope_entity_ids", []))
+        raw_members = list(rules.get("group_scope_entity_ids", []))
+        members = [
+            m
+            for m in raw_members
+            if m not in profiles or get_entity_level(profiles[m]) == "unit"
+        ]
         if rules.get("company_id") != company_id or not members:
             raise ValueError("Konfigurasi grup berbeda dari perusahaan laporan.")
-        return members, "Konsolidasi Grup", True, profiles
+        meta = {
+            "entity_level": "group",
+            "parent_entity_id": None,
+            "has_children": True,
+            "children": members,
+        }
+        return members, "Konsolidasi Grup", True, profiles, meta
     if entity_id not in profiles:
         raise ValueError("Unit bisnis tidak terdaftar pada perusahaan ini.")
-    return [entity_id], profiles[entity_id]["entity_name"], False, profiles
+    prof = profiles[entity_id]
+    children = list_child_entities(profiles, entity_id)
+    meta = {
+        "entity_level": get_entity_level(prof),
+        "parent_entity_id": get_parent_entity_id(prof),
+        "has_children": bool(children),
+        "children": children,
+    }
+    return [entity_id], prof["entity_name"], False, profiles, meta
 
 
 def _load_daily_series_by_unit(
@@ -144,11 +187,24 @@ def get_monitoring_overview(
     if start_date and end_date and start_date > end_date:
         raise ValueError("Tanggal awal tidak boleh lebih besar dari tanggal akhir.")
 
-    members, entity_name, is_group, profiles = _resolve_members(root, company_id, entity_id)
+    members, entity_name, is_group, profiles, hierarchy_meta = _resolve_members(root, company_id, entity_id)
     csv_path, _ = _resolve_companion_paths(root, db_path)
 
-    weekly_by_unit: dict[str, list[dict[str, Any]]] = {m: [] for m in members}
-    with duckdb.connect(str(db_path), read_only=True) as conn:
+    weekly_by_unit: dict[str, list[dict[str, Any]]] = {}
+    with duckdb_read_guard(db_path), duckdb.connect(str(db_path), read_only=True) as conn:
+        if not is_group and hierarchy_meta["children"]:
+            child_ids = hierarchy_meta["children"]
+            child_counts = conn.execute(
+                """
+                SELECT COUNT(DISTINCT entity_id)
+                FROM fact_cash_weekly
+                WHERE entity_id = ANY(?) AND data_status = 'actual'
+                """,
+                [child_ids],
+            ).fetchone()
+            if child_counts and int(child_counts[0]) == len(child_ids):
+                members = list(child_ids)
+        weekly_by_unit = {m: [] for m in members}
         for uid in members:
             rows = conn.execute(
                 """
@@ -183,14 +239,27 @@ def get_monitoring_overview(
     }
     daily_by_unit = _load_daily_series_by_unit(csv_path, opening_by_unit, members)
 
+    # Sesuaikan week_end_date agar pekan parsial (seperti 2026-01-01..04 atau tengah pekan terbaru) tidak tumpang tindih.
+    for uid in members:
+        u_weeks = weekly_by_unit[uid]
+        last_daily = daily_by_unit[uid][-1]["date"] if daily_by_unit[uid] else None
+        for idx, wk in enumerate(u_weeks):
+            ws = date.fromisoformat(wk["week_start_date"])
+            natural_end = ws + timedelta(days=6)
+            if idx + 1 < len(u_weeks):
+                next_ws = date.fromisoformat(u_weeks[idx + 1]["week_start_date"])
+                wk["week_end_date"] = min(natural_end, next_ws - timedelta(days=1)).isoformat()
+            elif last_daily is not None and wk["week_start_date"] <= last_daily < natural_end.isoformat():
+                wk["week_end_date"] = last_daily
+
     all_week_starts = sorted({w["week_start_date"] for uid in members for w in weekly_by_unit[uid]})
     all_days = sorted({d["date"] for uid in members for d in daily_by_unit[uid]})
-    default_start = all_days[0] if all_days else (all_week_starts[0] if all_week_starts else "2026-01-05")
-    default_end = all_days[-1] if all_days else (all_week_starts[-1] if all_week_starts else "2026-12-31")
+    default_start = all_days[0] if all_days else (all_week_starts[0] if all_week_starts else "2026-01-01")
+    default_end = all_days[-1] if all_days else (all_week_starts[-1] if all_week_starts else "2026-12-17")
     eff_start = start_date.isoformat() if start_date else default_start
     eff_end = end_date.isoformat() if end_date else default_end
 
-    # Ringkasan per unit berdasarkan pekan terakhir dalam filter (atau terbaru bila filter di luar pekan).
+    # Ringkasan per unit berdasarkan saldo harian terakhir dalam filter (fallback pekan terakhir).
     unit_cards: list[dict[str, Any]] = []
     total_liquid = ZERO_DECIMAL
     total_floor = ZERO_DECIMAL
@@ -203,8 +272,12 @@ def get_monitoring_overview(
         unit_weeks = [
             w for w in weekly_by_unit[uid] if w["week_end_date"] >= eff_start and w["week_start_date"] <= eff_end
         ] or weekly_by_unit[uid]
+        unit_days = [d for d in daily_by_unit[uid] if eff_start <= d["date"] <= eff_end]
         latest = unit_weeks[-1] if unit_weeks else None
-        liquid = latest["closing_balance"] if latest else ZERO_DECIMAL
+        if unit_days:
+            liquid = unit_days[-1]["closing_balance"]
+        else:
+            liquid = latest["closing_balance"] if latest else ZERO_DECIMAL
         peak = max((w["peak_daily_burn"] for w in unit_weeks), default=ZERO_DECIMAL)
         floor = _money(peak * Decimal(14))
         runway = (
@@ -312,6 +385,74 @@ def get_monitoring_overview(
         for day, vals in sorted(daily_agg.items())
     ]
 
+    monthly_buckets: dict[str, dict[str, Any]] = {}
+    if daily_agg:
+        for day, vals in sorted(daily_agg.items()):
+            pid = day[:7]
+            bucket = monthly_buckets.get(pid)
+            if bucket is None:
+                monthly_buckets[pid] = {
+                    "period_id": pid,
+                    "opening_balance": vals["opening_balance"],
+                    "cash_in": vals["cash_in"],
+                    "cash_out": vals["cash_out"],
+                    "closing_balance": vals["closing_balance"],
+                }
+            else:
+                bucket["cash_in"] += vals["cash_in"]
+                bucket["cash_out"] += vals["cash_out"]
+                bucket["closing_balance"] = vals["closing_balance"]
+    else:
+        for w in weekly_series:
+            pid = str(w["period_id"])
+            w_open = _money(w["opening_balance"])
+            w_in = _money(w["cash_in"])
+            w_out = _money(w["cash_out"])
+            w_close = _money(w["closing_balance"])
+            bucket = monthly_buckets.get(pid)
+            if bucket is None:
+                monthly_buckets[pid] = {
+                    "period_id": pid,
+                    "opening_balance": w_open,
+                    "cash_in": w_in,
+                    "cash_out": w_out,
+                    "closing_balance": w_close,
+                }
+            else:
+                bucket["cash_in"] += w_in
+                bucket["cash_out"] += w_out
+                bucket["closing_balance"] = w_close
+
+    monthly_series = []
+    for pid in sorted(monthly_buckets):
+        item = monthly_buckets[pid]
+        yyyy, mm = pid.split("-", 1) if "-" in pid else (pid, "01")
+        month_label = f"{_MONTH_SHORT_ID.get(mm, mm)} {yyyy}"
+        cash_in_m = _money(item["cash_in"])
+        cash_out_m = _money(item["cash_out"])
+        net_m = _money(cash_in_m - cash_out_m)
+        close_m = _money(item["closing_balance"])
+        month_peaks = [_money(w["peak_daily_burn"]) for w in weekly_series if str(w["period_id"]) == pid]
+        peak_m = max(month_peaks, default=total_peak)
+        runway_m = (
+            (close_m / peak_m).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if peak_m > ZERO_DECIMAL
+            else ZERO_DECIMAL
+        )
+        monthly_series.append(
+            {
+                "period_id": pid,
+                "month_label": month_label,
+                "opening_balance": format_money(item["opening_balance"]),
+                "cash_in": format_money(cash_in_m),
+                "cash_out": format_money(cash_out_m),
+                "net_cash": format_money(net_m),
+                "closing_balance": format_money(close_m),
+                "peak_daily_burn": format_money(peak_m),
+                "runway_days": format_money(runway_m),
+            }
+        )
+
     if daily_series:
         period_in = sum((_money(d["cash_in"]) for d in daily_series), ZERO_DECIMAL)
         period_out = sum((_money(d["cash_out"]) for d in daily_series), ZERO_DECIMAL)
@@ -332,6 +473,9 @@ def get_monitoring_overview(
         "entity_id": entity_id,
         "entity_name": entity_name,
         "is_group": is_group,
+        "entity_level": hierarchy_meta["entity_level"],
+        "parent_entity_id": hierarchy_meta["parent_entity_id"],
+        "has_children": hierarchy_meta["has_children"],
         "as_of": as_of_date,
         "start_date": eff_start,
         "end_date": eff_end,
@@ -347,6 +491,7 @@ def get_monitoring_overview(
             "period_net_cash_idr": format_money(period_net),
         },
         "units": unit_cards,
+        "monthly_series": monthly_series,
         "weekly_series": weekly_series,
         "daily_series": daily_series,
     }
@@ -360,23 +505,44 @@ def get_monitoring_payables(
     entity_id: str,
     status_filter: str = "all",
     search_query: str = "",
+    pg_conn: Any | None = None,
 ) -> dict[str, Any]:
     if status_filter not in ("all", "open", "overdue", "due_7d", "paid"):
         raise ValueError("Filter status tagihan tidak valid.")
 
-    members, entity_name, is_group, _ = _resolve_members(root, company_id, entity_id)
-    _, snap_path = _resolve_companion_paths(root, db_path)
+    members, entity_name, is_group, _, hierarchy_meta = _resolve_members(root, company_id, entity_id)
+    invoice_members = (
+        list(dict.fromkeys([*members, *hierarchy_meta["children"]]))
+        if not is_group and hierarchy_meta["children"]
+        else members
+    )
+    csv_path, snap_path = _resolve_companion_paths(root, db_path)
 
-    as_of_str = "2026-12-06"
+    as_of_str = "2026-12-17"
     raw_invoices: list[dict[str, Any]] = []
     if snap_path is not None:
         snap = _read_cached_json(snap_path)
         raw_invoices = [
-            r for r in snap.get("credit_purchases", []) if r.get("entity_id") in members
+            r for r in snap.get("credit_purchases", []) if r.get("entity_id") in invoice_members
         ]
-        bot_snap_path = root / "verifat-bot" / "examples" / "duckdb_snapshot.json"
-        if bot_snap_path.is_file():
-            as_of_str = str(_read_cached_json(bot_snap_path).get("as_of", as_of_str))
+        if snap.get("as_of"):
+            as_of_str = str(snap["as_of"])
+        else:
+            bot_snap_path = root / "verifat-bot" / "examples" / "duckdb_snapshot.json"
+            if bot_snap_path.is_file():
+                as_of_str = str(_read_cached_json(bot_snap_path).get("as_of", as_of_str))
+    if csv_path is not None:
+        flows_all = _read_cached_daily_flows(csv_path)
+        latest_days = [max(flows_all[u]) for u in invoice_members if flows_all.get(u)]
+        if latest_days:
+            as_of_str = max(latest_days)
+    if pg_conn is not None:
+        from web.backend.services.bot_bridge import list_approved_draft_invoices
+
+        existing_ids = {(r.get("entity_id"), r.get("invoice_id")) for r in raw_invoices}
+        for approved in list_approved_draft_invoices(pg_conn, company_id, invoice_members):
+            if (approved["entity_id"], approved["invoice_id"]) not in existing_ids:
+                raw_invoices.append(approved)
     as_of_date = date.fromisoformat(as_of_str)
 
     enriched: list[dict[str, Any]] = []
@@ -451,7 +617,7 @@ def get_monitoring_payables(
         filtered.append(inv)
 
     monthly_spend_ap: list[dict[str, str]] = []
-    with duckdb.connect(str(db_path), read_only=True) as conn:
+    with duckdb_read_guard(db_path), duckdb.connect(str(db_path), read_only=True) as conn:
         rows = conn.execute(
             """
             SELECT period_id, SUM(total_spend), SUM(open_ap_amount), SUM(overdue_ap_amount)
@@ -479,6 +645,9 @@ def get_monitoring_payables(
         "entity_id": entity_id,
         "entity_name": entity_name,
         "is_group": is_group,
+        "entity_level": hierarchy_meta["entity_level"],
+        "parent_entity_id": hierarchy_meta["parent_entity_id"],
+        "has_children": hierarchy_meta["has_children"],
         "as_of": as_of_str,
         "status_filter": status_filter,
         "search_query": search_query.strip(),

@@ -1,0 +1,272 @@
+{
+  "schema_version": "group-consolidation-map/1",
+  "company_id": "induk_group_01",
+  "group_chart_version": "1.0.0",
+  "fat_reports": [
+    "Laba Rugi",
+    "Arus Kas",
+    "Neraca",
+    "Pajak",
+    "Proyeksi Kas"
+  ],
+  "canonical_accounts": [
+    {
+      "group_account_code": "GRP-1100",
+      "group_account_name": "Kas dan Setara Kas",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-1120",
+      "group_account_name": "Piutang Usaha Pihak Ketiga",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-1290",
+      "group_account_name": "Piutang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-1130",
+      "group_account_name": "Persediaan dan Aset Lancar Lainnya",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-1200",
+      "group_account_name": "Aset Tetap Neto",
+      "statement_category": "neraca",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-2110",
+      "group_account_name": "Utang Usaha Pihak Ketiga",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-2190",
+      "group_account_name": "Utang Antar-Unit (Intercompany)",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-2120",
+      "group_account_name": "Utang Pajak",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-2200",
+      "group_account_name": "Liabilitas Jangka Panjang",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-3100",
+      "group_account_name": "Modal Disetor",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-3200",
+      "group_account_name": "Saldo Laba Ditahan",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-3300",
+      "group_account_name": "Laba Periode Berjalan",
+      "statement_category": "neraca",
+      "normal_sign": "credit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "GRP-4100",
+      "group_account_name": "Pendapatan Usaha Pihak Ketiga",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-4900",
+      "group_account_name": "Pendapatan Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-5100",
+      "group_account_name": "Beban Pokok Pendapatan",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-5900",
+      "group_account_name": "Beban Pokok Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6100",
+      "group_account_name": "Beban Gaji dan Tunjangan Tetap",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6200",
+      "group_account_name": "Beban Sewa dan Utilitas",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6300",
+      "group_account_name": "Beban Penyusutan dan Amortisasi",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6400",
+      "group_account_name": "Beban Pemasaran dan Operasional Umum",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-6900",
+      "group_account_name": "Beban Jasa Antar-Unit (Intercompany)",
+      "statement_category": "laba_rugi",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "GRP-7100",
+      "group_account_name": "Beban dan Cadangan Pajak",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CF-CFO",
+      "group_account_name": "Arus Kas dari Aktivitas Operasi",
+      "statement_category": "arus_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CF-CFI",
+      "group_account_name": "Arus Kas dari Aktivitas Investasi",
+      "statement_category": "arus_kas",
+      "normal_sign": "negative",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CF-CFF",
+      "group_account_name": "Arus Kas dari Aktivitas Pendanaan",
+      "statement_category": "arus_kas",
+      "normal_sign": "negative",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CF-TAXWC",
+      "group_account_name": "Perubahan Modal Kerja dan Pajak",
+      "statement_category": "arus_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CP-OPEN",
+      "group_account_name": "Saldo Kas Awal Proyeksi",
+      "statement_category": "proyeksi_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "CP-IN",
+      "group_account_name": "Proyeksi Penerimaan Kas",
+      "statement_category": "proyeksi_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CP-OUT",
+      "group_account_name": "Proyeksi Pengeluaran Kas",
+      "statement_category": "proyeksi_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "CP-FLR",
+      "group_account_name": "Lantai Kas 14 Hari",
+      "statement_category": "proyeksi_kas",
+      "normal_sign": "positive",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "TX-EBT",
+      "group_account_name": "Laba Sebelum Pajak",
+      "statement_category": "pajak",
+      "normal_sign": "positive",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "TX-PPH",
+      "group_account_name": "Estimasi Beban PPh Badan",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "TX-RESERVE",
+      "group_account_name": "Cadangan Utang Pajak Penghasilan",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "ending_balance"
+    },
+    {
+      "group_account_code": "TX-PPN-OUT",
+      "group_account_name": "PPN Keluaran",
+      "statement_category": "pajak",
+      "normal_sign": "credit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "TX-PPN-IN",
+      "group_account_name": "PPN Masukan",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    },
+    {
+      "group_account_code": "TX-TTC",
+      "group_account_name": "Komitmen Kas Pajak Periode Berikutnya",
+      "statement_category": "pajak",
+      "normal_sign": "debit",
+      "aggregation_rule": "sum"
+    }
+  ],
+  "lifecycle": {
+    "status": "approved",
+    "version": "1.0.0",
+    "approved_by": "finance_director",
+    "effective_from": "2026-01-01"
+  }
+}

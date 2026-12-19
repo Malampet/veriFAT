@@ -2,20 +2,30 @@ import type {
   CorrectionItem,
   FindingCandidate,
   FindingPriority,
+  PeriodProgressMeta,
   ReportRow,
   ReportSection,
   SectionKey,
 } from "../api/types";
-import type { AnalystSubTab, AppState, ComparatorKey } from "../state";
+import {
+  CHEVRON_TOGGLE_SVG,
+  bindContextSummaryCard,
+  renderContextSummaryCardHtml,
+  type ContextSummaryHandlers,
+} from "../components/context_summary_card";
+import { bindDrilldownDrawer, renderDrilldownDrawerHtml } from "../components/drilldown_drawer";
+import { renderAnalystSkeleton } from "../components/skeleton";
+import type { AnalystSubTab, AppState, ComparatorKey, OpenPeriodBasis } from "../state";
 import { hasPerm } from "../state";
-import { esc, fmtMoney, fmtValue, isHigherBetter, versusClass } from "../utils/format";
+import { esc, fmtCompactPercent, fmtDateId, fmtMoney, fmtValue, isHigherBetter, parseNumeric, versusClass } from "../utils/format";
 import { type ChecksHandlers, renderChecksSection } from "./checks";
 import { type SimulationHandlers, renderSimulationSection } from "./simulation";
 
-export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers {
+export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers, ContextSummaryHandlers {
   onReloadWorkspace: (forceDiscard?: boolean) => Promise<void>;
   onSelectSubTab: (sub: AnalystSubTab) => void;
   onSelectComparator: (cmp: ComparatorKey) => void;
+  onSelectOpenPeriodBasis?: (basis: OpenPeriodBasis) => void;
   onSelectRow: (rowKey: string) => void;
   onOpenAnalystDrawer: () => void;
   onCloseAnalystDrawer: () => void;
@@ -27,14 +37,18 @@ export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers {
   onUpdateCandidate: (section: SectionKey, idx: number, patch: Partial<FindingCandidate>) => void;
   onAnalyzeFindings: (section: SectionKey | null) => Promise<void>;
   onSaveDraft: () => Promise<void>;
+  onOpenDrilldown?: (accountKey: string) => Promise<void>;
+  onCloseDrilldown?: () => void;
+  onUpdateCloseStep?: (targetEntity: string, stepKey: string, nextStatus: "pending" | "done") => Promise<void>;
+  onToggleCloseChecklist?: (collapsed: boolean) => void;
 }
 
 const REPORT_SECTION_TABS: Array<{ key: AnalystSubTab; label: string }> = [
   { key: "Laba_Rugi", label: "Laba Rugi" },
   { key: "Arus_Kas", label: "Arus Kas" },
-  { key: "Proyeksi_Kas", label: "Proyeksi Kas" },
   { key: "Neraca", label: "Neraca" },
   { key: "Pajak", label: "Pajak" },
+  { key: "Proyeksi_Kas", label: "Proyeksi Kas" },
 ];
 
 const NERACA_FALLBACK_LABELS: Record<string, string> = {
@@ -103,29 +117,77 @@ function ensureFourCandidates(list: FindingCandidate[] | undefined): FindingCand
   return out;
 }
 
+function renderOpenPeriodBannerHtml(pp: PeriodProgressMeta | undefined): string {
+  if (!pp || !pp.is_open) return "";
+  const pct = Math.min(100, Math.max(0, Math.round((Number(pp.progress_ratio) || 0) * 100)));
+  const asOfText = fmtDateId(pp.as_of);
+  return `
+    <div class="open-period-banner" id="analyst-open-period-banner" role="status">
+      <div class="open-period-banner-main">
+        <div class="open-period-banner-title">
+          <span class="badge is-warn">Sementara (${esc(pp.mode)})</span>
+          <span>Periode Belum Tutup Buku s.d. ${esc(asOfText)}</span>
+        </div>
+        <p class="open-period-banner-sub">${esc(pp.message || "Aktual berjalan dibandingkan secara adil dengan target pro-rata. Terbitan resmi terkunci hingga tutup buku.")}</p>
+      </div>
+      <div class="open-period-progress" aria-label="Progres hari periode berjalan">
+        <div class="open-period-progress-meta">
+          <span>${esc(pp.mode)} Berjalan</span>
+          <span>${pp.elapsed_days}/${pp.total_days} hari (${pct}%)</span>
+        </div>
+        <div class="open-period-bar">
+          <div class="open-period-bar-fill" style="width:${pct}%;"></div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function getColumnDefsForComparator(
   section: ReportSection,
   cmp: ComparatorKey,
   priorLabel: string,
+  pp?: PeriodProgressMeta,
+  openBasis: OpenPeriodBasis = "prorata",
 ): Array<{ key: string; label: string; isVersus: boolean; isPct?: boolean; pctUnitKey?: keyof ReportRow }> {
   const colMeta = new Map(section.columns.map((c) => [c.key, c]));
   const isVs = (key: string, fallback: boolean): boolean => colMeta.get(key)?.is_versus ?? fallback;
+  const useProrata = Boolean(pp?.is_open && openBasis === "prorata");
+  const modeTag = pp?.is_open ? ` (${pp.mode})` : "";
 
   if (section.key === "Ringkasan_Grup") {
     return [{ key: "value", label: "Nilai (Rp)", isVersus: false }];
   }
 
   if (cmp === "BvA") {
+    if (useProrata) {
+      return [
+        { key: "value", label: `Aktual${modeTag}`, isVersus: isVs("value", false) },
+        { key: "prorata_budget", label: "Anggaran Pro-Rata", isVersus: false },
+        { key: "prorata_bva", label: "BvA Pro-Rata", isVersus: true },
+        { key: "prorata_bva_pct", label: "BvA (%)", isVersus: true, isPct: true, pctUnitKey: "bva_pct_unit" },
+        { key: "eac", label: "Estimasi Akhir (EAC)", isVersus: false },
+      ];
+    }
     return [
-      { key: "value", label: "Aktual", isVersus: isVs("value", false) },
+      { key: "value", label: `Aktual${modeTag}`, isVersus: isVs("value", false) },
       { key: "budget", label: "Anggaran", isVersus: isVs("budget", false) },
       { key: "delta", label: "BvA", isVersus: isVs("delta", true) },
       { key: "bva_pct", label: "BvA (%)", isVersus: isVs("bva_pct", true), isPct: true, pctUnitKey: "bva_pct_unit" },
     ];
   }
   if (cmp === "FvA") {
+    if (useProrata) {
+      return [
+        { key: "value", label: `Aktual${modeTag}`, isVersus: isVs("value", false) },
+        { key: "prorata_forecast", label: "Prakiraan Pro-Rata", isVersus: false },
+        { key: "prorata_fva", label: "FvA Pro-Rata", isVersus: true },
+        { key: "prorata_fva_pct", label: "FvA (%)", isVersus: true, isPct: true, pctUnitKey: "fva_pct_unit" },
+        { key: "eac", label: "Estimasi Akhir (EAC)", isVersus: false },
+      ];
+    }
     return [
-      { key: "value", label: "Aktual", isVersus: isVs("value", false) },
+      { key: "value", label: `Aktual${modeTag}`, isVersus: isVs("value", false) },
       { key: "forecast", label: "Prakiraan", isVersus: isVs("forecast", false) },
       { key: "fva", label: "FvA", isVersus: isVs("fva", true) },
       { key: "fva_pct", label: "FvA (%)", isVersus: isVs("fva_pct", true), isPct: true, pctUnitKey: "fva_pct_unit" },
@@ -215,7 +277,9 @@ function renderStandardFatTable(
     `;
   }
 
-  const cols = getColumnDefsForComparator(section, state.comparator, priorLabel);
+  const pp = state.workspace?.report.period_progress;
+  const isOpenPeriod = Boolean(pp?.is_open);
+  const cols = getColumnDefsForComparator(section, state.comparator, priorLabel, pp, state.openPeriodBasis);
   const neraca3p = section.key === "Neraca" ? state.workspace?.report.comparison?.neraca_3p : undefined;
   const hasFiling = section.key === "Pajak";
 
@@ -255,13 +319,20 @@ function renderStandardFatTable(
       return `
         <tr class="${isTotal ? "is-total " : ""}${isSel ? "is-selected" : ""}">
           <th scope="row" class="sticky-col">
-            <button type="button" class="row-btn" data-select-row="${esc(row.key)}">
-              <span class="row-btn-main">
-                <span>${esc(row.label)}</span>
-                <span class="row-sub">${esc(row.key)}${hasNote ? " | Ada catatan" : ""}</span>
-              </span>
-              <span class="row-chevron" aria-hidden="true">&#8250;</span>
-            </button>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <button type="button" class="row-btn" data-select-row="${esc(row.key)}" style="flex:1;">
+                <span class="row-btn-main">
+                  <span>${esc(row.label)}</span>
+                  <span class="row-sub">${esc(row.key)}${hasNote ? " | Ada catatan" : ""}${isOpenPeriod && row.is_provisional_accrual ? `<span class="provisional-tag">Estimasi Sementara</span>` : ""}</span>
+                </span>
+                <span class="row-chevron" aria-hidden="true">&#8250;</span>
+              </button>
+              ${
+                section.key === "Laba_Rugi" || section.key === "Arus_Kas"
+                  ? `<button type="button" class="btn" style="padding:2px 8px; font-size:0.72rem; min-height:24px;" data-drilldown-key="${esc(row.key)}">Telusuri</button>`
+                  : ""
+              }
+            </div>
           </th>
           ${cells}
           ${filingCell}
@@ -489,116 +560,94 @@ export function syncAnalystDrawerDom(
   return true;
 }
 
-export function renderAnalystView(
-  slot: HTMLElement,
-  state: AppState,
-  handlers: AnalystHandlers,
-): void {
-  if (state.workLoading && !state.workspace) {
-    slot.innerHTML = `<div class="state-box" role="status"><p>Memuat kertas kerja 5 Laporan FAT, buku besar, dan draf analis...</p></div>`;
-    return;
-  }
+export function syncCloseChecklistCollapseDom(collapsed: boolean): boolean {
+  const card = document.getElementById("card-close-checklist");
+  const btn = document.getElementById("btn-toggle-close-checklist");
+  const body = document.getElementById("close-checklist-body");
+  if (!card || !btn || !body) return false;
+  card.classList.toggle("is-collapsed", collapsed);
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  body.setAttribute("aria-hidden", String(collapsed));
+  const label = collapsed ? "Buka Daftar Periksa Tutup Buku" : "Lipat Daftar Periksa Tutup Buku";
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  return true;
+}
 
-  if (state.workError && !state.workspace) {
-    slot.innerHTML = `
-      <div class="state-box" role="alert">
-        <p>${esc(state.workError)}</p>
-        <button type="button" class="btn btn-primary" id="btn-work-retry">Coba Muat Ulang</button>
-      </div>
-    `;
-    slot.querySelector("#btn-work-retry")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
-    return;
-  }
-
+export function syncContextSummarySlotDom(state: AppState, handlers: AnalystHandlers): boolean {
+  const host = document.getElementById("analyst-ctx-summary-slot");
   const work = state.workspace;
-  const draft = state.draft;
-  if (!work || !draft) {
-    slot.innerHTML = `<div class="state-box"><p>Belum ada data ruang kerja untuk periode ini.</p></div>`;
-    return;
-  }
+  if (!host || !work) return false;
+  const section = work.report.sections.find((s) => s.key === state.analystSubTab);
+  if (!section) return false;
+  host.innerHTML = renderContextSummaryCardHtml(state, section.title);
+  bindContextSummaryCard(host, state, handlers);
+  return true;
+}
 
-  const canEdit = hasPerm(state, "edit");
-  const hasGroupSummary = work.report.sections.some((s) => s.key === "Ringkasan_Grup");
-  const subTabs: Array<{ key: AnalystSubTab; label: string }> = [
-    ...(hasGroupSummary ? [{ key: "Ringkasan_Grup" as AnalystSubTab, label: "Ringkasan Grup" }] : []),
-    ...REPORT_SECTION_TABS,
-    { key: "Analisis_Pendukung", label: "Analisis Pendukung" },
-    { key: "Simulasi", label: "Simulasi What-If" },
-    { key: "Pemeriksaan", label: "Rekonsiliasi Laporan" },
-  ];
+function replayMotionClass(el: HTMLElement, cls: string): void {
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
 
-  const isFatTableTab =
-    state.analystSubTab !== "Simulasi" &&
-    state.analystSubTab !== "Pemeriksaan" &&
-    state.analystSubTab !== "Analisis_Pendukung";
+export function syncAnalystComparatorDom(state: AppState, handlers: AnalystHandlers): boolean {
+  const stage = document.getElementById("analyst-table-stage");
+  const work = state.workspace;
+  if (!stage || !work) return false;
+  const section =
+    work.report.sections.find((s) => s.key === state.analystSubTab) ?? work.report.sections[0];
+  if (!section) return false;
+  const priorLabel = work.report.comparison?.flow_prior_label ?? "Periode Lalu";
 
-  const conflictHtml = state.conflict409
-    ? `<div class="feedback-banner is-error" role="alert">
-        <span><strong>Konflik Revisi (HTTP 409):</strong> ${esc(state.conflict409)} Suntingan Anda di layar tetap dipertahankan.</span>
-        <button type="button" class="btn btn-warn" id="btn-reload-conflict">Muat Ulang Revisi Terbaru</button>
-      </div>`
-    : "";
-
-  const statusBadge =
-    work.report.status === "ready"
-      ? `<span class="badge is-ok">Siap</span>`
-      : work.report.status === "blocked_mismatch"
-        ? `<span class="badge is-danger">Tertahan: Selisih Konsolidasi</span>`
-        : `<span class="badge is-warn">Data Belum Lengkap</span>`;
-
-  const actionToolbar = `
-    <div class="tonal-card">
-      <div class="card-head" style="margin-bottom:0;">
-        <div class="analyst-toolbar-meta">
-          <span class="badge">Revisi ${work.revision}</span>
-          ${statusBadge}
-          ${state.draftDirty ? `<span class="badge is-warn">Belum tersimpan</span>` : `<span class="badge">Tersimpan</span>`}
-          ${!canEdit ? `<span class="badge">Mode Baca Saja</span>` : ""}
-        </div>
-        <div class="analyst-toolbar-actions">
-          ${canEdit ? `<button type="button" class="btn btn-primary" id="btn-save-draft" ${Boolean(state.conflict409) ? "disabled" : ""}>Simpan Draf</button>` : ""}
-          ${isFatTableTab ? `<button type="button" class="btn" id="btn-open-analyst-drawer">Inspeksi</button>` : ""}
-          <button type="button" class="btn" id="btn-reload-work">Muat Ulang</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  const subTabsHtml = `
-    <div class="seg-scroll-rail" style="margin-bottom:16px;">
-      <div class="seg-group" role="tablist" aria-label="Sub-tab Ruang Analis">
-        ${subTabs
-          .map(
-            (t) =>
-              `<button type="button" role="tab" class="seg-btn" data-an-sub="${t.key}" aria-selected="${state.analystSubTab === t.key}">${esc(t.label)}</button>`,
-          )
-          .join("")}
-      </div>
-    </div>
-  `;
-
-  slot.innerHTML = `
-    ${conflictHtml}
-    ${actionToolbar}
-    ${subTabsHtml}
-    <div id="analyst-body-slot"></div>
-  `;
-
-  slot.querySelector("#btn-save-draft")?.addEventListener("click", () => void handlers.onSaveDraft());
-  slot.querySelector("#btn-reload-work")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
-  slot.querySelector("#btn-reload-conflict")?.addEventListener("click", () => void handlers.onReloadWorkspace(true));
-  slot.querySelector("#btn-open-analyst-drawer")?.addEventListener("click", () => handlers.onOpenAnalystDrawer());
-  slot.querySelectorAll<HTMLButtonElement>("[data-an-sub]").forEach((btn) => {
-    btn.addEventListener("click", () => handlers.onSelectSubTab(btn.dataset.anSub as AnalystSubTab));
+  document.querySelectorAll<HTMLButtonElement>("[data-cmp]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.cmp === state.comparator));
   });
 
-  const activeSubBtn = slot.querySelector<HTMLButtonElement>('[data-an-sub][aria-selected="true"]');
-  if (activeSubBtn && typeof activeSubBtn.scrollIntoView === "function") {
-    activeSubBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+  const basisWrap = document.getElementById("open-period-basis-wrap");
+  if (basisWrap) {
+    const showBasis =
+      Boolean(work.report.period_progress?.is_open) &&
+      (state.comparator === "BvA" || state.comparator === "FvA");
+    basisWrap.style.display = showBasis ? "" : "none";
   }
+  document.querySelectorAll<HTMLButtonElement>("[data-open-basis]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.openBasis === state.openPeriodBasis));
+  });
 
-  const bodySlot = slot.querySelector<HTMLElement>("#analyst-body-slot");
-  if (!bodySlot) return;
+  stage.innerHTML = renderStandardFatTable(section, state, priorLabel);
+  replayMotionClass(stage, "is-table-swap");
+
+  stage.querySelectorAll<HTMLButtonElement>("[data-select-row]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const rk = btn.dataset.selectRow;
+      if (rk) handlers.onSelectRow(rk);
+    });
+  });
+
+  bindDrilldownDrawer(stage, handlers.onOpenDrilldown, handlers.onCloseDrilldown);
+
+  const activeCmpBtn = document.querySelector<HTMLButtonElement>('[data-cmp][aria-pressed="true"]');
+  if (activeCmpBtn && typeof activeCmpBtn.scrollIntoView === "function") {
+    activeCmpBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
+  return true;
+}
+
+function renderAnalystBodySlot(
+  bodySlot: HTMLElement,
+  state: AppState,
+  handlers: AnalystHandlers,
+  animate = false,
+): void {
+  const work = state.workspace;
+  const draft = state.draft;
+  if (!work || !draft) return;
+
+  const canEdit = hasPerm(state, "edit");
+  if (animate) {
+    replayMotionClass(bodySlot, "is-tab-swap");
+  }
 
   if (state.analystSubTab === "Simulasi") {
     renderSimulationSection(bodySlot, state, handlers);
@@ -609,6 +658,67 @@ export function renderAnalystView(
     renderChecksSection(bodySlot, state, handlers);
     return;
   }
+
+const ANALYST_VALUE_LABELS: Record<string, string> = {
+  net_revenue: "Pendapatan Bersih",
+  variable_cost: "Biaya Variabel (HPP)",
+  fixed_operating_cost: "Beban Operasional Tetap",
+  linear_trend: "Tren Linier",
+  ets_damped: "Pemulusan Eksponensial",
+  holt_winters: "Holt-Winters",
+  moving_average: "Rata-rata Bergerak",
+  base: "Dasar",
+  upside: "Optimistis",
+  downside: "Konservatif",
+  matched: "Cocok (Rp 0)",
+  mismatch: "Selisih",
+  fnb_hospitality: "Kuliner & Perhotelan",
+  retail_trading: "Perdagangan Ritel",
+  services_b2b: "Jasa B2B",
+  logistics_distribution: "Logistik & Distribusi",
+  property_leasing: "Properti & Sewa",
+  manufacturing_light: "Manufaktur Ringan",
+  agriculture_processing: "Agribisnis & Olahan",
+  digital_commerce: "Niaga Digital",
+  healthcare_clinic: "Kesehatan & Klinik",
+  other_sector: "Sektor Lainnya",
+};
+
+function formatAnalystCell(
+  rawCell: string | null,
+  colHeader: string,
+  colIdx: number,
+  columns: string[],
+  row: Array<string | null>,
+): string {
+  if (rawCell === null || rawCell === "") return "n.a.";
+  const mapped = ANALYST_VALUE_LABELS[rawCell];
+  if (mapped) return mapped;
+
+  const hasUnitCol = columns[2] === "Satuan";
+  const unitTag = hasUnitCol ? (row[2] ?? "") : "";
+  const isRpCol = /\(Rp\)/i.test(colHeader) || (hasUnitCol && unitTag === "Rp" && colIdx >= 3);
+  if (isRpCol) {
+    return fmtMoney(rawCell);
+  }
+  const isPctCol = /\(%\)|poin persentase/i.test(colHeader);
+  if (isPctCol) {
+    return fmtCompactPercent(rawCell);
+  }
+  const isDaysHeader = /\(hari\)/i.test(colHeader);
+  if (isDaysHeader || (hasUnitCol && unitTag === "hari" && colIdx >= 3)) {
+    const n = parseNumeric(rawCell);
+    if (n !== null) {
+      const formatted = n.toFixed(1).replace(".", ",");
+      return isDaysHeader ? `${formatted} hari` : formatted;
+    }
+  }
+  if (colHeader === "R2") {
+    const n = parseNumeric(rawCell);
+    if (n !== null) return n.toFixed(4).replace(".", ",");
+  }
+  return rawCell;
+}
 
   if (state.analystSubTab === "Analisis_Pendukung") {
     const tables = work.report.analyst_tables ?? [];
@@ -633,7 +743,7 @@ export function renderAnalystView(
                           (r) =>
                             `<tr>${r
                               .map((cell, idx) => {
-                                const text = cell === null || cell === "" ? "n.a." : cell;
+                                const text = formatAnalystCell(cell, tbl.columns[idx] ?? "", idx, tbl.columns, r);
                                 const naCls = text === "n.a." ? "val-na" : "";
                                 return idx === 0
                                   ? `<th scope="row">${esc(text)}</th>`
@@ -681,29 +791,59 @@ export function renderAnalystView(
     .map((r) => ({ key: r.key, label: `${r.label} (${fmtValue(r.value, r.unit)})` }));
   const isAnalyzingAny = state.analyzingFindings || state.analyzingAllFindings;
 
+  const pp = work.report.period_progress;
+  const isOpenPeriod = Boolean(pp?.is_open);
+  const isPnlCashOnlyBranch =
+    work.report.reporting_scope === "pnl_cash_only" &&
+    (section.key === "Neraca" || section.key === "Pajak");
+  const showOpenBasisToggle =
+    !isPnlCashOnlyBranch && showCmpSelector && isOpenPeriod && (state.comparator === "BvA" || state.comparator === "FvA");
+
+  const tableStageInnerHtml = isPnlCashOnlyBranch
+    ? `<div class="state-box" id="analyst-parent-consolidated-box" role="status">
+         <p><strong>Dikonsolidasikan pada Unit Induk${work.report.parent_entity_name ? ` (${esc(work.report.parent_entity_name)})` : ""}</strong></p>
+         <p class="subline" style="margin:6px 0 0 0;">Cabang ini menggunakan cakupan Laba Rugi dan Kas. Posisi ${section.key === "Neraca" ? "Neraca" : "estimasi Pajak"} dicatat dan dikonsolidasikan secara terpusat pada Unit Induk.</p>
+       </div>`
+    : renderStandardFatTable(section, state, priorLabel);
+
   bodySlot.innerHTML = `
+    <div id="analyst-ctx-summary-slot">${renderContextSummaryCardHtml(state, section.title)}</div>
+    ${renderOpenPeriodBannerHtml(pp)}
+
     <article class="card">
       <div class="card-head">
         <div>
           <h2>${esc(section.title)}</h2>
-          <p class="subline">Pilih baris akun untuk menambah catatan penjelasan atau mengusulkan koreksi saldo.</p>
+          <p class="subline">${isPnlCashOnlyBranch ? "Cakupan laporan cabang ini terfokus pada Laba Rugi dan Kas." : "Pilih baris akun untuk menambah catatan penjelasan atau mengusulkan koreksi saldo."}</p>
         </div>
         ${
-          showCmpSelector
-            ? `<div class="seg-scroll-rail">
-                <div class="seg-group" role="group" aria-label="Pemilih kolom pembanding aktif">
-                  ${cmpButtons
-                    .map(
-                      (b) =>
-                        `<button type="button" class="seg-btn" data-cmp="${b.key}" aria-pressed="${state.comparator === b.key}">${esc(b.label)}</button>`,
-                    )
-                    .join("")}
+          showCmpSelector && !isPnlCashOnlyBranch
+            ? `<div class="analyst-cmp-controls">
+                ${
+                  isOpenPeriod
+                    ? `<div id="open-period-basis-wrap" class="seg-group open-period-basis-group" role="group" aria-label="Basis perbandingan periode berjalan" style="${showOpenBasisToggle ? "" : "display:none;"}">
+                        <button type="button" class="seg-btn" data-open-basis="prorata" aria-pressed="${state.openPeriodBasis === "prorata"}">Pro-Rata Berjalan</button>
+                        <button type="button" class="seg-btn" data-open-basis="full" aria-pressed="${state.openPeriodBasis === "full"}">Periode Penuh</button>
+                      </div>`
+                    : ""
+                }
+                <div class="seg-scroll-rail">
+                  <div class="seg-group" role="group" aria-label="Pemilih kolom pembanding aktif">
+                    ${cmpButtons
+                      .map(
+                        (b) =>
+                          `<button type="button" class="seg-btn" data-cmp="${b.key}" aria-pressed="${state.comparator === b.key}">${esc(b.label)}</button>`,
+                      )
+                      .join("")}
+                  </div>
                 </div>
               </div>`
             : ""
         }
       </div>
-      ${renderStandardFatTable(section, state, priorLabel)}
+      <div id="analyst-table-stage" class="analyst-table-stage">
+        ${tableStageInnerHtml}
+      </div>
     </article>
 
     <article class="card">
@@ -794,9 +934,26 @@ export function renderAnalystView(
     </aside>
   `;
 
+  bindContextSummaryCard(bodySlot, state, handlers);
+
   bodySlot.querySelectorAll<HTMLButtonElement>("[data-cmp]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onSelectComparator(btn.dataset.cmp as ComparatorKey));
   });
+
+  bodySlot.querySelectorAll<HTMLButtonElement>("[data-open-basis]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextBasis = btn.dataset.openBasis as OpenPeriodBasis;
+      if (!nextBasis) return;
+      if (handlers.onSelectOpenPeriodBasis) {
+        handlers.onSelectOpenPeriodBasis(nextBasis);
+      } else {
+        state.openPeriodBasis = nextBasis;
+        syncAnalystComparatorDom(state, handlers);
+      }
+    });
+  });
+
+  bindDrilldownDrawer(bodySlot, handlers.onOpenDrilldown, handlers.onCloseDrilldown);
 
   const activeCmpBtn = bodySlot.querySelector<HTMLButtonElement>('[data-cmp][aria-pressed="true"]');
   if (activeCmpBtn && typeof activeCmpBtn.scrollIntoView === "function") {
@@ -853,4 +1010,242 @@ export function renderAnalystView(
       handlers.onUpdateCandidate(section.key, Number(idxStr), { [field]: inp.value });
     });
   });
+}
+
+export function syncAnalystSubTabDom(state: AppState, handlers: AnalystHandlers): boolean {
+  const bodySlot = document.getElementById("analyst-body-slot");
+  if (!bodySlot || !state.workspace || !state.draft) return false;
+
+  document.querySelectorAll<HTMLButtonElement>("[data-an-sub]").forEach((btn) => {
+    const active = btn.dataset.anSub === state.analystSubTab;
+    btn.setAttribute("aria-selected", String(active));
+    if (active && typeof btn.scrollIntoView === "function") {
+      btn.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  });
+
+  const isFatTableTab =
+    state.analystSubTab !== "Simulasi" &&
+    state.analystSubTab !== "Pemeriksaan" &&
+    state.analystSubTab !== "Analisis_Pendukung";
+  const drawerBtn = document.getElementById("btn-open-analyst-drawer");
+  if (drawerBtn) {
+    drawerBtn.style.display = isFatTableTab ? "" : "none";
+  }
+
+  renderAnalystBodySlot(bodySlot, state, handlers, true);
+  return true;
+}
+
+export function renderAnalystView(
+  slot: HTMLElement,
+  state: AppState,
+  handlers: AnalystHandlers,
+): void {
+  if (state.workLoading && !state.workspace) {
+    slot.innerHTML = renderAnalystSkeleton();
+    return;
+  }
+
+  if (state.workError && !state.workspace) {
+    slot.innerHTML = `
+      <div class="state-box" role="alert">
+        <p>${esc(state.workError)}</p>
+        <button type="button" class="btn btn-primary" id="btn-work-retry">Coba Muat Ulang</button>
+      </div>
+    `;
+    slot.querySelector("#btn-work-retry")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
+    return;
+  }
+
+  const work = state.workspace;
+  const draft = state.draft;
+  if (!work || !draft) {
+    slot.innerHTML = `<div class="state-box"><p>Belum ada data ruang kerja untuk periode ini.</p></div>`;
+    return;
+  }
+
+  const canEdit = hasPerm(state, "edit");
+  const hasGroupSummary = work.report.sections.some((s) => s.key === "Ringkasan_Grup");
+  const isBranchParentMatrix = Boolean(work.report.has_children && !hasGroupSummary);
+  const subTabs: Array<{ key: AnalystSubTab; label: string }> = [
+    ...(hasGroupSummary
+      ? [{ key: "Ringkasan_Grup" as AnalystSubTab, label: isBranchParentMatrix ? "Kontribusi Cabang" : "Ringkasan Grup" }]
+      : []),
+    ...REPORT_SECTION_TABS,
+    { key: "Analisis_Pendukung", label: "Analisis Pendukung" },
+    { key: "Simulasi", label: "Simulasi What-If" },
+    { key: "Pemeriksaan", label: "Rekonsiliasi Laporan" },
+  ];
+
+  const isFatTableTab =
+    state.analystSubTab !== "Simulasi" &&
+    state.analystSubTab !== "Pemeriksaan" &&
+    state.analystSubTab !== "Analisis_Pendukung";
+
+  const conflictHtml = state.conflict409
+    ? `<div class="feedback-banner is-error" role="alert">
+        <span><strong>Konflik Revisi (HTTP 409):</strong> ${esc(state.conflict409)} Suntingan Anda di layar tetap dipertahankan.</span>
+        <button type="button" class="btn btn-warn" id="btn-reload-conflict">Muat Ulang Revisi Terbaru</button>
+      </div>`
+    : "";
+
+  const statusBadge =
+    work.report.status === "ready"
+      ? `<span class="badge is-ok">Siap</span>`
+      : work.report.status === "blocked_mismatch"
+        ? `<span class="badge is-danger">Tertahan: Selisih Konsolidasi</span>`
+        : `<span class="badge is-warn">Data Belum Lengkap</span>`;
+
+  const actionToolbar = `
+    <div class="tonal-card">
+      <div class="card-head" style="margin-bottom:0;">
+        <div class="analyst-toolbar-meta">
+          <span class="badge">Revisi ${work.revision}</span>
+          ${statusBadge}
+          ${work.report.reporting_scope === "pnl_cash_only" ? `<span class="badge" id="badge-scope-pnl-cash">Cakupan: Laba Rugi dan Kas</span>` : ""}
+          ${work.report.has_children ? `<span class="badge is-accent" id="badge-unit-subconsol">Sub-Konsolidasi Unit</span>` : ""}
+          ${state.draftDirty ? `<span class="badge is-warn">Belum tersimpan</span>` : `<span class="badge">Tersimpan</span>`}
+          ${!canEdit ? `<span class="badge">Mode Baca Saja</span>` : ""}
+        </div>
+        <div class="analyst-toolbar-actions">
+          ${canEdit ? `<button type="button" class="btn btn-primary" id="btn-save-draft" ${Boolean(state.conflict409) ? "disabled" : ""}>Simpan Draf</button>` : ""}
+          <button type="button" class="btn" id="btn-open-analyst-drawer" style="${isFatTableTab ? "" : "display:none;"}">Inspeksi</button>
+          <button type="button" class="btn" id="btn-reload-work">Muat Ulang</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const subTabsHtml = `
+    <div class="seg-scroll-rail" style="margin-bottom:16px;">
+      <div class="seg-group" role="tablist" aria-label="Sub-tab Ruang Analis">
+        ${subTabs
+          .map(
+            (t) =>
+              `<button type="button" role="tab" class="seg-btn" data-an-sub="${t.key}" aria-selected="${state.analystSubTab === t.key}">${esc(t.label)}</button>`,
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+
+  const closeBoardHtml = (() => {
+    const cc = state.closeChecklist;
+    if (!cc || cc.units.length === 0) return "";
+    const canApproveClose = hasPerm(state, "approve") && !state.session?.is_demo;
+    const ccCollapsed = state.closeChecklistCollapsed;
+    const ccToggleLabel = ccCollapsed ? "Buka Daftar Periksa Tutup Buku" : "Lipat Daftar Periksa Tutup Buku";
+    return `
+      <article class="card close-checklist-card ${ccCollapsed ? "is-collapsed" : ""}" id="card-close-checklist" style="margin-bottom:16px;">
+        <div class="card-head">
+          <div>
+            <h2>Daftar Periksa Tutup Buku (${esc(cc.period_id)})</h2>
+            <p class="subline">Pantau kesiapan 4 tahap tutup buku seluruh unit sebelum konsolidasi grup.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="badge ${cc.group_ready ? "is-ok" : "is-warn"}">${cc.group_ready ? "Siap Konsolidasi Grup" : `Menunggu ${cc.blocking_units.length} Unit`}</span>
+            <button
+              type="button"
+              class="btn collapse-chevron-btn"
+              id="btn-toggle-close-checklist"
+              aria-expanded="${!ccCollapsed}"
+              aria-controls="close-checklist-body"
+              aria-label="${ccToggleLabel}"
+              title="${ccToggleLabel}"
+            >
+              ${CHEVRON_TOGGLE_SVG}
+            </button>
+          </div>
+        </div>
+        <div class="collapse-panel-wrap" id="close-checklist-body" aria-hidden="${ccCollapsed}">
+          <div class="collapse-panel-inner">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unit Bisnis</th>
+                    <th>1. Unggah Aktual</th>
+                    <th>2. Rekonsiliasi</th>
+                    <th>3. Tinjau Analis</th>
+                    <th>4. Siap Konsolidasi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${cc.units
+                    .map(
+                      (u) => `
+                    <tr>
+                      <td><strong>${esc(u.entity_name)}</strong></td>
+                      ${u.steps
+                        .map((st) => {
+                          const cls = st.status === "done" ? "is-ok" : st.status === "blocked" ? "is-danger" : "is-warn";
+                          const lbl = st.status === "done" ? "Selesai" : st.status === "blocked" ? "Tertahan" : "Menunggu";
+                          if (!st.is_auto && canApproveClose) {
+                            const next = st.status === "done" ? "pending" : "done";
+                            return `<td><button type="button" class="btn" style="padding:3px 10px; font-size:0.76rem; min-height:28px;" data-close-ent="${esc(u.entity_id)}" data-close-step="${esc(st.step_key)}" data-close-next="${next}"><span class="badge ${cls}" style="border:none; padding:0;">${lbl}</span></button></td>`;
+                          }
+                          return `<td><span class="badge ${cls}">${lbl}</span></td>`;
+                        })
+                        .join("")}
+                    </tr>`,
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+  })();
+
+  slot.innerHTML = `
+    ${conflictHtml}
+    ${closeBoardHtml}
+    ${actionToolbar}
+    ${subTabsHtml}
+    <div id="analyst-body-slot" class="analyst-body-slot"></div>
+    ${renderDrilldownDrawerHtml(state)}
+  `;
+
+  slot.querySelector("#btn-toggle-close-checklist")?.addEventListener("click", () => {
+    const next = !state.closeChecklistCollapsed;
+    if (handlers.onToggleCloseChecklist) {
+      handlers.onToggleCloseChecklist(next);
+    } else {
+      state.closeChecklistCollapsed = next;
+      syncCloseChecklistCollapseDom(next);
+    }
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-close-ent]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ent = btn.dataset.closeEnt;
+      const step = btn.dataset.closeStep;
+      const next = btn.dataset.closeNext as "pending" | "done";
+      if (ent && step && next && handlers.onUpdateCloseStep) {
+        void handlers.onUpdateCloseStep(ent, step, next);
+      }
+    });
+  });
+
+  slot.querySelector("#btn-save-draft")?.addEventListener("click", () => void handlers.onSaveDraft());
+  slot.querySelector("#btn-reload-work")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
+  slot.querySelector("#btn-reload-conflict")?.addEventListener("click", () => void handlers.onReloadWorkspace(true));
+  slot.querySelector("#btn-open-analyst-drawer")?.addEventListener("click", () => handlers.onOpenAnalystDrawer());
+  slot.querySelectorAll<HTMLButtonElement>("[data-an-sub]").forEach((btn) => {
+    btn.addEventListener("click", () => handlers.onSelectSubTab(btn.dataset.anSub as AnalystSubTab));
+  });
+
+  const activeSubBtn = slot.querySelector<HTMLButtonElement>('[data-an-sub][aria-selected="true"]');
+  if (activeSubBtn && typeof activeSubBtn.scrollIntoView === "function") {
+    activeSubBtn.scrollIntoView({ inline: "nearest", block: "nearest" });
+  }
+
+  const bodySlot = slot.querySelector<HTMLElement>("#analyst-body-slot");
+  if (!bodySlot) return;
+
+  renderAnalystBodySlot(bodySlot, state, handlers, false);
+  bindDrilldownDrawer(slot, handlers.onOpenDrilldown, handlers.onCloseDrilldown);
 }

@@ -24,7 +24,7 @@ from .catalog_provider import AccountingSyncCatalogProvider, CatalogProvider
 from .contracts_runtime import text_message
 from .intake import authorized_turn, verified_payload
 from .invoice_ocr import GeminiVisionInvoiceExtractor
-from .invoice_store import PendingInvoiceStore
+from .invoice_store import PendingInvoiceStore, WebDraftBridgeClient
 from .media import GoWAMediaFetcher, media_feature_enabled
 from .metrics import RoutingMetricsStore
 from .sources import index_sources
@@ -478,6 +478,7 @@ def pilot_app():
             Path(db_raw),
             company_id=prof0['company_id'],
             entities=prof0['entities'],
+            pg_dsn=os.environ.get('VERIFAT_PG_DSN', '').strip() or None,
             sync_command=sync_cmd,
         )
         catalog_provider.sync_until(datetime.now(JAKARTA).date())
@@ -505,7 +506,16 @@ def pilot_app():
     learning_store = LearningStore(area / 'llm_learning.sqlite3')
     mistake_logger = MistakeLogger(area / 'mistake_log.jsonl')
     metrics = RoutingMetricsStore(area / 'routing_metrics.sqlite3')
-    invoice_store = PendingInvoiceStore(area / 'pending_invoices.sqlite3')
+    web_api_url = os.environ.get('VERIFAT_WEB_API_URL', '').strip()
+    bot_bridge_token = os.environ.get('VERIFAT_BOT_BRIDGE_TOKEN', '').strip()
+    web_bridge = (
+        WebDraftBridgeClient(web_api_url, bot_bridge_token)
+        if (web_api_url and bot_bridge_token)
+        else None
+    )
+    invoice_store = PendingInvoiceStore(area / 'pending_invoices.sqlite3', web_bridge=web_bridge)
+    if web_bridge is not None:
+        invoice_store.sync_pending_to_web()
     alert_store = ProactiveAlertStore(area / 'proactive_alerts.sqlite3')
     voice_on = media_feature_enabled('VERIFAT_BOT_VOICE_ENABLED', default=False)
     invoice_on = media_feature_enabled('VERIFAT_BOT_INVOICE_OCR_ENABLED', default=False)

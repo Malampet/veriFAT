@@ -1,27 +1,65 @@
 import type {
+  AccountDrilldownResponse,
+  AdminBotStatusResponse,
+  AdminEntityItem,
+  AdminLlmConfigRequest,
+  AdminLlmConfigResponse,
+  AdminLlmTestRequest,
+  AdminLlmTestResponse,
+  AdminSchedulerResponse,
+  AdminSchedulerRunNowRequest,
+  AdminSchedulerRunNowResponse,
+  AdminSchedulerSettingsRequest,
+  AdminScopeGrantInput,
+  AdminUserItem,
+  AdminUserWaBindingResponse,
+  AdminUserWaUnbindResponse,
+  AdminWhatsappBindingRequest,
+  AdminWhatsappPreferencesRequest,
+  AlertEvaluateRequest,
+  AlertEvaluateResponse,
+  AlertRulesResponse,
+  AlertRulesUpdateRequest,
   AnalyzeFindingsRequest,
   AnalyzeFindingsResponse,
   ApproveRequest,
   ApproveResponse,
   AutoFillScenarioRequest,
   AutoFillScenarioResponse,
+  BotInvoiceDraftItem,
+  CloseChecklistResponse,
   CommitPlanningRequest,
   CommitPlanningResponse,
   CommitUploadRequest,
   CommitUploadResponse,
+  ContextSummaryResponse,
   Cycle,
+  DemoStatusResponse,
   ErpSyncRequest,
   ErpSyncResponse,
+  LiveSourceSyncRequest,
+  LiveSourceSyncResponse,
   LoginRequest,
   LoginResponse,
   LogoutResponse,
+  MonitoringArAgingResponse,
+  MonitoringBankReconResponse,
+  MonitoringInvoiceDraftsResponse,
   MonitoringOverviewResponse,
   MonitoringPayablesResponse,
+  NotificationActionRequest,
+  NotificationActionResponse,
+  NotificationListResponse,
+  OnboardingBootstrapRequest,
+  OnboardingStatusResponse,
   PayablesStatusFilter,
+  ReportingScope,
   PlanCadence,
   PlanMode,
   PlanningWorkspaceResponse,
   PublicationDetailResponse,
+  PublicationWaNotifyRequest,
+  PublicationWaNotifyResponse,
   PublishRequest,
   PublishResponse,
   RevisionResponse,
@@ -38,6 +76,8 @@ import type {
   UpdateSourceModeRequest,
   UploadPreviewRequest,
   UploadPreviewResponse,
+  WhatsappBindingRequest,
+  WhatsappBindingResponse,
   WorkspaceResponse,
 } from "./types";
 
@@ -99,7 +139,7 @@ function fallbackErrorMessage(status: number): string {
 async function requestJson<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "PUT";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     body?: unknown;
     auth?: boolean;
     idempotencySlot?: string;
@@ -472,5 +512,472 @@ export const api = {
         lockKey: "sources:erp-sync",
       },
     );
+  },
+
+  syncLiveSource(
+    company: string,
+    entity: string,
+    payload?: LiveSourceSyncRequest,
+  ): Promise<LiveSourceSyncResponse> {
+    return requestJson<LiveSourceSyncResponse>(
+      `/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/live-sync`,
+      {
+        method: "POST",
+        body: payload ?? {},
+        lockKey: "sources:live-sync",
+      },
+    );
+  },
+
+  getMonitoringInvoiceDrafts(
+    company: string,
+    entity: string,
+    status: "all" | "pending_review" | "approved" | "rejected" = "all",
+  ): Promise<MonitoringInvoiceDraftsResponse> {
+    const qs = status === "all" ? "" : `?status=${encodeURIComponent(status)}`;
+    return requestJson<MonitoringInvoiceDraftsResponse>(
+      `/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/invoice-drafts${qs}`,
+    );
+  },
+
+  decideMonitoringInvoiceDraft(
+    company: string,
+    entity: string,
+    draftId: string,
+    payload: { action: "approve" | "reject"; note?: string },
+  ): Promise<{ draft: BotInvoiceDraftItem }> {
+    return requestJson<{ draft: BotInvoiceDraftItem }>(
+      `/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/invoice-drafts/${encodeURIComponent(draftId)}/decision`,
+      {
+        method: "POST",
+        body: { action: payload.action, note: payload.note ?? "" },
+        lockKey: `mon:draft:${draftId}`,
+      },
+    );
+  },
+
+  notifyPublicationWa(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+    pubId: string,
+    payload: PublicationWaNotifyRequest,
+  ): Promise<PublicationWaNotifyResponse> {
+    return requestJson<PublicationWaNotifyResponse>(
+      `${workBase(company, entity, cycle, period)}/publications/${encodeURIComponent(pubId)}/notify-wa`,
+      {
+        method: "POST",
+        body: payload,
+        lockKey: `pub:wa:${pubId}`,
+      },
+    );
+  },
+
+  getDemoStatus(): Promise<DemoStatusResponse> {
+    return requestJson<DemoStatusResponse>("/auth/demo-status", { auth: false });
+  },
+
+  getOnboardingStatus(): Promise<OnboardingStatusResponse> {
+    return requestJson<OnboardingStatusResponse>("/onboarding/status", { auth: false });
+  },
+
+  async bootstrapOnboarding(payload: OnboardingBootstrapRequest): Promise<LoginResponse> {
+    const res = await requestJson<LoginResponse>("/onboarding/bootstrap", {
+      method: "POST",
+      body: payload,
+      auth: false,
+      lockKey: "onboarding:bootstrap",
+    });
+    setAuthToken(res.access_token);
+    return res;
+  },
+
+  async demoLogin(role: "cfo" | "analyst"): Promise<LoginResponse> {
+    const res = await requestJson<LoginResponse>("/auth/demo-login", {
+      method: "POST",
+      body: { role },
+      auth: false,
+      lockKey: "auth:demo-login",
+    });
+    setAuthToken(res.access_token);
+    return res;
+  },
+
+  getAdminUsers(): Promise<{ company_id: string; users: AdminUserItem[] }> {
+    return requestJson<{ company_id: string; users: AdminUserItem[] }>("/admin/users");
+  },
+
+  createAdminUser(payload: {
+    username: string;
+    full_name: string;
+    password: string;
+    scopes: AdminScopeGrantInput[];
+  }): Promise<{ user: AdminUserItem }> {
+    return requestJson<{ user: AdminUserItem }>("/admin/users", {
+      method: "POST",
+      body: payload,
+      lockKey: "admin:create-user",
+    });
+  },
+
+  updateAdminUser(
+    userId: string,
+    payload: {
+      full_name?: string;
+      password?: string;
+      is_active?: boolean;
+      scopes?: AdminScopeGrantInput[];
+    },
+  ): Promise<{ user: AdminUserItem }> {
+    return requestJson<{ user: AdminUserItem }>(`/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: payload,
+      lockKey: `admin:upd-user:${userId}`,
+    });
+  },
+
+  bindAdminUserWhatsapp(
+    userId: string,
+    payload: AdminWhatsappBindingRequest,
+  ): Promise<AdminUserWaBindingResponse> {
+    return requestJson<AdminUserWaBindingResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/whatsapp-binding`,
+      {
+        method: "PUT",
+        body: payload,
+        lockKey: `admin:wa-bind:${userId}`,
+      },
+    );
+  },
+
+  updateAdminUserWhatsappPreferences(
+    userId: string,
+    payload: AdminWhatsappPreferencesRequest,
+  ): Promise<AdminUserWaBindingResponse> {
+    return requestJson<AdminUserWaBindingResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/whatsapp-preferences`,
+      {
+        method: "PATCH",
+        body: payload,
+        lockKey: `admin:wa-prefs:${userId}`,
+      },
+    );
+  },
+
+  unbindAdminUserWhatsapp(userId: string): Promise<AdminUserWaUnbindResponse> {
+    return requestJson<AdminUserWaUnbindResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/whatsapp-binding`,
+      {
+        method: "DELETE",
+        lockKey: `admin:wa-unbind:${userId}`,
+      },
+    );
+  },
+
+  getAdminEntities(): Promise<{ company_id: string; entities: AdminEntityItem[] }> {
+    return requestJson<{ company_id: string; entities: AdminEntityItem[] }>("/admin/entities");
+  },
+
+  upsertAdminEntity(payload: {
+    entity_id: string;
+    entity_name: string;
+    sector: string;
+    min_cash_floor_days: number;
+    entity_level?: "unit" | "branch";
+    parent_entity_id?: string | null;
+    reporting_scope?: ReportingScope;
+    wa_aliases?: string[];
+    erp_branch_code?: string | null;
+    is_active: boolean;
+  }): Promise<{ entity: AdminEntityItem }> {
+    return requestJson<{ entity: AdminEntityItem }>("/admin/entities", {
+      method: "POST",
+      body: payload,
+      lockKey: `admin:entity:${payload.entity_id}`,
+    });
+  },
+
+  startErpOAuth(
+    company: string,
+    entity: string,
+    provider: "accurate_online" | "mekari_jurnal",
+    mode: "live" | "sandbox",
+  ): Promise<{ provider: string; mode: string; state: string; authorize_url: string | null; message: string }> {
+    return requestJson(`/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/oauth/${provider}/start`, {
+      method: "POST",
+      body: { mode },
+      lockKey: `oauth:start:${provider}`,
+    });
+  },
+
+  completeErpOAuth(
+    company: string,
+    entity: string,
+    provider: "accurate_online" | "mekari_jurnal",
+    stateToken: string,
+    code = "sandbox-code",
+  ): Promise<{ connected: boolean; mode: string; message: string }> {
+    return requestJson(`/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/oauth/${provider}/complete`, {
+      method: "POST",
+      body: { state: stateToken, code },
+      lockKey: `oauth:complete:${provider}`,
+    });
+  },
+
+  disconnectErpOAuth(
+    company: string,
+    entity: string,
+    provider: "accurate_online" | "mekari_jurnal",
+  ): Promise<{ provider: string; disconnected: boolean }> {
+    return requestJson(`/sources/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/oauth/${provider}`, {
+      method: "DELETE",
+      lockKey: `oauth:del:${provider}`,
+    });
+  },
+
+  getMonitoringAr(company: string, entity: string, search = ""): Promise<MonitoringArAgingResponse> {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    return requestJson<MonitoringArAgingResponse>(
+      `/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/ar${qs}`,
+    );
+  },
+
+  importBankStatements(
+    company: string,
+    entity: string,
+    payload: { source_format: "auto" | "csv" | "mt940"; content_text: string },
+  ): Promise<{ source_format: string; inserted_count: number; skipped_duplicate_count: number; auto_matched_count: number }> {
+    return requestJson(`/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/bank-statements/import`, {
+      method: "POST",
+      body: payload,
+      lockKey: "mon:bank-import",
+    });
+  },
+
+  getBankRecon(company: string, entity: string): Promise<MonitoringBankReconResponse> {
+    return requestJson<MonitoringBankReconResponse>(
+      `/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/bank-recon`,
+    );
+  },
+
+  confirmBankMatch(
+    company: string,
+    entity: string,
+    payload: { statement_line_id: string; target_type: "ar" | "ap" | "manual"; target_ref: string; status: "confirmed" | "unmatched" },
+  ): Promise<{ statement_line_id: string; status: string }> {
+    return requestJson(`/monitoring/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/bank-recon/match`, {
+      method: "POST",
+      body: payload,
+      lockKey: `mon:bank-match:${payload.statement_line_id}`,
+    });
+  },
+
+  getAccountDrilldown(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+    accountKey: string,
+  ): Promise<AccountDrilldownResponse> {
+    return requestJson<AccountDrilldownResponse>(
+      `${workBase(company, entity, cycle, period)}/drilldown?account_key=${encodeURIComponent(accountKey)}`,
+    );
+  },
+
+  getCloseChecklist(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+  ): Promise<CloseChecklistResponse> {
+    return requestJson<CloseChecklistResponse>(
+      `${workBase(company, entity, cycle, period)}/close-checklist`,
+    );
+  },
+
+  updateCloseChecklistStep(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+    targetEntity: string,
+    stepKey: string,
+    payload: { status: "pending" | "done" | "blocked"; note?: string },
+  ): Promise<CloseChecklistResponse> {
+    return requestJson<CloseChecklistResponse>(
+      `${workBase(company, entity, cycle, period)}/close-checklist/${encodeURIComponent(targetEntity)}/${encodeURIComponent(stepKey)}`,
+      {
+        method: "PUT",
+        body: { status: payload.status, note: payload.note ?? "" },
+        lockKey: `close:${targetEntity}:${stepKey}`,
+      },
+    );
+  },
+
+  async downloadPublicationXlsx(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+    pubId: string,
+    filename: string,
+  ): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    const resp = await fetch(
+      `${API_BASE}${workBase(company, entity, cycle, period)}/publications/${encodeURIComponent(pubId)}/export.xlsx`,
+      { headers },
+    );
+    if (!resp.ok) {
+      throw new ApiError(resp.status, "Gagal mengunduh berkas Excel laporan resmi.");
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  getNotifications(
+    company: string,
+    entity: string,
+    params?: { status?: string; category?: string },
+  ): Promise<NotificationListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set("status", params.status);
+    if (params?.category) qs.set("category", params.category);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson<NotificationListResponse>(
+      `/notifications/${encodeURIComponent(company)}/${encodeURIComponent(entity)}${suffix}`,
+    );
+  },
+
+  actOnNotification(
+    company: string,
+    entity: string,
+    notificationId: string,
+    payload: NotificationActionRequest,
+  ): Promise<NotificationActionResponse> {
+    return requestJson<NotificationActionResponse>(
+      `/notifications/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/${encodeURIComponent(notificationId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+        lockKey: `notif:act:${notificationId}`,
+      },
+    );
+  },
+
+  getAlertRules(company: string, entity: string): Promise<AlertRulesResponse> {
+    return requestJson<AlertRulesResponse>(
+      `/alerts/rules/${encodeURIComponent(company)}/${encodeURIComponent(entity)}`,
+    );
+  },
+
+  updateAlertRules(
+    company: string,
+    entity: string,
+    payload: AlertRulesUpdateRequest,
+  ): Promise<AlertRulesResponse> {
+    return requestJson<AlertRulesResponse>(
+      `/alerts/rules/${encodeURIComponent(company)}/${encodeURIComponent(entity)}`,
+      {
+        method: "PUT",
+        body: payload,
+        lockKey: "alerts:rules:put",
+      },
+    );
+  },
+
+  evaluateAlerts(
+    company: string,
+    entity: string,
+    payload?: AlertEvaluateRequest,
+  ): Promise<AlertEvaluateResponse> {
+    return requestJson<AlertEvaluateResponse>(
+      `/alerts/evaluate/${encodeURIComponent(company)}/${encodeURIComponent(entity)}`,
+      {
+        method: "POST",
+        body: payload ?? {},
+        lockKey: "alerts:evaluate",
+      },
+    );
+  },
+
+  bindWhatsapp(payload: WhatsappBindingRequest): Promise<WhatsappBindingResponse> {
+    return requestJson<WhatsappBindingResponse>("/auth/me/whatsapp-binding", {
+      method: "PUT",
+      body: payload,
+      lockKey: "auth:wa-bind",
+    });
+  },
+
+  unbindWhatsapp(): Promise<WhatsappBindingResponse> {
+    return requestJson<WhatsappBindingResponse>("/auth/me/whatsapp-binding", {
+      method: "DELETE",
+      lockKey: "auth:wa-unbind",
+    });
+  },
+
+  getContextSummary(
+    company: string,
+    entity: string,
+    cycle: Cycle,
+    period: string,
+    sectionKey?: SectionKey,
+  ): Promise<ContextSummaryResponse> {
+    const qs = sectionKey ? `?section_key=${encodeURIComponent(sectionKey)}` : "";
+    return requestJson<ContextSummaryResponse>(
+      `${workBase(company, entity, cycle, period)}/context-summary${qs}`,
+    );
+  },
+
+  getAdminLlmConfig(): Promise<AdminLlmConfigResponse> {
+    return requestJson<AdminLlmConfigResponse>("/admin/llm-config");
+  },
+
+  updateAdminLlmConfig(payload: AdminLlmConfigRequest): Promise<AdminLlmConfigResponse> {
+    return requestJson<AdminLlmConfigResponse>("/admin/llm-config", {
+      method: "PUT",
+      body: payload,
+      lockKey: "admin:llm-save",
+    });
+  },
+
+  testAdminLlmConfig(payload?: AdminLlmTestRequest): Promise<AdminLlmTestResponse> {
+    return requestJson<AdminLlmTestResponse>("/admin/llm-config/test", {
+      method: "POST",
+      body: payload ?? {},
+      lockKey: "admin:llm-test",
+    });
+  },
+
+  getAdminScheduler(): Promise<AdminSchedulerResponse> {
+    return requestJson<AdminSchedulerResponse>("/admin/scheduler");
+  },
+
+  updateAdminScheduler(payload: AdminSchedulerSettingsRequest): Promise<AdminSchedulerResponse> {
+    return requestJson<AdminSchedulerResponse>("/admin/scheduler", {
+      method: "PUT",
+      body: payload,
+      lockKey: "admin:scheduler:put",
+    });
+  },
+
+  runAdminSchedulerNow(payload: AdminSchedulerRunNowRequest): Promise<AdminSchedulerRunNowResponse> {
+    return requestJson<AdminSchedulerRunNowResponse>("/admin/scheduler/run-now", {
+      method: "POST",
+      body: payload,
+      lockKey: `admin:scheduler:run:${payload.job_type}`,
+    });
+  },
+
+  getAdminBotStatus(): Promise<AdminBotStatusResponse> {
+    return requestJson<AdminBotStatusResponse>("/admin/bot-status");
   },
 };

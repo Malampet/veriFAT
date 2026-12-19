@@ -28,8 +28,17 @@ from web.backend.services.common import (
     load_entity_profiles,
     load_group_rules,
     pack,
+    resolve_entity_dir,
 )
 from web.backend.services.duckdb_snapshot import invalidate_file_sha256_cache
+from web.backend.services.live_connectors import (
+    GoogleSheetsLiveConnector,
+    LocalFolderSyncConnector,
+    extract_google_spreadsheet_id,
+    get_live_source_credential_status,
+    save_live_source_credential,
+    validate_local_sync_path,
+)
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_XLSX_XML_BYTES = 12 * 1024 * 1024
@@ -80,6 +89,7 @@ HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "debit": ("debit", "debet"),
     "credit": ("credit", "kredit"),
     "counterparty_entity_id": ("counterparty_entity_id", "counterparty", "lawan_transaksi"),
+    "branch_code": ("branch_code", "kode_cabang", "cabang", "outlet", "department", "dept"),
 }
 
 
@@ -229,19 +239,23 @@ def _parse_xlsx_bytes(raw_bytes: bytes) -> list[list[str]]:
         openpyxl = None
 
     if openpyxl is not None:
-        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
         try:
-            sheet = wb.active
-            rows: list[list[str]] = []
-            for r in sheet.iter_rows(values_only=True):
-                vals = ["" if c is None else str(c).strip() for c in r]
-                if any(vals):
-                    rows.append(vals)
-                if len(rows) > MAX_UPLOAD_ROWS + 1:
-                    raise ValueError(f"Jumlah baris berkas melebihi batas maksimum {MAX_UPLOAD_ROWS} baris.")
-            return rows
-        finally:
-            wb.close()
+            wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+        except (KeyError, zipfile.BadZipFile):
+            wb = None
+        if wb is not None:
+            try:
+                sheet = wb.active
+                rows: list[list[str]] = []
+                for r in sheet.iter_rows(values_only=True):
+                    vals = ["" if c is None else str(c).strip() for c in r]
+                    if any(vals):
+                        rows.append(vals)
+                    if len(rows) > MAX_UPLOAD_ROWS + 1:
+                        raise ValueError(f"Jumlah baris berkas melebihi batas maksimum {MAX_UPLOAD_ROWS} baris.")
+                return rows
+            finally:
+                wb.close()
 
     # Fallback ringan berbasis pustaka standar Python (zipfile + ElementTree) dengan batas keamanan XML.
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -286,7 +300,7 @@ def _parse_xlsx_bytes(raw_bytes: bytes) -> list[list[str]]:
 
 def _load_coa_lookup(conn: Any, root: Path, company_id: str, entity_id: str) -> dict[str, dict[str, Any]]:
     lookup: dict[str, dict[str, Any]] = {}
-    coa_path = Path(root) / "config" / "entities" / entity_id / "group_coa_map.json"
+    coa_path = resolve_entity_dir(root, entity_id) / "group_coa_map.json"
     if coa_path.is_file():
         doc = json.loads(coa_path.read_text(encoding="utf-8-sig"))
         for item in doc.get("mappings", []):
@@ -325,22 +339,77 @@ def _load_coa_lookup(conn: Any, root: Path, company_id: str, entity_id: str) -> 
     return lookup
 
 
+def resolve_branch_entity_map(conn: Any | None, root: Path, company_id: str) -> dict[str, str]:
+    """Memetakan kode cabang ERP (dan entity_id) ke entity_id kanonik perusahaan."""
+    mapping: dict[str, str] = {}
+    profiles = load_entity_profiles(root, company_id)
+    for eid, prof in profiles.items():
+        mapping[eid.upper()] = eid
+        bcode = str(prof.get("erp_branch_code") or "").strip().upper()
+        if bcode:
+            mapping[bcode] = eid
+    if conn is not None:
+        rows = conn.execute(
+            """
+            SELECT entity_id, erp_branch_code
+            FROM entity_registry
+            WHERE company_id = %s AND is_active = TRUE
+            """,
+            (company_id,),
+        ).fetchall()
+        for r in rows:
+            eid = str(r["entity_id"]).strip()
+            mapping[eid.upper()] = eid
+            bcode = str(r.get("erp_branch_code") or "").strip().upper()
+            if bcode:
+                mapping[bcode] = eid
+    return mapping
+
+
 def _evaluate_normalized_rows(
     raw_records: list[dict[str, Any]],
     coa_lookup: dict[str, dict[str, Any]],
     default_period: str | None,
+    *,
+    default_entity_id: str | None = None,
+    branch_map: dict[str, str] | None = None,
+    allowed_entity_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     valid_rows: list[dict[str, Any]] = []
     unmapped_rows: list[dict[str, Any]] = []
     error_rows: list[dict[str, Any]] = []
     unmapped_accounts: dict[str, dict[str, Any]] = {}
     periods_seen: set[str] = set()
+    target_entities_seen: set[str] = set()
 
     for idx, rec in enumerate(raw_records, start=1):
         code = str(rec.get("local_account_code", "")).strip()
         name = str(rec.get("local_account_name", "")).strip()
         period_id = _parse_period(rec.get("period_id"), default_period)
         counterparty = str(rec.get("counterparty_entity_id") or "EXTERNAL").strip() or "EXTERNAL"
+        raw_branch = str(rec.get("branch_code") or "").strip()
+        target_eid = default_entity_id
+        if raw_branch:
+            resolved = (branch_map or {}).get(raw_branch.upper())
+            if not resolved:
+                error_rows.append(
+                    {
+                        "row_no": idx,
+                        "local_account_code": code,
+                        "reason": f"Kode cabang '{raw_branch}' tidak terdaftar pada perusahaan ini.",
+                    }
+                )
+                continue
+            target_eid = resolved
+        if allowed_entity_ids is not None and target_eid and target_eid not in allowed_entity_ids:
+            error_rows.append(
+                {
+                    "row_no": idx,
+                    "local_account_code": code,
+                    "reason": f"Operator tidak memiliki izin untuk menulis data cabang '{target_eid}'.",
+                }
+            )
+            continue
 
         amount = _parse_decimal(rec.get("amount"))
         if amount is None and (rec.get("debit") is not None or rec.get("credit") is not None):
@@ -375,6 +444,8 @@ def _evaluate_normalized_rows(
             continue
 
         periods_seen.add(period_id)
+        if target_eid:
+            target_entities_seen.add(target_eid)
         mapped = coa_lookup.get(code.upper())
         if mapped is None and code.upper() in ALLOWED_GROUP_CODES:
             gname, cat, sign = ALLOWED_GROUP_CODES[code.upper()]
@@ -399,6 +470,8 @@ def _evaluate_normalized_rows(
                     "local_account_name": name,
                     "amount_decimal": format_money(amount),
                     "counterparty_entity_id": counterparty,
+                    "target_entity_id": target_eid,
+                    "branch_code": raw_branch or None,
                     "suggested_group_account_code": suggested,
                 }
             )
@@ -425,6 +498,8 @@ def _evaluate_normalized_rows(
                 "normal_sign": mapped["normal_sign"],
                 "amount_decimal": format_money(amount),
                 "counterparty_entity_id": counterparty,
+                "target_entity_id": target_eid,
+                "branch_code": raw_branch or None,
             }
         )
 
@@ -434,6 +509,7 @@ def _evaluate_normalized_rows(
         "error_rows": error_rows,
         "unmapped_accounts": sorted(unmapped_accounts.values(), key=lambda x: x["local_account_code"]),
         "periods": sorted(periods_seen),
+        "target_entities": sorted(target_entities_seen),
     }
 
 
@@ -618,6 +694,7 @@ class SpreadsheetUploadConnector(ActualsConnector):
                     "debit": cell("debit"),
                     "credit": cell("credit"),
                     "counterparty_entity_id": cell("counterparty_entity_id") or "EXTERNAL",
+                    "branch_code": (cell("branch_code") or "").strip() or None,
                 }
             )
         return file_sha, records, detected_format
@@ -902,10 +979,32 @@ def get_source_status(
     dummy_info = DummySeededConnector(db_path, entity_id, members).check_connection()
     accurate_info = AccurateOnlineConnector().check_connection()
     jurnal_info = MekariJurnalConnector().check_connection()
+    gsheets_info = GoogleSheetsLiveConnector().check_connection(
+        conn,
+        company_id=company_id,
+        entity_id=entity_id,
+        metadata=metadata if active_type == "google_sheets_live" else {},
+    )
+    local_folder_info = LocalFolderSyncConnector().check_connection(
+        root,
+        metadata=metadata if active_type == "local_folder_sync" else {},
+    )
+    live_cred_status = (
+        {"has_credentials": False, "client_email": None, "source": "none"}
+        if is_group
+        else get_live_source_credential_status(conn, company_id=company_id, entity_id=entity_id)
+    )
 
     if row:
         conn_status = row["connection_status"]
-        if active_type == "accurate_online" and accurate_info["connection_status"] == "pending_oauth" or active_type == "mekari_jurnal" and jurnal_info["connection_status"] == "pending_oauth":
+        if (
+            active_type == "accurate_online"
+            and accurate_info["connection_status"] == "pending_oauth"
+            or active_type == "mekari_jurnal"
+            and jurnal_info["connection_status"] == "pending_oauth"
+            or active_type == "google_sheets_live"
+            and gsheets_info["connection_status"] == "pending_oauth"
+        ):
             conn_status = "pending_oauth"
     else:
         conn_status = "active"
@@ -959,10 +1058,13 @@ def get_source_status(
             "metadata": _sanitize_metadata(metadata),
             "last_sync_at": last_sync_at,
             "mapped_accounts_count": len(coa_mappings) if not is_group else dummy_info["mapped_accounts_count"],
+            "live_credentials": live_cred_status,
         },
         "available_connectors": [
             dummy_info,
             SpreadsheetUploadConnector().check_connection(),
+            gsheets_info,
+            local_folder_info,
             accurate_info,
             jurnal_info,
         ],
@@ -991,16 +1093,51 @@ def update_source_mode(
     default_names = {
         "dummy_seeded": "Data Simulasi 2026",
         "spreadsheet_upload": "Unggah Spreadsheet / Ekspor ERP",
+        "google_sheets_live": "Google Sheets Privat (Opsi 1)",
+        "local_folder_sync": "Sinkronisasi Folder Lokal (Opsi 4)",
         "accurate_online": "Accurate Online (OAuth 2.0)",
         "mekari_jurnal": "Mekari Jurnal (OAuth 2.0)",
     }
     profile_name = str(payload.get("profile_name") or default_names[source_type]).strip()
     clean_meta = _sanitize_metadata(payload.get("metadata"))
 
+    raw_sa_json = payload.get("service_account_json")
+    if raw_sa_json and str(raw_sa_json).strip():
+        save_live_source_credential(
+            conn,
+            company_id=company_id,
+            entity_id=entity_id,
+            source_type="google_sheets_live",
+            service_account_json=str(raw_sa_json),
+            actor=actor,
+        )
+
     if source_type == "dummy_seeded":
         status = "active"
     elif source_type == "spreadsheet_upload":
         status = "configured"
+    elif source_type == "google_sheets_live":
+        raw_sheet = str(clean_meta.get("spreadsheet_url") or clean_meta.get("spreadsheet_id") or "").strip()
+        if raw_sheet:
+            clean_meta["spreadsheet_id"] = extract_google_spreadsheet_id(raw_sheet)
+        clean_meta["sheet_range"] = str(clean_meta.get("sheet_range") or "KasHarian!A1:F500").strip() or "KasHarian!A1:F500"
+        data_kind = str(clean_meta.get("data_kind") or "daily_cash").strip().lower()
+        if data_kind not in ("daily_cash", "trial_balance"):
+            raise ValueError("data_kind harus daily_cash atau trial_balance.")
+        clean_meta["data_kind"] = data_kind
+        status = GoogleSheetsLiveConnector().check_connection(
+            conn, company_id=company_id, entity_id=entity_id, metadata=clean_meta
+        )["connection_status"]
+    elif source_type == "local_folder_sync":
+        raw_folder = str(clean_meta.get("folder_path") or "").strip()
+        if raw_folder:
+            validated = validate_local_sync_path(raw_folder, root)
+            clean_meta["folder_path"] = str(validated)
+        data_kind = str(clean_meta.get("data_kind") or "daily_cash").strip().lower()
+        if data_kind not in ("daily_cash", "trial_balance"):
+            raise ValueError("data_kind harus daily_cash atau trial_balance.")
+        clean_meta["data_kind"] = data_kind
+        status = LocalFolderSyncConnector().check_connection(root, metadata=clean_meta)["connection_status"]
     elif source_type == "accurate_online":
         status = AccurateOnlineConnector().check_connection()["connection_status"]
     else:
@@ -1066,6 +1203,9 @@ def create_upload_preview(
     entity_id: str,
     payload: dict[str, Any],
     actor: str,
+    *,
+    source_type: str = "spreadsheet_upload",
+    allowed_entity_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     if entity_id == company_id:
         raise ValueError("Unggah neraca saldo dilakukan pada tingkat unit bisnis.")
@@ -1078,7 +1218,15 @@ def create_upload_preview(
         source_format=payload.get("source_format", "auto"),
     )
     coa_lookup = _load_coa_lookup(conn, root, company_id, entity_id)
-    evaluated = _evaluate_normalized_rows(records, coa_lookup, payload.get("default_period_id"))
+    branch_map = resolve_branch_entity_map(conn, root, company_id)
+    evaluated = _evaluate_normalized_rows(
+        records,
+        coa_lookup,
+        payload.get("default_period_id"),
+        default_entity_id=entity_id,
+        branch_map=branch_map,
+        allowed_entity_ids=allowed_entity_ids,
+    )
 
     batch_id = uuid.uuid4().hex
     preview_payload = {
@@ -1097,12 +1245,13 @@ def create_upload_preview(
             id, company_id, entity_id, source_type, source_format, filename, source_sha256,
             valid_row_count, unmapped_row_count, error_row_count, status, preview_json, created_by
         )
-        VALUES (%s, %s, %s, 'spreadsheet_upload', %s, %s, %s, %s, %s, %s, 'preview', %s::jsonb, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'preview', %s::jsonb, %s)
         """,
         (
             batch_id,
             company_id,
             entity_id,
+            source_type,
             detected_format,
             payload["filename"],
             file_sha,
@@ -1117,7 +1266,7 @@ def create_upload_preview(
     return {
         "batch_id": batch_id,
         "status": "preview",
-        "source_type": "spreadsheet_upload",
+        "source_type": source_type,
         "source_format": detected_format,
         "filename": payload["filename"],
         "source_sha256": file_sha,
@@ -1147,6 +1296,7 @@ def commit_upload_batch(
     *,
     allow_partial: bool,
     actor: str,
+    allowed_entity_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     if entity_id == company_id:
         raise ValueError("Komitmen unggahan aktual dilakukan pada tingkat unit bisnis.")
@@ -1178,10 +1328,14 @@ def commit_upload_batch(
 
     preview_doc = row["preview_json"] if isinstance(row["preview_json"], dict) else json.loads(row["preview_json"])
     coa_lookup = _load_coa_lookup(conn, root, company_id, entity_id)
+    branch_map = resolve_branch_entity_map(conn, root, company_id)
     evaluated = _evaluate_normalized_rows(
         preview_doc.get("raw_records", []),
         coa_lookup,
         preview_doc.get("default_period_id"),
+        default_entity_id=entity_id,
+        branch_map=branch_map,
+        allowed_entity_ids=allowed_entity_ids,
     )
 
     valid_rows = evaluated["valid_rows"]
@@ -1193,28 +1347,33 @@ def commit_upload_batch(
             f"Masih terdapat {len(unmapped_rows)} baris dengan akun belum terpetakan. "
             "Lengkapi pemetaan COA terlebih dahulu sebelum menyimpan ke buku aktual."
         )
+    if error_rows and not allow_partial:
+        raise ValueError(
+            f"Terdapat {len(error_rows)} baris galat pada unggahan ({error_rows[0].get('reason', 'format tidak sah')})."
+        )
     if not valid_rows:
         raise ValueError("Tidak ada baris valid untuk disimpan ke buku aktual.")
 
-    # Gabungkan baris yang memiliki kunci primer sama (entity, period, local_account, counterparty).
-    aggregated: dict[tuple[str, str, str], dict[str, Any]] = {}
+    # Gabungkan baris yang memiliki kunci primer sama (target_entity, period, local_account, counterparty).
+    aggregated: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     for item in valid_rows:
-        key = (item["period_id"], item["local_account_code"], item["counterparty_entity_id"])
+        target_eid = str(item.get("target_entity_id") or entity_id)
+        key = (target_eid, item["period_id"], item["local_account_code"], item["counterparty_entity_id"])
         amt = Decimal(item["amount_decimal"])
         if key not in aggregated:
-            aggregated[key] = {**item, "amount_sum": amt, "count": 1}
+            aggregated[key] = {**item, "target_entity_id": target_eid, "amount_sum": amt, "count": 1}
         else:
             aggregated[key]["amount_sum"] += amt
             aggregated[key]["count"] += 1
 
     ingestion_run_id = f"actuals_{entity_id}_{batch_id[:12]}"
     duckdb_idem_key = f"actuals:{company_id}:{entity_id}:{batch_id}:{row['source_sha256'][:12]}"
-    periods = sorted({k[0] for k in aggregated})
+    periods = sorted({k[1] for k in aggregated})
     latest_period = periods[-1]
 
     rows_to_write = [
         (
-            entity_id,
+            item["target_entity_id"],
             item["period_id"],
             _last_day_of_period(item["period_id"]),
             item["local_account_code"],
@@ -1257,6 +1416,7 @@ def commit_upload_batch(
                 ],
             )
             for item in aggregated.values():
+                target_eid = item["target_entity_id"]
                 dconn.execute(
                     """
                     INSERT INTO dim_coa_map (
@@ -1271,7 +1431,7 @@ def commit_upload_batch(
                     )
                     """,
                     [
-                        entity_id,
+                        target_eid,
                         item["local_account_code"],
                         item["local_account_name"],
                         item["group_account_code"],
@@ -1280,11 +1440,12 @@ def commit_upload_batch(
                         item["normal_sign"],
                         "ending_balance" if item["statement_category"] == "neraca" else "sum",
                         row["source_sha256"],
-                        entity_id,
+                        target_eid,
                         item["local_account_code"],
                     ],
                 )
             for item in aggregated.values():
+                target_eid = item["target_entity_id"]
                 dconn.execute(
                     """
                     DELETE FROM fact_ledger_monthly
@@ -1294,7 +1455,7 @@ def commit_upload_batch(
                       AND basis_type = 'actual'
                       AND counterparty_entity_id = ?
                     """,
-                    [entity_id, item["period_id"], item["local_account_code"], item["counterparty_entity_id"]],
+                    [target_eid, item["period_id"], item["local_account_code"], item["counterparty_entity_id"]],
                 )
             dconn.executemany(
                 """
@@ -1407,13 +1568,56 @@ def run_erp_sync(
     action = str(payload.get("action", "check_connection"))
     period_id = str(payload.get("period_id", "2026-09"))
 
-    if action == "check_connection":
+    from web.backend.services.erp_oauth import (
+        ERP_OAUTH_PROVIDERS,
+        get_decrypted_oauth_token,
+        sandbox_erp_coa,
+        sandbox_erp_trial_balance,
+    )
+
+    stored_tok = get_decrypted_oauth_token(conn, company_id=company_id, entity_id=entity_id, provider=source_type)
+    if stored_tok is not None and stored_tok["mode"] == "sandbox":
+        label = ERP_OAUTH_PROVIDERS[source_type]["label"]
+        if action == "check_connection":
+            result = {
+                "source_type": source_type,
+                "connection_status": "active",
+                "synced": True,
+                "provider": label,
+                "mode": "sandbox",
+                "message": f"Mode Sandbox {label} aktif dan siap menarik data uji.",
+            }
+        elif action == "fetch_coa":
+            accts = sandbox_erp_coa(source_type)
+            result = {
+                "source_type": source_type,
+                "connection_status": "active",
+                "synced": True,
+                "provider": label,
+                "mode": "sandbox",
+                "accounts": accts,
+                "message": f"Berhasil menarik {len(accts)} akun contoh dari Sandbox {label}.",
+            }
+        else:
+            sbx_rows = sandbox_erp_trial_balance(source_type, period_id)
+            result = {
+                "source_type": source_type,
+                "connection_status": "active",
+                "synced": True,
+                "provider": label,
+                "mode": "sandbox",
+                "period_id": period_id,
+                "rows": sbx_rows,
+                "message": f"Berhasil menarik {len(sbx_rows)} baris neraca saldo Sandbox {label} periode {period_id}.",
+            }
+    elif action == "check_connection":
         result = connector.check_connection()
     elif action == "fetch_coa":
         result = connector.fetch_coa()
     else:
         result = connector.fetch_trial_balance(period_id)
-        if result.get("synced") and result.get("rows"):
+
+    if action == "fetch_trial_balance" and result.get("synced") and result.get("rows"):
             coa_lookup = _load_coa_lookup(conn, root, company_id, entity_id)
             evaluated = _evaluate_normalized_rows(result["rows"], coa_lookup, period_id)
             raw_sha = hashlib.sha256(pack(result["rows"]).encode("utf-8")).hexdigest()

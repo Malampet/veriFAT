@@ -170,7 +170,7 @@ def test_concurrent_requests_and_ambiguous_reply(tmp_path):
 
 def test_receipt_precedes_network_and_legacy_reservation_is_respected(monkeypatch, tmp_path):
     source = {"entity_id": "bu_01", "entity_name": "Unit A", "period_id": "2026-09", "period_label": "Q3/26",
-              "company_id": "company_a", "reporting_spreadsheet_id": "target", "revenue_actual": 100,
+              "company_id": "company_a", "publication_id": "pub-q3-2026", "revenue_actual": 100,
               "net_income_actual": 70, "net_margin_pct": 70, "cash_end": 120, "runway_days": 21}
     source_file = tmp_path / "summary.json"
     source_file.write_text(json.dumps(source))
@@ -192,9 +192,8 @@ def test_receipt_precedes_network_and_legacy_reservation_is_respected(monkeypatc
     with pytest.raises(ValueError):
         outbound.main()
     assert not receipts.exists()
-    from engine import reporting_release
     calls = []
-    monkeypatch.setattr(reporting_release, "require_delivery_receipt", lambda receipt, **kw: calls.append(kw))
+    monkeypatch.setattr(outbound, "require_publication_receipt", lambda receipt, **kw: calls.append(kw))
     monkeypatch.delenv("VERIFAT_BOARD_DELIVERY_ENABLED", raising=False)
     with pytest.raises(ValueError, match="VERIFAT_BOARD_DELIVERY_ENABLED"):
         outbound.main()
@@ -208,7 +207,7 @@ def test_receipt_precedes_network_and_legacy_reservation_is_respected(monkeypatc
     receipts.write_text(json.dumps({legacy: {"status": "SENT"}}))
     outbound.main()
     assert calls == [{"company_id": "company_a", "entity_id": "bu_01", "period_id": "2026-09",
-                      "cadence": "quarterly", "spreadsheet_id": "target"}]
+                      "cadence": "quarterly", "publication_id": "pub-q3-2026"}]
 
 
 def test_wrong_period_in_annual_title_and_false_note_are_rejected():

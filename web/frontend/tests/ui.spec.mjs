@@ -158,7 +158,24 @@ function buildMockFixtures() {
       },
     },
     analyst_tables: [
-      { title: "Modal kerja dan belanja modal", columns: ["Unit", "Pos", "Aktual"], rows: [["Unit 01", "Piutang", "320000000.00"]] },
+      {
+        title: "Modal kerja dan belanja modal",
+        columns: ["Unit", "Pos", "Satuan", "Aktual", "Anggaran", "Prakiraan"],
+        rows: [
+          ["Unit 01 Kuliner dan Restoran", "Days Sales Outstanding", "hari", "5.40", "5.40", "5.40"],
+          ["Unit 01 Kuliner dan Restoran", "Total Belanja Modal (CapEx)", "Rp", "9250000.00", "9065000.00", "9342500.00"],
+        ],
+      },
+      {
+        title: "Tren historis",
+        columns: ["Unit", "Metrik", "Periode", "Aktual (Rp)", "MoM (%)", "YoY (%)", "12 bulan (Rp)"],
+        rows: [["Unit 01 Kuliner dan Restoran", "net_revenue", "2026-11", "912500000.00", "5.49", null, null]],
+      },
+      {
+        title: "Akurasi prakiraan",
+        columns: ["Unit", "Metode", "Bulan histori", "R2", "MAPE uji balik (%)"],
+        rows: [["Unit 01 Kuliner dan Restoran", "linear_trend", "11", "0.5565", "2.51"]],
+      },
     ],
     simulation_inputs: { kind: "unit", scopes: ["2026-12", "YTD"], default_scope: "2026-12" },
   };
@@ -348,15 +365,91 @@ function buildMockFixtures() {
     planVersions: [],
     planSourceMode: "dummy_seeded",
     buildPlanWorkspace,
+    notifications: [
+      {
+        id: "ntf-01",
+        company_id: "induk_group_01",
+        entity_id: "unit_01",
+        category: "ap_due",
+        severity: "high",
+        title: "Faktur Bahan Baku Lewat Tempo",
+        summary: "Tagihan PT Pangan Nusantara melewati jatuh tempo.",
+        amount_idr: "148500000.00",
+        due_date: "2026-12-10",
+        status: "unread",
+        snoozed_until: null,
+        created_at: "2026-12-14T08:00:00Z",
+      },
+      {
+        id: "ntf-02",
+        company_id: "induk_group_01",
+        entity_id: "unit_01",
+        category: "ar_due",
+        severity: "medium",
+        title: "Piutang Klien Jatuh Tempo H-3",
+        summary: "Tagihan katering korporasi mendekati jatuh tempo.",
+        amount_idr: "96400000.00",
+        due_date: "2026-12-17",
+        status: "unread",
+        snoozed_until: null,
+        created_at: "2026-12-14T08:00:00Z",
+      },
+    ],
+    alertRulesCanEdit: true,
+    alertRules: [
+      { rule_key: "ap_due_urgent", enabled: true, schedule_wib: "08:00", threshold_days: 7, threshold_pct: null, channels: ["web", "whatsapp"] },
+      { rule_key: "ar_due_urgent", enabled: true, schedule_wib: "08:00", threshold_days: 7, threshold_pct: null, channels: ["web", "whatsapp"] },
+      { rule_key: "cash_floor_warning", enabled: true, schedule_wib: "08:00", threshold_days: 14, threshold_pct: null, channels: ["web", "whatsapp"] },
+      { rule_key: "spend_price_spike", enabled: true, schedule_wib: "17:30", threshold_days: null, threshold_pct: "5.00", channels: ["web", "whatsapp"] },
+      { rule_key: "daily_digest", enabled: true, schedule_wib: "17:30", threshold_days: 1, threshold_pct: null, channels: ["web"] },
+    ],
+    waBinding: { bound: true, masked_number: "+628***890", allowed_entities: ["unit_01", "induk_group_01"] },
+    waPreferences: {
+      recipient_role_profile: "auto",
+      digest_daily_cash: true,
+      digest_urgent_bills: true,
+      digest_weekly_cash: true,
+      digest_monthly_report: true,
+      effective_mode: "single",
+      effective_entity_count: 1,
+    },
+    adminUsersList: [
+      {
+        user_id: "u1",
+        username: "analis_uji",
+        full_name: "Analis Uji",
+        company_id: "induk_group_01",
+        is_active: true,
+        is_demo: false,
+        scopes: [{ entity_id: "unit_01", is_group_scope: false, permissions: ["read", "edit", "approve", "run", "publish"] }],
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    ],
+    adminLlm: {
+      company_id: "induk_group_01",
+      provider: "gemini",
+      model_name: "gemini-2.5-flash-lite",
+      base_url: "http://127.0.0.1:11434/v1",
+      timeout_sec: 15,
+      max_daily_calls: 250,
+      has_api_key: true,
+      api_key_source: "db",
+      api_key_masked: "AIza***9012",
+      updated_by: "analis_uji",
+      updated_at: "2026-12-14T08:00:00Z",
+    },
     session: {
       user_id: "u1",
       username: "analis_uji",
       full_name: "Analis Uji",
       company_id: "induk_group_01",
+      is_admin: true,
+      is_demo: false,
       permissions: ["read", "edit", "approve", "run", "publish"],
       scopes: [
-        { company_id: "induk_group_01", entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", is_group: false, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02", "2026-01"] },
-        { company_id: "induk_group_01", entity_id: "induk_group_01", entity_name: "Konsolidasi Grup", is_group: true, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-09", "2026-06", "2026-03"] },
+        { company_id: "induk_group_01", entity_id: "unit_01", entity_name: "Unit 01 Kuliner dan Restoran", is_group: false, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", has_children: true, children_count: 1, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02", "2026-01"] },
+        { company_id: "induk_group_01", entity_id: "unit_01_cabang_a", entity_name: "Cabang Kemang", is_group: false, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", has_children: false, children_count: 0, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-11", "2026-10", "2026-09"] },
+        { company_id: "induk_group_01", entity_id: "induk_group_01", entity_name: "Konsolidasi Grup", is_group: true, entity_level: "group", parent_entity_id: null, reporting_scope: "full_5_fat", has_children: false, children_count: 0, permissions: ["read", "edit", "approve", "run", "publish"], periods: ["2026-12", "2026-09", "2026-06", "2026-03"] },
       ],
     },
     overview: {
@@ -385,6 +478,10 @@ function buildMockFixtures() {
       weekly_series: [
         { week_start_date: "2026-12-15", week_end_date: "2026-12-21", period_id: "2026-12", opening_balance: "640000000.00", cash_in: "360000000.00", cash_out: "330000000.00", net_cash: "30000000.00", closing_balance: "670000000.00", peak_daily_burn: "30000000.00", runway_days: "22.3" },
         { week_start_date: "2026-12-22", week_end_date: "2026-12-28", period_id: "2026-12", opening_balance: "670000000.00", cash_in: "380000000.00", cash_out: "364600000.00", net_cash: "15400000.00", closing_balance: "685400000.00", peak_daily_burn: "30000000.00", runway_days: "23.0" },
+      ],
+      monthly_series: [
+        { period_id: "2026-11", month_label: "Nov 2026", opening_balance: "610000000.00", cash_in: "1420000000.00", cash_out: "1390000000.00", net_cash: "30000000.00", closing_balance: "640000000.00", peak_daily_burn: "30000000.00", runway_days: "21.33" },
+        { period_id: "2026-12", month_label: "Des 2026", opening_balance: "640000000.00", cash_in: "1480000000.00", cash_out: "1434600000.00", net_cash: "45400000.00", closing_balance: "685400000.00", peak_daily_burn: "30000000.00", runway_days: "22.85" },
       ],
       daily_series: [
         { date: "2026-12-30", opening_balance: "675000000.00", cash_in: "52000000.00", cash_out: "46000000.00", net_cash: "6000000.00", closing_balance: "681000000.00" },
@@ -562,6 +659,27 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         res.end(JSON.stringify(data));
       };
 
+      if (pathname === "/api/v1/auth/demo-status" && req.method === "GET") {
+        return reply(200, { demo_enabled: false, roles: [] });
+      }
+      if (pathname === "/api/v1/onboarding/status" && req.method === "GET") {
+        return reply(200, {
+          initialized: !fx.uninitializedOnboardingMock,
+          demo_enabled: false,
+          has_admin_user: !fx.uninitializedOnboardingMock,
+          company_id: fx.uninitializedOnboardingMock ? null : "induk_group_01",
+          company_name: fx.uninitializedOnboardingMock ? null : "Grup Uji Nusantara",
+        });
+      }
+      if (pathname === "/api/v1/onboarding/bootstrap" && req.method === "POST") {
+        fx.onboardingBootstrapBodies = fx.onboardingBootstrapBodies || [];
+        fx.onboardingBootstrapBodies.push(body);
+        fx.uninitializedOnboardingMock = false;
+        return reply(200, { access_token: "tok-uji", token_type: "bearer", expires_at: "2026-12-31T23:59:59Z", session: fx.session });
+      }
+      if (pathname === "/api/v1/session" && req.method === "GET") {
+        return reply(200, fx.session);
+      }
       if (pathname === "/api/v1/auth/login" && req.method === "POST") {
         if (body?.password === "salah123") return reply(401, { detail: "Nama pengguna atau kata sandi salah." });
         return reply(200, { access_token: "tok-uji", token_type: "bearer", expires_at: "2026-12-31T23:59:59Z", session: fx.session });
@@ -577,22 +695,71 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         return reply(200, { ...fx.payables, search_query: search, invoices: filtered });
       }
       if (/\/work\/[^/]+\/[^/]+\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        fx.workGetUrls = fx.workGetUrls || [];
+        fx.workGetUrls.push(pathname);
+        const baseWork = fx.openPeriodMock
+          ? {
+              ...fx.work,
+              report: {
+                ...fx.work.report,
+                period_progress: {
+                  is_open: true,
+                  mode: "MTD",
+                  as_of: "2026-12-18",
+                  period_start: "2026-12-01",
+                  period_end: "2026-12-31",
+                  elapsed_days: 18,
+                  total_days: 31,
+                  progress_ratio: "0.5806",
+                  publish_blocked: true,
+                  message: "Periode berjalan (MTD 18/31 hari s.d. 18 Desember 2026). Terbitan final terkunci hingga tutup buku.",
+                },
+                sections: fx.work.report.sections.map((sec) => ({
+                  ...sec,
+                  rows: sec.rows.map((r) => ({
+                    ...r,
+                    prorata_budget: r.budget ? (Number(r.budget) * 0.5806).toFixed(2) : null,
+                    prorata_bva: r.delta ?? "10000000.00",
+                    prorata_bva_pct: r.bva_pct ?? "1.20",
+                    prorata_forecast: r.forecast ? (Number(r.forecast) * 0.5806).toFixed(2) : null,
+                    prorata_fva: r.fva ?? "8000000.00",
+                    prorata_fva_pct: r.fva_pct ?? "0.95",
+                    eac: r.budget ?? r.value,
+                    is_provisional_accrual: sec.key === "Pajak" || r.key === "BS-TAX",
+                  })),
+                })),
+              },
+            }
+          : fx.work;
         if (pathname.includes("/induk_group_01/induk_group_01/")) {
           return reply(200, {
-            ...fx.work,
+            ...baseWork,
             report: {
-              ...fx.work.report,
+              ...baseWork.report,
               group_matrix: [
-                { key: "unit_01", label: "Unit 01 Kuliner dan Restoran", kind: "unit", revenue: "1480000000.00", revenue_share_pct: "35.00", net_income: "220272000.00", net_margin_pct: "14.88", ending_cash: "685400000.00" },
-                { key: "unit_02", label: "Unit 02 Perdagangan Ritel Modern", kind: "unit", revenue: "1800000000.00", revenue_share_pct: "42.55", net_income: "180000000.00", net_margin_pct: "10.00", ending_cash: "412800000.00" },
-                { key: "unit_03", label: "Unit 03 Jasa Konsultasi", kind: "unit", revenue: "950000000.00", revenue_share_pct: "22.45", net_income: "190000000.00", net_margin_pct: "20.00", ending_cash: "520000000.00" },
-                { key: "eliminasi", label: "Eliminasi Antarunit", kind: "elimination", revenue: "-160000000.00", revenue_share_pct: null, net_income: "0.00", net_margin_pct: null, ending_cash: "0.00" },
-                { key: "total", label: "Total Konsolidasi", kind: "total", revenue: "4070000000.00", revenue_share_pct: "100.00", net_income: "590272000.00", net_margin_pct: "14.50", ending_cash: "1618200000.00" },
+                { row_key: "unit_01", label: "Unit 01 Kuliner dan Restoran", row_type: "unit", revenue_idr: "1480000000.00", revenue_share_pct: "35.0", net_income_idr: "220272000.00", net_margin_pct: "14.9", ending_cash_idr: "685400000.00" },
+                { row_key: "unit_02", label: "Unit 02 Perdagangan Ritel Modern", row_type: "unit", revenue_idr: "1800000000.00", revenue_share_pct: "42.6", net_income_idr: "180000000.00", net_margin_pct: "10.0", ending_cash_idr: "412800000.00" },
+                { row_key: "unit_03", label: "Unit 03 Jasa Konsultasi", row_type: "unit", revenue_idr: "950000000.00", revenue_share_pct: "22.4", net_income_idr: "190000000.00", net_margin_pct: "20.0", ending_cash_idr: "520000000.00" },
+                { row_key: "eliminations", label: "Eliminasi Antarunit", row_type: "elimination", revenue_idr: "-160000000.00", revenue_share_pct: null, net_income_idr: "0.00", net_margin_pct: null, ending_cash_idr: "0.00" },
+                { row_key: "total_consolidated", label: "Total Konsolidasi", row_type: "total", revenue_idr: "4070000000.00", revenue_share_pct: "100.0", net_income_idr: "590272000.00", net_margin_pct: "14.5", ending_cash_idr: "1618200000.00" },
               ],
             },
           });
         }
-        return reply(200, fx.work);
+        if (pathname.includes("/induk_group_01/unit_01_cabang_a/")) {
+          return reply(200, {
+            ...baseWork,
+            report: {
+              ...baseWork.report,
+              entity_level: "branch",
+              parent_entity_id: "unit_01",
+              parent_entity_name: "Unit 01 Kuliner dan Restoran",
+              reporting_scope: "pnl_cash_only",
+              consolidated_sections: ["Neraca", "Pajak"],
+            },
+          });
+        }
+        return reply(200, baseWork);
       }
       if (pathname.endsWith("/draft") && req.method === "PUT") {
         if (fx.conflictNextDraft) {
@@ -750,6 +917,213 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           synced: false,
           message: "Token OAuth ERP belum dikonfigurasi pada server.",
         });
+      }
+      if (pathname.endsWith("/close-checklist") && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", period_id: "2026-12", group_ready: true, blocking_units: [], units: [] });
+      }
+      if (pathname.endsWith("/context-summary") && req.method === "GET") {
+        const secKey = urlObj.searchParams.get("section_key") || "Laba_Rugi";
+        return reply(200, {
+          section_key: secKey,
+          headline: `Ringkasan teraudit ${secKey}: Pendapatan mencapai Rp 1.480.000.000 (+5,7% BvA) dengan laba bersih terjaga.`,
+          highlights: [
+            { metric_key: "GRP-4100", label: "Pendapatan Usaha", value_idr: "1480000000.00", comparator_basis: "BvA", delta_idr: "80000000.00", delta_pct: "5.71", higher_is_better: true, explanation: "Kenaikan volume katering korporasi." },
+            { metric_key: "GRP-5100", label: "HPP Eksternal", value_idr: "580000000.00", comparator_basis: "BvA", delta_idr: "20000000.00", delta_pct: "3.57", higher_is_better: false, explanation: "Kenaikan harga bahan baku utama." },
+            { metric_key: "GRP-NI", label: "Laba Bersih", value_idr: "220272000.00", comparator_basis: "BvA", delta_idr: "13572000.00", delta_pct: "6.57", higher_is_better: true, explanation: "Efisiensi operasional menutup beban bahan." },
+          ],
+          source_sha256: "8f4c91b2e07a9123456789abcdef",
+          audit_status: "verified",
+        });
+      }
+      if (/^\/api\/v1\/notifications\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        const st = urlObj.searchParams.get("status") || "all";
+        const cat = urlObj.searchParams.get("category") || "all";
+        const unread = fx.notifications.filter((n) => n.status === "unread").length;
+        const items = fx.notifications.filter((n) => (st === "all" || n.status === st) && (cat === "all" || n.category === cat));
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", unread_count: unread, items });
+      }
+      if (/^\/api\/v1\/notifications\/[^/]+\/[^/]+\/[^/]+$/.test(pathname) && req.method === "PATCH") {
+        const nid = pathname.split("/").pop();
+        const target = fx.notifications.find((n) => n.id === nid);
+        if (!target) return reply(404, { detail: "Notifikasi tidak ditemukan." });
+        if (body.action === "resolve") target.status = "resolved";
+        else if (body.action === "snooze") {
+          target.status = "snoozed";
+          target.snoozed_until = "2026-12-15T08:00:00Z";
+        } else if (body.action === "mark_read") target.status = "read";
+        return reply(200, { id: target.id, status: target.status, snoozed_until: target.snoozed_until, updated_at: "2026-12-14T09:00:00Z" });
+      }
+      if (/^\/api\/v1\/alerts\/rules\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", can_edit: fx.alertRulesCanEdit, rules: fx.alertRules, wa_binding: fx.waBinding });
+      }
+      if (/^\/api\/v1\/alerts\/rules\/[^/]+\/[^/]+$/.test(pathname) && req.method === "PUT") {
+        fx.alertRules = body.rules || fx.alertRules;
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", can_edit: fx.alertRulesCanEdit, rules: fx.alertRules, wa_binding: fx.waBinding });
+      }
+      if (/^\/api\/v1\/alerts\/evaluate\/[^/]+\/[^/]+$/.test(pathname) && req.method === "POST") {
+        return reply(200, { evaluated_rules: 5, created_notifications: 0, wa_dispatched: 0, unread_count: fx.notifications.filter((n) => n.status === "unread").length, message: "Evaluasi 5 aturan pengingat selesai." });
+      }
+      if (pathname === "/api/v1/auth/me/whatsapp-binding" && req.method === "PUT") {
+        const raw = String(body.whatsapp_e164 || "");
+        fx.waBinding = { bound: true, masked_number: `${raw.slice(0, 4)}***${raw.slice(-3)}`, allowed_entities: ["unit_01", "induk_group_01"] };
+        return reply(200, fx.waBinding);
+      }
+      if (pathname === "/api/v1/auth/me/whatsapp-binding" && req.method === "DELETE") {
+        fx.waBinding = { bound: false, masked_number: null, allowed_entities: ["unit_01", "induk_group_01"] };
+        return reply(200, fx.waBinding);
+      }
+      if (pathname === "/api/v1/admin/users" && req.method === "GET") {
+        const users = (fx.adminUsersList || []).map((u) => {
+          const isPrimary = u.user_id === "u1";
+          const prefs = isPrimary
+            ? fx.waPreferences
+            : u.wa_preferences || {
+                recipient_role_profile: "auto",
+                digest_daily_cash: true,
+                digest_urgent_bills: true,
+                digest_weekly_cash: true,
+                digest_monthly_report: true,
+                effective_mode: u.scopes.some((s) => s.is_group_scope) || u.scopes.length > 1 ? "multi" : "single",
+                effective_entity_count: u.scopes.length,
+              };
+          return {
+            ...u,
+            wa_bound: isPrimary ? fx.waBinding.bound : Boolean(u.wa_bound),
+            wa_masked_number: isPrimary ? fx.waBinding.masked_number : (u.wa_masked_number ?? null),
+            wa_preferences: {
+              ...prefs,
+              effective_mode:
+                prefs.recipient_role_profile === "executive" ||
+                u.scopes.some((s) => s.is_group_scope) ||
+                u.scopes.length > 1
+                  ? "multi"
+                  : "single",
+              effective_entity_count: u.scopes.filter((s) => !s.is_group_scope).length || u.scopes.length,
+            },
+          };
+        });
+        return reply(200, { company_id: "induk_group_01", users });
+      }
+      if (pathname === "/api/v1/admin/users" && req.method === "POST") {
+        fx.lastUserCreatePayload = body;
+        const created = {
+          user_id: `u_${(fx.adminUsersList || []).length + 1}`,
+          username: body.username,
+          full_name: body.full_name,
+          company_id: "induk_group_01",
+          is_active: true,
+          is_demo: false,
+          wa_bound: false,
+          wa_masked_number: null,
+          scopes: body.scopes || [],
+          created_at: "2026-12-19T00:00:00Z",
+        };
+        fx.adminUsersList.push(created);
+        return reply(200, { user: created });
+      }
+      if (/^\/api\/v1\/admin\/users\/[^/]+$/.test(pathname) && req.method === "PATCH") {
+        const uid = pathname.split("/")[5];
+        fx.lastUserPatchPayload = body;
+        const target = (fx.adminUsersList || []).find((u) => u.user_id === uid);
+        if (!target) return reply(404, { detail: "Not found" });
+        if (Array.isArray(body.scopes)) target.scopes = body.scopes;
+        if (typeof body.is_active === "boolean") target.is_active = body.is_active;
+        const updatedPrefs = {
+          ...(uid === "u1" ? fx.waPreferences : {}),
+          effective_mode:
+            target.scopes.some((s) => s.is_group_scope) || target.scopes.length > 1 ? "multi" : "single",
+          effective_entity_count: target.scopes.filter((s) => !s.is_group_scope).length || target.scopes.length,
+        };
+        return reply(200, {
+          user: {
+            ...target,
+            wa_bound: uid === "u1" ? fx.waBinding.bound : Boolean(target.wa_bound),
+            wa_masked_number: uid === "u1" ? fx.waBinding.masked_number : null,
+            wa_preferences: updatedPrefs,
+          },
+        });
+      }
+      if (/^\/api\/v1\/admin\/users\/[^/]+\/whatsapp-binding$/.test(pathname) && req.method === "PUT") {
+        const uid = pathname.split("/")[5];
+        const raw = String(body.whatsapp_e164 || "");
+        fx.waBinding = { bound: true, masked_number: `${raw.slice(0, 4)}***${raw.slice(-3)}`, allowed_entities: ["unit_01", "induk_group_01"] };
+        const userRec = (fx.adminUsersList || []).find((u) => u.user_id === uid);
+        const curScopes = userRec ? userRec.scopes : [];
+        const prof = body.recipient_role_profile || fx.waPreferences.recipient_role_profile || "auto";
+        fx.waPreferences = {
+          recipient_role_profile: prof,
+          digest_daily_cash: body.digest_daily_cash ?? fx.waPreferences.digest_daily_cash,
+          digest_urgent_bills: body.digest_urgent_bills ?? fx.waPreferences.digest_urgent_bills,
+          digest_weekly_cash: body.digest_weekly_cash ?? fx.waPreferences.digest_weekly_cash,
+          digest_monthly_report: body.digest_monthly_report ?? fx.waPreferences.digest_monthly_report,
+          effective_mode: prof === "executive" || curScopes.length > 1 ? "multi" : "single",
+          effective_entity_count: curScopes.filter((s) => !s.is_group_scope).length || 1,
+        };
+        return reply(200, { user_id: uid, ...fx.waBinding, wa_preferences: fx.waPreferences });
+      }
+      if (/^\/api\/v1\/admin\/users\/[^/]+\/whatsapp-preferences$/.test(pathname) && req.method === "PATCH") {
+        const uid = pathname.split("/")[5];
+        fx.lastWaPrefsPayload = body;
+        const userRec = (fx.adminUsersList || []).find((u) => u.user_id === uid);
+        const curScopes = userRec ? userRec.scopes : [];
+        const prof = body.recipient_role_profile || fx.waPreferences.recipient_role_profile || "auto";
+        fx.waPreferences = {
+          ...fx.waPreferences,
+          ...body,
+          recipient_role_profile: prof,
+          effective_mode: prof === "executive" || curScopes.length > 1 ? "multi" : "single",
+          effective_entity_count: curScopes.filter((s) => !s.is_group_scope).length || 1,
+        };
+        return reply(200, { user_id: uid, ...fx.waBinding, wa_preferences: fx.waPreferences });
+      }
+      if (/^\/api\/v1\/admin\/users\/[^/]+\/whatsapp-binding$/.test(pathname) && req.method === "DELETE") {
+        const uid = pathname.split("/")[5];
+        fx.waBinding = { bound: false, masked_number: null, allowed_entities: ["unit_01", "induk_group_01"] };
+        return reply(200, { user_id: uid, unbound: true });
+      }
+      if (pathname === "/api/v1/admin/entities" && req.method === "GET") {
+        const list = fx.adminEntitiesList || [
+          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, updated_by: "system" },
+          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, updated_by: "system" },
+        ];
+        return reply(200, { company_id: "induk_group_01", entities: list });
+      }
+      if (pathname === "/api/v1/admin/entities" && req.method === "POST") {
+        fx.adminEntitiesList = fx.adminEntitiesList || [
+          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, updated_by: "system" },
+          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, updated_by: "system" },
+        ];
+        const created = { company_id: "induk_group_01", currency_code: "IDR", config_on_disk: true, updated_by: "analis_uji", ...body };
+        fx.adminEntitiesList.push(created);
+        fx.lastUpsertEntityPayload = body;
+        return reply(200, { entity: created });
+      }
+      if (pathname === "/api/v1/admin/llm-config" && req.method === "GET") {
+        return reply(200, fx.adminLlm);
+      }
+      if (pathname === "/api/v1/admin/llm-config" && req.method === "PUT") {
+        fx.adminLlm = {
+          ...fx.adminLlm,
+          provider: body.provider,
+          model_name: body.model_name || fx.adminLlm.model_name,
+          base_url: body.base_url ?? fx.adminLlm.base_url,
+          timeout_sec: body.timeout_sec ?? fx.adminLlm.timeout_sec,
+          max_daily_calls: body.max_daily_calls ?? fx.adminLlm.max_daily_calls,
+          has_api_key: body.clear_api_key ? false : Boolean(body.api_key || fx.adminLlm.has_api_key),
+        };
+        return reply(200, fx.adminLlm);
+      }
+      if (pathname === "/api/v1/admin/llm-config/test" && req.method === "POST") {
+        return reply(200, { ok: true, provider: body.provider || fx.adminLlm.provider, model_name: body.model_name || fx.adminLlm.model_name, latency_ms: 142, message: "Koneksi penyedia LLM terverifikasi dengan fallback deterministik siaga." });
+      }
+      if (pathname.endsWith("/invoice-drafts") && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", pending_count: 0, drafts: [] });
+      }
+      if (pathname.endsWith("/ar") && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", as_of: "2026-12-31", summary: { total_open_ar_idr: "0.00", total_overdue_ar_idr: "0.00", open_count: 0, buckets: [] }, invoices: [] });
+      }
+      if (pathname.endsWith("/bank-recon") && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", summary: { book_cash_idr: "685400000.00", bank_balance_idr: null, variance_idr: null, total_lines: 0, matched_count: 0, unmatched_count: 0 }, lines: [] });
       }
       return reply(404, { detail: "Rute uji tidak ditemukan." });
     }
@@ -909,6 +1283,16 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       };
     `);
     assert.deepEqual(monOk, { contentOk: true, noSidebar: true, noEntityDropdown: true, noCycleInMon: true, hasUnitPopoverBtn: true, noUnitButtonInPulse: true, kpiPctOnly: true, noRepetitiveHint: true, split6040Ok: true, contrastOk: true, dictionClean: true });
+
+    // Uji tombol grafik Bulanan di Monitoring Harian
+    await cdp.evalJS(`document.getElementById("btn-cf-monthly").click();`);
+    await waitMs(150);
+    const monMonthlyChartOk = await cdp.evalJS(`
+      const pressed = document.getElementById("btn-cf-monthly")?.getAttribute("aria-pressed") === "true";
+      const txt = document.querySelector("main").innerText;
+      return pressed && txt.includes("Tren Saldo Kas Bulanan") && txt.includes("Nov 2026") && txt.includes("Des 2026");
+    `);
+    assert.equal(monMonthlyChartOk, true, "Mode grafik Bulanan di Monitoring Kas wajib tampil dan berfungsi");
 
     // Uji Kartu KPI Interaktif Hibrida: 3D flip rotateX in-place kiri (Opsi B Rel Ikon Kanan, tinggi penuh, nol judul, 1 kolom lega), nol ikon tukar, popover + swap kanan, zero badge wrap 3 viewport, persistensi localStorage & reset
     const heroFlipCheck = await cdp.evalJS(`
@@ -1100,6 +1484,38 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.equal(popoverOk, true, "Popover pemilih unit di navbar atas harus terbuka dan tertutup dengan Escape");
 
+    // Verify Lonceng Notifikasi murni kotak masuk (tanpa tab pengaturan di dalam laci, 0 tab baru di nav-tabs)
+    const bellInit = await cdp.evalJS(`
+      const bell = document.getElementById("btn-notif-bell");
+      const badge = document.getElementById("bell-badge-count");
+      const navCount = document.querySelectorAll(".nav-tabs .nav-tab").length;
+      return {
+        hasBell: Boolean(bell) && bell.classList.contains("no-print"),
+        unreadCount: badge ? badge.textContent.trim() : "",
+        navCount,
+      };
+    `);
+    assert.deepEqual(bellInit, { hasBell: true, unreadCount: "2", navCount: 5 }, "Lonceng notifikasi wajib tampil tanpa menambah tab baru di nav-tabs");
+
+    await cdp.evalJS(`document.getElementById("btn-notif-bell").click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.querySelector('[data-notif-act="resolve"]').click();`);
+    await waitMs(250);
+    const notifInboxPure = await cdp.evalJS(`
+      const unreadNow = document.getElementById("bell-badge-count")?.textContent.trim();
+      const drawerOpen = document.getElementById("notif-drawer").classList.contains("is-open");
+      const noSettingsTabInBell = document.querySelectorAll("[data-notif-tab]").length === 0 &&
+                                  document.getElementById("form-alert-rules") === null;
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      const closedByEsc = !document.getElementById("notif-drawer").classList.contains("is-open");
+      return { unreadNow, drawerOpen, noSettingsTabInBell, closedByEsc };
+    `);
+    assert.deepEqual(
+      notifInboxPure,
+      { unreadNow: "1", drawerOpen: true, noSettingsTabInBell: true, closedByEsc: true },
+      "Laci Lonceng Notifikasi wajib murni kotak masuk tanpa tab pengaturan dan tertutup dengan Escape",
+    );
+
     // Verify Ruang 2 Baru (Anggaran & Prakiraan - Kanvas Penuh + Laci Geser Kanan 2 Tab adaptasi Mercury)
     await cdp.evalJS(`document.querySelector('[data-ws="planning"]').click();`);
     await waitMs(400);
@@ -1174,7 +1590,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const srcCards = document.querySelectorAll(".plan-source-card").length;
       return { expanded, dockTabs, noScenariosTab, hasFourScores, srcCards };
     `);
-    assert.deepEqual(planDockCheck, { expanded: true, dockTabs: 2, noScenariosTab: true, hasFourScores: true, srcCards: 4 });
+    assert.deepEqual(planDockCheck, { expanded: true, dockTabs: 2, noScenariosTab: true, hasFourScores: true, srcCards: 6 });
 
     const idempBeforePlan = fx.idempotencyHeaders.length;
     await cdp.evalJS(`document.getElementById("btn-upload-preview").click();`);
@@ -1349,6 +1765,19 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const analystChecks = await cdp.evalJS(`
       const txt = document.querySelector("main").innerText;
       const noPdfInHeader = document.getElementById("btn-pdf-ya") === null && document.getElementById("btn-pdf-tidak") === null;
+      const hasCtxSummary = Boolean(document.getElementById("card-context-summary")) &&
+                            txt.includes("Terverifikasi SHA-256") &&
+                            document.querySelectorAll(".ctx-summary-item").length === 3;
+      const hasFourCuration = txt.includes("Kurasi 4 Kandidat Temuan");
+      const tabOrder = Array.from(document.querySelectorAll("[data-an-sub]")).map((el) => el.dataset.anSub);
+      const orderOk = tabOrder.indexOf("Pajak") > -1 && tabOrder.indexOf("Proyeksi_Kas") > tabOrder.indexOf("Pajak");
+      const ctxBtn = document.getElementById("btn-toggle-ctx-summary");
+      const ctxArrowOnly = Boolean(ctxBtn && ctxBtn.innerText.trim() === "" && ctxBtn.querySelector("svg"));
+      ctxBtn.click();
+      const collapsedOk = document.getElementById("card-context-summary").classList.contains("is-collapsed") &&
+                          ctxBtn.getAttribute("aria-expanded") === "false";
+      ctxBtn.click();
+      const reopenedOk = !document.getElementById("card-context-summary").classList.contains("is-collapsed");
       const hasRp0 = txt.includes("Rp 0");
       document.querySelector('[data-cmp="YoY"]').click();
       const hasNa = document.querySelector("main").innerText.includes("n.a.");
@@ -1367,9 +1796,9 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const expenseOverBudgetRed = hppExtCells[2].classList.contains("vs-neg");
       const expenseSavingGreen = hppIcCells[2].classList.contains("vs-pos");
 
-      return { noPdfInHeader, hasRp0, hasNa, nonVersusClean, versusColored, expenseOverBudgetRed, expenseSavingGreen };
+      return { noPdfInHeader, hasCtxSummary, hasFourCuration, orderOk, ctxArrowOnly, collapsedOk, reopenedOk, hasRp0, hasNa, nonVersusClean, versusColored, expenseOverBudgetRed, expenseSavingGreen };
     `);
-    assert.deepEqual(analystChecks, { noPdfInHeader: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
+    assert.deepEqual(analystChecks, { noPdfInHeader: true, hasCtxSummary: true, hasFourCuration: true, orderOk: true, ctxArrowOnly: true, collapsedOk: true, reopenedOk: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
 
     // Uji Neraca memetakan kode GRP-1110/GRP-1000/GRP-2300 ke nama bahasa Indonesia dan label tab cukup "Neraca"
     await cdp.evalJS(`document.querySelector('[data-an-sub="Neraca"]').click();`);
@@ -1385,8 +1814,95 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
              !headers.includes("GRP-1110") && !headers.includes("GRP-1000");
     `);
     assert.equal(neraca3pLabelsOk, true, "Neraca wajib berlabel 'Neraca' dan memetakan GRP-1110..GRP-2300 ke nama bahasa Indonesia");
-    await cdp.evalJS(`document.querySelector('[data-an-sub="Laba_Rugi"]').click();`);
+    // Verifikasi tab Analisis Pendukung memformat Rp, hari, desimal Indonesia, dan label formal
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Analisis_Pendukung"]').click();`);
     await waitMs(150);
+    const apCheck = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      const wcRows = Array.from(document.querySelectorAll('table[aria-label="Modal kerja dan belanja modal"] tbody tr')).map((tr) => tr.innerText);
+      return {
+        hasIndonesianLabels: txt.includes("Pendapatan Bersih") && txt.includes("Tren Linier") && !txt.includes("net_revenue") && !txt.includes("linear_trend"),
+        hasFormattedRp: txt.includes("Rp 912.500.000") && txt.includes("Rp 9.250.000"),
+        hasFormattedDays: wcRows.some((r) => r.includes("5,4") && !r.includes("n.a.")),
+        hasFormattedR2: txt.includes("0,5565"),
+      };
+    `);
+    assert.deepEqual(
+      apCheck,
+      { hasIndonesianLabels: true, hasFormattedRp: true, hasFormattedDays: true, hasFormattedR2: true },
+      "Tab Analisis Pendukung wajib menampilkan label bahasa Indonesia dan format angka Rupiah/hari/R2 rapi",
+    );
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Laba_Rugi"]').click();`);
+    await waitMs(280);
+
+    // Regresi Bug #1, #2, #3 & Non-Destruktif Periode Final (is_open=false)
+    const bugFixesCheck = await cdp.evalJS(`
+      // Bug #1: pastikan aturan hover .seg-btn aktif tidak mengubah latar menjadi putih
+      const activeSub = document.querySelector('[data-an-sub="Laba_Rugi"]');
+      const activeSt = getComputedStyle(activeSub);
+      const activeContrastOk = activeSt.color === "rgb(255, 255, 255)" && activeSt.backgroundColor !== "rgba(255, 255, 255, 0.72)" && activeSt.backgroundColor !== "rgb(255, 255, 255)";
+      const noOpenBannerOnFinal = document.getElementById("analyst-open-period-banner") === null && document.getElementById("open-period-basis-wrap") === null;
+
+      // Bug #2: ganti ke FvA lalu klik Telusuri wajib membuka laci drilldown
+      document.querySelector('[data-cmp="FvA"]').click();
+      document.querySelector('[data-drilldown-key]')?.click();
+      const ddAfterFva = Boolean(document.getElementById("drilldown-drawer")?.classList.contains("is-open"));
+      document.getElementById("btn-close-drilldown")?.click();
+
+      // Bug #3: pindah ke Simulasi lalu kembali ke Laba Rugi, tombol Inspeksi wajib muncul lagi
+      document.querySelector('[data-an-sub="Simulasi"]').click();
+      const hiddenInSim = document.getElementById("btn-open-analyst-drawer")?.style.display === "none";
+      document.querySelector('[data-an-sub="Laba_Rugi"]').click();
+      const visibleBackInLr = document.getElementById("btn-open-analyst-drawer")?.style.display === "";
+      document.querySelector('[data-cmp="BvA"]').click();
+      return { activeContrastOk, noOpenBannerOnFinal, ddAfterFva, hiddenInSim, visibleBackInLr };
+    `);
+    assert.deepEqual(
+      bugFixesCheck,
+      { activeContrastOk: true, noOpenBannerOnFinal: true, ddAfterFva: true, hiddenInSim: true, visibleBackInLr: true },
+      "Perbaikan Bug #1/#2/#3 dan tampilan non-destruktif periode final wajib lulus",
+    );
+
+    // Uji Mode Periode Belum Selesai (MTD is_open=true) di Ruang Analis & Laporan Resmi
+    fx.openPeriodMock = true;
+    await cdp.evalJS(`document.getElementById("btn-reload-work").click();`);
+    await waitMs(300);
+    const openPeriodAnalystCheck = await cdp.evalJS(`
+      const bannerTxt = document.getElementById("analyst-open-period-banner")?.innerText || "";
+      const hasBasisToggle = Boolean(document.getElementById("open-period-basis-wrap"));
+      const headProrata = Array.from(document.querySelectorAll("#analyst-table-stage thead th")).map((th) => (th.textContent || "").trim());
+      document.querySelector('[data-open-basis="full"]').click();
+      const headFull = Array.from(document.querySelectorAll("#analyst-table-stage thead th")).map((th) => (th.textContent || "").trim());
+      document.querySelector('[data-open-basis="prorata"]').click();
+      return {
+        hasMtdBanner: bannerTxt.includes("Sementara (MTD)") && bannerTxt.includes("18/31 hari"),
+        hasBasisToggle,
+        hasProrataAndEac: headProrata.includes("Anggaran Pro-Rata") && headProrata.includes("Estimasi Akhir (EAC)"),
+        fullHidesEac: headFull.includes("Anggaran") && !headFull.includes("Estimasi Akhir (EAC)"),
+      };
+    `);
+    assert.deepEqual(
+      openPeriodAnalystCheck,
+      { hasMtdBanner: true, hasBasisToggle: true, hasProrataAndEac: true, fullHidesEac: true },
+      "Mode periode belum selesai (MTD) di Ruang Analis wajib menampilkan spanduk, sakelar Pro-Rata/Penuh, dan kolom EAC",
+    );
+    await cdp.evalJS(`document.querySelector('[data-ws="reporting"]').click();`);
+    await waitMs(250);
+    const openPeriodReportingCheck = await cdp.evalJS(`
+      const repBanner = document.getElementById("reporting-open-period-banner")?.innerText || "";
+      const pubBtnDisabled = Boolean(document.getElementById("btn-publish-report")?.disabled);
+      return { hasRepBanner: repBanner.includes("Pratinjau Sementara (MTD)"), pubBtnDisabled };
+    `);
+    assert.deepEqual(
+      openPeriodReportingCheck,
+      { hasRepBanner: true, pubBtnDisabled: true },
+      "Mode periode belum selesai di Laporan Resmi wajib menampilkan spanduk Pratinjau Sementara dan mengunci tombol Terbitkan",
+    );
+    fx.openPeriodMock = false;
+    await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
+    await waitMs(300);
+    await cdp.evalJS(`document.getElementById("btn-reload-work").click();`);
+    await waitMs(300);
 
     // Uji tombol Buat 4 Kandidat (Analis) memanggil POST /analyze-findings & mengisi kandidat
     await cdp.evalJS(`document.getElementById("btn-analyze-section").click();`);
@@ -1514,26 +2030,47 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await cdp.evalJS(`document.querySelector('[data-rep-ch="Ringkasan"]').click();`);
     await waitMs(200);
     const groupBab1Check = await cdp.evalJS(`
-      const matrixRows = document.querySelectorAll('table[aria-label="Matriks Kontribusi Unit dan Eliminasi"] tbody tr');
+      const matrixRows = Array.from(document.querySelectorAll('table[aria-label="Matriks Kontribusi Unit dan Eliminasi"] tbody tr'));
+      const firstCells = matrixRows[0] ? Array.from(matrixRows[0].querySelectorAll("td")).map((td) => td.innerText.trim()) : [];
       const txt = document.querySelector("main").innerText;
       return {
         rowCount: matrixRows.length,
         hasElimAndTotal: txt.includes("Eliminasi Antarunit") && txt.includes("Total Konsolidasi"),
-        noFiveFatSummary: !txt.includes("Ikhtisar 5 Laporan FAT")
+        noFiveFatSummary: !txt.includes("Ikhtisar 5 Laporan FAT"),
+        hasNumericAmounts: firstCells.length >= 5 && firstCells[0].includes("Rp") && firstCells[2].includes("Rp") && firstCells[4].includes("Rp"),
       };
     `);
-    assert.deepEqual(groupBab1Check, { rowCount: 5, hasElimAndTotal: true, noFiveFatSummary: true }, "Bab 1 Konsolidasi Grup wajib menampilkan Matriks 5 baris tanpa Ikhtisar 5 Laporan FAT");
+    assert.deepEqual(
+      groupBab1Check,
+      { rowCount: 5, hasElimAndTotal: true, noFiveFatSummary: true, hasNumericAmounts: true },
+      "Bab 1 Konsolidasi Grup wajib menampilkan Matriks 5 baris lengkap dengan angka Rupiah tanpa Ikhtisar 5 Laporan FAT",
+    );
+    const groupHasMonthlyCycle = await cdp.evalJS(`return Boolean(document.querySelector('[data-ctx-cycle="monthly"]'));`);
+    assert.equal(groupHasMonthlyCycle, true, "Konsolidasi Grup wajib menyediakan pilihan siklus Bulanan");
 
-    // Kembali ke unit_01 untuk pemeriksaan 6 bab lengkap & cetak PDF
+    // Kembali ke unit_01 lalu balik lagi ke Konsolidasi Grup (harus memakai cache sesi frontend tanpa permintaan ulang)
     await cdp.evalJS(`
       document.getElementById("btn-unit-popover").click();
       document.querySelector('[data-popover-scope="induk_group_01::unit_01"]').click();
     `);
     await waitMs(350);
+    const workCallsAfterUnit = (fx.workGetUrls || []).length;
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::induk_group_01"]').click();
+    `);
+    await waitMs(300);
+    assert.equal((fx.workGetUrls || []).length, workCallsAfterUnit, "Kembali ke Konsolidasi Grup yang sudah dibuka wajib memakai cache sesi frontend");
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::unit_01"]').click();
+    `);
+    await waitMs(300);
+    assert.equal((fx.workGetUrls || []).length, workCallsAfterUnit, "Kembali ke unit_01 yang sudah dibuka wajib memakai cache sesi frontend");
     await cdp.evalJS(`document.querySelector('[data-pub-id="pub-v1"]').click();`);
     await waitMs(300);
 
-    const chapters = ["Ringkasan", "Laba_Rugi", "Arus_Kas", "Neraca", "Proyeksi_Kas", "Pajak"];
+    const chapters = ["Ringkasan", "Laba_Rugi", "Arus_Kas", "Neraca", "Pajak", "Proyeksi_Kas"];
     for (const ch of chapters) {
       await cdp.evalJS(`document.querySelector('[data-rep-ch="${ch}"]').click();`);
       await waitMs(120);
@@ -1783,7 +2320,174 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       document.querySelector('[data-print-orient="portrait"]').click();
     `);
 
-    // Responsive check across all 3 viewports and all 3 workspaces
+    // Verifikasi pemilih entitas 3 tingkat + cabang L/R & Kas (pnl_cash_only) di Analis & Laporan Resmi
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::unit_01_cabang_a"]').click();
+    `);
+    await waitMs(350);
+    const branchUiCheck = await cdp.evalJS(`
+      const switcherItems = Array.from(document.querySelectorAll("#unit-popover-menu .unit-opt"));
+      const hasBranchClass = switcherItems.some((el) => el.classList.contains("is-branch"));
+      document.querySelector('[data-ws="analyst"]').click();
+      await new Promise((r) => setTimeout(r, 250));
+      const hasScopeBadge = Boolean(document.getElementById("badge-scope-pnl-cash"));
+      document.querySelector('[data-an-sub="Neraca"]').click();
+      await new Promise((r) => setTimeout(r, 150));
+      const hasAnalystConsolPanel = Boolean(document.getElementById("analyst-parent-consolidated-box"));
+      document.querySelector('[data-ws="reporting"]').click();
+      await new Promise((r) => setTimeout(r, 250));
+      const hasRepBanner = Boolean(document.getElementById("reporting-branch-scope-banner"));
+      document.querySelector('[data-rep-ch="Neraca"]').click();
+      await new Promise((r) => setTimeout(r, 150));
+      const hasRepNeracaConsol = Boolean(document.getElementById("reporting-neraca-consolidated"));
+      return { hasBranchClass, hasScopeBadge, hasAnalystConsolPanel, hasRepBanner, hasRepNeracaConsol };
+    `);
+    assert.deepEqual(
+      branchUiCheck,
+      { hasBranchClass: true, hasScopeBadge: true, hasAnalystConsolPanel: true, hasRepBanner: true, hasRepNeracaConsol: true },
+      "Cabang 3 tingkat bertipe pnl_cash_only wajib tampil terindentasi serta menampilkan panel konsolidasi induk pada Neraca",
+    );
+    await cdp.evalJS(`
+      document.getElementById("btn-unit-popover").click();
+      document.querySelector('[data-popover-scope="induk_group_01::unit_01"]').click();
+    `);
+    await waitMs(350);
+
+    // Verify Halaman Admin 4 sub-tab: Operator (Multi-Entitas + Prasetel Tupoksi), Entitas (Hierarki Cabang), Konfigurasi LLM, dan Pengingat & WA
+    await cdp.evalJS(`document.querySelector('[data-ws="admin"]').click();`);
+    await waitMs(300);
+
+    const adminOperatorCheck = await cdp.evalJS(`
+      const presetSel = document.getElementById("adm-role-preset");
+      presetSel.value = "direksi";
+      presetSel.dispatchEvent(new Event("change"));
+      const checkedEnts = Array.from(document.querySelectorAll('input[name="adm-scope-entity"]:checked')).map((el) => el.value);
+      const checkedPerms = Array.from(document.querySelectorAll('input[name="adm-perm"]:checked')).map((el) => el.value);
+      document.getElementById("adm-username").value = "direksi_uji";
+      document.getElementById("adm-fullname").value = "Direktur Uji";
+      document.getElementById("adm-password").value = "SandiDireksi2026!";
+      document.getElementById("form-admin-create-user").requestSubmit();
+      return { checkedEnts, checkedPerms };
+    `);
+    await waitMs(250);
+    assert.ok(adminOperatorCheck.checkedEnts.includes("induk_group_01") && adminOperatorCheck.checkedEnts.includes("unit_01"), "Prasetel direksi wajib mencentang multi-entitas termasuk Konsolidasi Grup");
+    assert.ok(adminOperatorCheck.checkedPerms.includes("publish") && adminOperatorCheck.checkedPerms.includes("approve"), "Prasetel direksi wajib mencentang izin approve & publish");
+    assert.ok((fx.lastUserCreatePayload?.scopes || []).length >= 2, "POST /admin/users wajib mengirim scopes multi-entitas");
+
+    await cdp.evalJS(`document.querySelector('[data-edit-user-scopes="u1"]').click();`);
+    await waitMs(200);
+    await cdp.evalJS(`
+      const cabangChk = document.querySelector('input[name="adm-edit-scope-entity-u1"][value="unit_01_cabang_a"]');
+      if (cabangChk) cabangChk.checked = true;
+      document.querySelector('[data-save-user-scopes="u1"]').click();
+    `);
+    await waitMs(250);
+    assert.ok(
+      (fx.lastUserPatchPayload?.scopes || []).some((s) => s.entity_id === "unit_01_cabang_a"),
+      "Tombol Atur Cakupan wajib menyimpan multi-entitas lewat PATCH /admin/users/{id}",
+    );
+
+    await cdp.evalJS(`document.querySelector('[data-admin-tab="entities"]').click();`);
+    await waitMs(200);
+    const adminBranchCheck = await cdp.evalJS(`
+      const tblText = document.querySelector("main table")?.innerText || "";
+      const selLvl = document.getElementById("adm-ent-level");
+      selLvl.value = "branch";
+      selLvl.dispatchEvent(new Event("change"));
+      const parentVisible = getComputedStyle(document.getElementById("adm-ent-parent-wrap")).display !== "none";
+      document.getElementById("adm-ent-id").value = "unit_01_cabang_b";
+      document.getElementById("adm-ent-name").value = "Cabang Senopati";
+      document.getElementById("adm-ent-sector").value = "fnb_hospitality";
+      document.getElementById("adm-ent-parent").value = "unit_01";
+      document.getElementById("adm-ent-scope").value = "pnl_cash_only";
+      document.getElementById("adm-ent-erp-code").value = "SNP-02";
+      document.getElementById("adm-ent-wa-aliases").value = "senopati, cabang senopati";
+      document.getElementById("form-admin-upsert-entity").requestSubmit();
+      return {
+        showsBranchInTable: tblText.includes("Cabang Kemang") && tblText.includes("KMG-01"),
+        parentVisible,
+      };
+    `);
+    await waitMs(250);
+    assert.deepEqual(adminBranchCheck, { showsBranchInTable: true, parentVisible: true }, "Tab Entitas Admin wajib menampilkan hierarki cabang & form pembuatan cabang");
+    assert.equal(fx.lastUpsertEntityPayload?.entity_level, "branch");
+    assert.equal(fx.lastUpsertEntityPayload?.parent_entity_id, "unit_01");
+    assert.deepEqual(fx.lastUpsertEntityPayload?.wa_aliases, ["senopati", "cabang senopati"]);
+    await cdp.evalJS(`document.querySelector('[data-admin-tab="llm"]').click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.getElementById("btn-admin-llm-test").click();`);
+    await waitMs(250);
+    const adminLlmCheck = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      const tabCount = document.querySelectorAll("[data-admin-tab]").length;
+      const diagMsg = document.getElementById("adm-llm-test-msg")?.innerText || "";
+      return {
+        tabCount,
+        hasFernet: txt.includes("Fernet"),
+        hasTestPass: diagMsg.includes("terverifikasi") && txt.includes("142 ms"),
+      };
+    `);
+    assert.deepEqual(adminLlmCheck, { tabCount: 4, hasFernet: true, hasTestPass: true }, "Halaman Admin wajib memiliki 4 sub-tab termasuk Konfigurasi LLM dan Pengingat & WA");
+
+    await cdp.evalJS(`document.querySelector('[data-admin-tab="alerts"]').click();`);
+    await waitMs(250);
+    await cdp.evalJS(`document.getElementById("btn-save-alert-rules").click();`);
+    await waitMs(250);
+    await cdp.evalJS(`
+      const inp = document.querySelector('[data-adm-wa-inp="u1"]');
+      inp.value = "+6281299988777";
+      document.querySelector('[data-adm-wa-bind="u1"]').click();
+    `);
+    await waitMs(250);
+    const adminWaPrefsCheck = await cdp.evalJS(`
+      const headerCols = Array.from(document.querySelectorAll("table.adm-wa-table thead th")).map((th) => th.innerText.trim());
+      const profSel = document.querySelector('[data-adm-wa-profile="u1"]');
+      profSel.value = "branch_head";
+      profSel.dispatchEvent(new Event("change"));
+      const monthlyAfterPreset = document.querySelector('[data-adm-wa-digest="u1"][data-digest-field="digest_monthly_report"]')?.checked;
+      const dailyChk = document.querySelector('[data-adm-wa-digest="u1"][data-digest-field="digest_daily_cash"]');
+      dailyChk.checked = false;
+      document.querySelector('[data-adm-wa-save-prefs="u1"]').click();
+      return { headerCount: headerCols.length, monthlyAfterPreset };
+    `);
+    await waitMs(250);
+    const adminAlertsCheck = await cdp.evalJS(`
+      const rulesCount = document.querySelectorAll("[data-rule-row]").length;
+      const waStatus = document.querySelector('[data-adm-wa-status="u1"]')?.innerText.trim() || "";
+      const savedBanner = document.querySelector(".feedback-banner")?.innerText || "";
+      const modeText = document.querySelector('[data-adm-wa-mode="u1"]')?.innerText || "";
+      return {
+        rulesCount,
+        waMaskedOk: waStatus.includes("+628***777"),
+        hasEntitySelect: Boolean(document.getElementById("adm-alert-entity")),
+        hasSavedNotice: savedBanner.includes("Preferensi tupoksi"),
+        hasModeText: modeText.includes("Mode Efektif"),
+      };
+    `);
+    assert.deepEqual(
+      adminWaPrefsCheck,
+      { headerCount: 4, monthlyAfterPreset: false },
+      "Bagian 2 WA Admin wajib memiliki 4 kolom dan auto-fill preset kepala cabang menonaktifkan laporan bulanan",
+    );
+    assert.deepEqual(
+      fx.lastWaPrefsPayload,
+      {
+        recipient_role_profile: "branch_head",
+        digest_daily_cash: false,
+        digest_urgent_bills: true,
+        digest_weekly_cash: true,
+        digest_monthly_report: false,
+      },
+      "Tombol Simpan Preferensi wajib mengirim PATCH /admin/users/{id}/whatsapp-preferences sesuai pilihan manual",
+    );
+    assert.deepEqual(
+      adminAlertsCheck,
+      { rulesCount: 5, waMaskedOk: true, hasEntitySelect: true, hasSavedNotice: true, hasModeText: true },
+      "Sub-tab Pengingat & WA di Admin wajib menyimpan 5 aturan, menautkan nomor WA, serta menyimpan tupoksi otonom",
+    );
+
+    // Responsive check across all 3 viewports and all workspaces including Admin
     const viewports = [
       { name: "desktop-1440", width: 1440, height: 900, mobile: false },
       { name: "tablet-768", width: 768, height: 1024, mobile: false },
@@ -1793,13 +2497,24 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     for (const vp of viewports) {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile });
       await waitMs(150);
-      for (const tab of ["monitoring", "planning", "analyst", "reporting"]) {
+      for (const tab of ["monitoring", "planning", "analyst", "reporting", "admin"]) {
         await cdp.evalJS(`
           const btns = Array.from(document.querySelectorAll('[data-ws="${tab}"]'));
           const vis = btns.find((b) => b.offsetParent !== null);
           if (vis) vis.click();
         `);
         await waitMs(220);
+        if (tab === "admin") {
+          for (const sub of ["users", "alerts"]) {
+            await cdp.evalJS(`document.querySelector('[data-admin-tab="${sub}"]')?.click();`);
+            await waitMs(150);
+            const ma = await checkLayout();
+            assert.ok(ma.overflow <= 0, `Horizontal overflow pada ${vp.name}/admin-${sub}: ${ma.overflow}px`);
+            assert.deepEqual(ma.small, [], `Target sentuh < 44px pada ${vp.name}/admin-${sub}: ${JSON.stringify(ma.small)}`);
+            assert.equal(ma.h1, 1, `Jumlah H1 harus tepat 1 pada ${vp.name}/admin-${sub}`);
+          }
+          continue;
+        }
         const m = await checkLayout();
         assert.ok(m.overflow <= 0, `Horizontal overflow pada ${vp.name}/${tab}: ${m.overflow}px`);
         assert.deepEqual(m.small, [], `Target sentuh < 44px pada ${vp.name}/${tab}: ${JSON.stringify(m.small)}`);
@@ -1844,6 +2559,30 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const pageErrors = cdp.events.filter((e) => e.method === "Runtime.exceptionThrown");
     assert.equal(consoleErrors.length, 0, `Console errors ditemukan: ${JSON.stringify(consoleErrors)}`);
     assert.equal(pageErrors.length, 0, `Page errors ditemukan: ${JSON.stringify(pageErrors)}`);
+
+    // Uji Wizard Aktivasi Perusahaan Baru pada instans produksi bersih (initialized: false, demo_enabled: false)
+    fx.uninitializedOnboardingMock = true;
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await cdp.send("Page.navigate", { url: origin });
+    await waitMs(350);
+    const wizardCheck = await cdp.evalJS(`
+      const hasWiz = Boolean(document.getElementById("onboarding-wizard"));
+      document.getElementById("onb-admin-user").value = "admin_baru";
+      document.getElementById("onb-admin-name").value = "Admin Baru";
+      document.getElementById("onb-admin-pass").value = "SandiAman2026!";
+      document.getElementById("btn-onb-next-1").click();
+      document.getElementById("btn-onb-next-2").click();
+      const reviewTxt = document.getElementById("onb-review-summary")?.innerText || "";
+      document.getElementById("onboarding-form").requestSubmit();
+      return { hasWiz, hasCompanyInReview: reviewTxt.includes("PT Grup Utama") };
+    `);
+    await waitMs(400);
+    const loggedInAfterOnb = await cdp.evalJS(`return document.getElementById("app-shell") !== null;`);
+    assert.deepEqual(
+      { ...wizardCheck, loggedInAfterOnb, bootstrapSent: (fx.onboardingBootstrapBodies || []).length === 1 },
+      { hasWiz: true, hasCompanyInReview: true, loggedInAfterOnb: true, bootstrapSent: true },
+      "Wizard Aktivasi Perusahaan Baru wajib tampil saat belum diinisialisasi dan langsung masuk ruang kerja setelah bootstrap",
+    );
 
     cdp.close();
   } finally {

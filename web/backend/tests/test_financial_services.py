@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from decimal import Decimal
 from pathlib import Path
 
 import duckdb
 
+from engine.unit_financial_sources import _populate_direct_operating_cash_flows
 from web.backend.api.schemas import GroupMatrixRow, Neraca3P, ProfitFlowStep, ReportRow
 from web.backend.services.duckdb_snapshot import adjusted_book
 from web.backend.services.financial_reports import (
@@ -14,6 +16,7 @@ from web.backend.services.financial_reports import (
     build_publication_visuals,
     calculate,
     enrich_report_presentation,
+    invalidate_report_cache,
     simulate,
 )
 from web.backend.tools.seed_2026_jan_sep import COMPANY_ID
@@ -204,6 +207,13 @@ def test_duckdb_snapshot_fast_path_without_corrections_avoids_copy(isolated_db: 
 
 def test_neraca_row_labels_and_five_row_group_matrix(isolated_db: Path):
     unit_report = calculate(ROOT, isolated_db, COMPANY_ID, "bu_01_fnb", "monthly", "2026-09")
+    assert [sec["key"] for sec in unit_report["sections"]] == [
+        "Laba_Rugi",
+        "Arus_Kas",
+        "Neraca",
+        "Pajak",
+        "Proyeksi_Kas",
+    ]
     assert unit_report["group_matrix"] is None
     neraca_unit = Neraca3P.model_validate(unit_report["comparison"]["neraca_3p"])
     assert neraca_unit.row_labels == NERACA_ROW_LABELS
@@ -212,30 +222,30 @@ def test_neraca_row_labels_and_five_row_group_matrix(isolated_db: Path):
 
     group_report = calculate(ROOT, isolated_db, COMPANY_ID, COMPANY_ID, "quarterly", "2026-09")
     matrix = group_report["group_matrix"]
-    assert matrix is not None and len(matrix) == 5
+    assert matrix is not None and len(matrix) == 6
     parsed = [GroupMatrixRow.model_validate(item) for item in matrix]
-    assert [row.row_type for row in parsed] == ["unit", "unit", "unit", "elimination", "total"]
-    assert parsed[3].row_key == "eliminations"
-    assert parsed[3].label == "Eliminasi Antarunit"
-    assert parsed[3].revenue_share_pct is None and parsed[3].net_margin_pct is None
-    assert parsed[4].row_key == "total_consolidated"
-    assert parsed[4].label == "Total Konsolidasi"
-    assert parsed[4].revenue_share_pct == "100.0"
+    assert [row.row_type for row in parsed] == ["unit", "unit", "unit", "unit", "elimination", "total"]
+    assert parsed[4].row_key == "eliminations"
+    assert parsed[4].label == "Eliminasi Antarunit"
+    assert parsed[4].revenue_share_pct is None and parsed[4].net_margin_pct is None
+    assert parsed[5].row_key == "total_consolidated"
+    assert parsed[5].label == "Total Konsolidasi"
+    assert parsed[5].revenue_share_pct == "100.0"
 
-    unit_rev_sum = sum(Decimal(row.revenue_idr or "0.00") for row in parsed[:3])
-    elim_rev = Decimal(parsed[3].revenue_idr or "0.00")
-    total_rev = Decimal(parsed[4].revenue_idr or "0.00")
+    unit_rev_sum = sum(Decimal(row.revenue_idr or "0.00") for row in parsed[:4])
+    elim_rev = Decimal(parsed[4].revenue_idr or "0.00")
+    total_rev = Decimal(parsed[5].revenue_idr or "0.00")
     assert elim_rev < Decimal("0.00")
     assert unit_rev_sum + elim_rev == total_rev
 
-    unit_ni_sum = sum(Decimal(row.net_income_idr or "0.00") for row in parsed[:3])
-    elim_ni = Decimal(parsed[3].net_income_idr or "0.00")
-    total_ni = Decimal(parsed[4].net_income_idr or "0.00")
+    unit_ni_sum = sum(Decimal(row.net_income_idr or "0.00") for row in parsed[:4])
+    elim_ni = Decimal(parsed[4].net_income_idr or "0.00")
+    total_ni = Decimal(parsed[5].net_income_idr or "0.00")
     assert unit_ni_sum + elim_ni == total_ni
 
-    unit_cash_sum = sum(Decimal(row.ending_cash_idr or "0.00") for row in parsed[:3])
-    elim_cash = Decimal(parsed[3].ending_cash_idr or "0.00")
-    total_cash = Decimal(parsed[4].ending_cash_idr or "0.00")
+    unit_cash_sum = sum(Decimal(row.ending_cash_idr or "0.00") for row in parsed[:4])
+    elim_cash = Decimal(parsed[4].ending_cash_idr or "0.00")
+    total_cash = Decimal(parsed[5].ending_cash_idr or "0.00")
     assert unit_cash_sum + elim_cash == total_cash
 
     # Pengayaan read-side pada salinan publikasi lama yang belum punya row_labels / group_matrix.
@@ -252,3 +262,127 @@ def test_neraca_row_labels_and_five_row_group_matrix(isolated_db: Path):
     enriched = enrich_report_presentation(legacy)
     assert enriched["comparison"]["neraca_3p"]["row_labels"] == NERACA_ROW_LABELS
     assert enriched["group_matrix"] == matrix
+
+
+def test_direct_cash_flow_derivation_zero_na_and_explicit_override(isolated_db: Path):
+    for ent, period in (
+        ("bu_01_fnb", "2026-11"),
+        ("bu_04_coffee", "2026-11"),
+        ("bu_04_coffee_selatan", "2026-11"),
+        (COMPANY_ID, "2026-11"),
+        (COMPANY_ID, "2026-12"),
+    ):
+        rep = calculate(ROOT, isolated_db, COMPANY_ID, ent, "monthly", period)
+        ak = next(s for s in rep["sections"] if s["key"] == "Arus_Kas")
+        rows = {r["key"]: r["value"] for r in ak["rows"]}
+        for k in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-TAXWC", "CF-CFO"):
+            assert rows[k] is not None and rows[k] != "n.a.", f"{ent} {period} {k} kosong"
+        lhs = sum(Decimal(rows[k]) for k in ("CF-IN", "CF-HPP", "CF-OPEX", "CF-TAXWC"))
+        assert lhs == Decimal(rows["CF-CFO"]), f"{ent} {period} selisih arus kas {lhs} vs {rows['CF-CFO']}"
+
+    # Jika buku sumber sudah mencatat CF-HPP & CF-OPEX eksplisit, nilai sumber wajib dipertahankan.
+    metrics = {
+        "GRP-5000": Decimal("500.00"),
+        "GRP-6100": Decimal("200.00"),
+        "CF-IN": Decimal("900.00"),
+        "CF-HPP": Decimal("-420.00"),
+        "CF-OPEX": Decimal("-180.00"),
+        "CF-TAXWC": Decimal("-50.00"),
+        "CF-CFO": Decimal("250.00"),
+    }
+    raw_ledger = {"CF-HPP": Decimal("-420.00"), "CF-OPEX": Decimal("-180.00")}
+    _populate_direct_operating_cash_flows(metrics, raw_ledger)
+    assert metrics["CF-HPP"] == Decimal("-420.00")
+    assert metrics["CF-OPEX"] == Decimal("-180.00")
+    assert metrics["CF-TAXWC"] == Decimal("-50.00")
+
+
+def test_branch_parent_group_matrix_and_report_cache_speed(isolated_db: Path):
+    invalidate_report_cache()
+    t0 = time.perf_counter()
+    group_cold = calculate(ROOT, isolated_db, COMPANY_ID, COMPANY_ID, "monthly", "2026-11")
+    cold_ms = (time.perf_counter() - t0) * 1000.0
+
+    t1 = time.perf_counter()
+    group_warm = calculate(ROOT, isolated_db, COMPANY_ID, COMPANY_ID, "monthly", "2026-11")
+    warm_ms = (time.perf_counter() - t1) * 1000.0
+
+    assert group_warm == group_cold
+    assert cold_ms < 2500.0, f"Konsolidasi cold terlalu lambat: {cold_ms:.1f} ms"
+    assert warm_ms < 100.0, f"Cache warm terlalu lambat: {warm_ms:.1f} ms"
+
+    coffee = calculate(ROOT, isolated_db, COMPANY_ID, "bu_04_coffee", "monthly", "2026-11")
+    assert coffee["group_matrix"] is not None
+    parsed = [GroupMatrixRow.model_validate(item) for item in coffee["group_matrix"]]
+    assert all(r.revenue_idr is not None and r.net_income_idr is not None and r.ending_cash_idr is not None for r in parsed)
+    lr = {r["key"]: r["value"] for r in next(s for s in coffee["sections"] if s["key"] == "Laba_Rugi")["rows"]}
+    ak = {r["key"]: r["value"] for r in next(s for s in coffee["sections"] if s["key"] == "Arus_Kas")["rows"]}
+    total_row = parsed[-1]
+    assert total_row.row_type == "total"
+    assert total_row.revenue_idr == lr["GRP-4100"]
+    assert total_row.net_income_idr == lr["GRP-NI"]
+    assert total_row.ending_cash_idr == ak["CF-END"]
+
+    # Mutasi pada salinan yang dikembalikan tidak boleh mencemari cache.
+    group_warm["status"] = "corrupted"
+    recheck = calculate(ROOT, isolated_db, COMPANY_ID, COMPANY_ID, "monthly", "2026-11")
+    assert recheck["status"] == "ready"
+    invalidate_report_cache()
+
+
+def test_analyst_tables_working_capital_capex_and_branch_cleanliness(isolated_db: Path):
+    from engine.unit_financial_sources import amounts
+
+    for ent, cyc, per in (
+        ("bu_01_fnb", "monthly", "2026-11"),
+        ("bu_04_coffee", "monthly", "2026-11"),
+        (COMPANY_ID, "monthly", "2026-11"),
+        (COMPANY_ID, "quarterly", "2026-09"),
+    ):
+        rep = calculate(ROOT, isolated_db, COMPANY_ID, ent, cyc, per)
+        tables = {t["title"]: t for t in rep["analyst_tables"]}
+        assert "Atribusi harga, volume, dan bauran" not in tables
+        assert all(len(t["rows"]) > 0 for t in tables.values())
+
+        wc = tables["Modal kerja dan belanja modal"]
+        assert wc["columns"] == ["Unit", "Pos", "Satuan", "Aktual", "Anggaran", "Prakiraan"]
+        wc_pos = {r[1] for r in wc["rows"]}
+        assert "Days Sales Outstanding" in wc_pos
+        assert "Days Inventory Outstanding" in wc_pos
+        assert "Days Payable Outstanding" in wc_pos
+        assert "Total Belanja Modal (CapEx)" in wc_pos
+        for r in wc["rows"]:
+            assert r[3] is not None and r[4] is not None and r[5] is not None, f"Nilai kosong pada {ent} {cyc} {per}: {r}"
+
+        acc = tables["Akurasi prakiraan"]
+        assert acc["columns"] == ["Unit", "Metode", "Bulan histori", "R2", "MAPE uji balik (%)"]
+        assert all(cell is not None for r in acc["rows"] for cell in r)
+
+    # Cabang pnl_cash_only tetap menampilkan Realisasi terhadap anggaran & nol tabel kosong.
+    selatan = calculate(ROOT, isolated_db, COMPANY_ID, "bu_04_coffee_selatan", "monthly", "2026-11")
+    sel_tables = {t["title"]: t for t in selatan["analyst_tables"]}
+    assert all(len(t["rows"]) > 0 for t in sel_tables.values())
+    assert "Realisasi terhadap anggaran" in sel_tables
+    assert all(cell is not None for r in sel_tables["Realisasi terhadap anggaran"]["rows"] for cell in r)
+
+    # Nilai eksplisit WC-DSO di buku sumber tetap diprioritaskan.
+    override_m = amounts(
+        {
+            "GRP-1120": Decimal("100.00"),
+            "GRP-4100": Decimal("300.00"),
+            "WC-DSO": Decimal("12.50"),
+        },
+        "actual",
+    )
+    assert override_m["WC-DSO"] == Decimal("12.50")
+
+
+def test_resolve_as_of_date_uses_wib_today_without_demo_csv(tmp_path: Path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from web.backend.services.financial_reports import _resolve_as_of_date
+
+    expected = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    got = _resolve_as_of_date(tmp_path, tmp_path / "production.duckdb")
+    assert got == expected
