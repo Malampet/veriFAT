@@ -1,9 +1,16 @@
 import type {
   AccountDrilldownResponse,
+  AdminAuditLogsResponse,
   AdminBotStatusResponse,
+  BotCommandRequest,
+  BotCommandResponse,
+  AdminCreateLlmProfileRequest,
   AdminEntityItem,
   AdminLlmConfigRequest,
   AdminLlmConfigResponse,
+  AdminLlmProfileItem,
+  AdminLlmProfilesResponse,
+  AdminLlmProfileTestResponse,
   AdminLlmTestRequest,
   AdminLlmTestResponse,
   AdminSchedulerResponse,
@@ -11,13 +18,17 @@ import type {
   AdminSchedulerRunNowResponse,
   AdminSchedulerSettingsRequest,
   AdminScopeGrantInput,
+  AdminUpdateEntityRequest,
+  AdminUpdateLlmProfileRequest,
   AdminUserItem,
   AdminUserWaBindingResponse,
   AdminUserWaUnbindResponse,
   AdminWhatsappBindingRequest,
   AdminWhatsappPreferencesRequest,
+  AdminWhatsappTestResponse,
   AlertEvaluateRequest,
   AlertEvaluateResponse,
+  AlertRulesCloneResponse,
   AlertRulesResponse,
   AlertRulesUpdateRequest,
   AnalyzeFindingsRequest,
@@ -604,8 +615,23 @@ export const api = {
     return res;
   },
 
-  getAdminUsers(): Promise<{ company_id: string; users: AdminUserItem[] }> {
-    return requestJson<{ company_id: string; users: AdminUserItem[] }>("/admin/users");
+  getAdminUsers(params?: { q?: string; status?: "all" | "active" | "inactive"; entity_id?: string }): Promise<{ company_id: string; users: AdminUserItem[] }> {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.status && params.status !== "all") qs.set("status", params.status);
+    if (params?.entity_id && params.entity_id !== "all") qs.set("entity_id", params.entity_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson<{ company_id: string; users: AdminUserItem[] }>(`/admin/users${suffix}`);
+  },
+
+  deleteAdminUser(userId: string): Promise<{ deleted: boolean; user_id: string; username: string }> {
+    return requestJson<{ deleted: boolean; user_id: string; username: string }>(
+      `/admin/users/${encodeURIComponent(userId)}`,
+      {
+        method: "DELETE",
+        lockKey: `admin:del-user:${userId}`,
+      },
+    );
   },
 
   createAdminUser(payload: {
@@ -675,8 +701,42 @@ export const api = {
     );
   },
 
-  getAdminEntities(): Promise<{ company_id: string; entities: AdminEntityItem[] }> {
-    return requestJson<{ company_id: string; entities: AdminEntityItem[] }>("/admin/entities");
+  testAdminUserWhatsapp(userId: string, note?: string): Promise<AdminWhatsappTestResponse> {
+    return requestJson<AdminWhatsappTestResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/whatsapp-test`,
+      {
+        method: "POST",
+        body: note ? { note } : {},
+        lockKey: `admin:wa-test:${userId}`,
+      },
+    );
+  },
+
+  getAdminEntities(params?: { q?: string; level?: "all" | "unit" | "branch"; status?: "all" | "active" | "archived" }): Promise<{ company_id: string; entities: AdminEntityItem[] }> {
+    const qs = new URLSearchParams();
+    if (params?.q) qs.set("q", params.q);
+    if (params?.level && params.level !== "all") qs.set("level", params.level);
+    if (params?.status && params.status !== "all") qs.set("status", params.status);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return requestJson<{ company_id: string; entities: AdminEntityItem[] }>(`/admin/entities${suffix}`);
+  },
+
+  updateAdminEntity(entityId: string, payload: AdminUpdateEntityRequest): Promise<{ entity: AdminEntityItem }> {
+    return requestJson<{ entity: AdminEntityItem }>(`/admin/entities/${encodeURIComponent(entityId)}`, {
+      method: "PATCH",
+      body: payload,
+      lockKey: `admin:upd-entity:${entityId}`,
+    });
+  },
+
+  deleteAdminEntity(entityId: string): Promise<{ deleted: boolean; entity_id: string; entity_name: string }> {
+    return requestJson<{ deleted: boolean; entity_id: string; entity_name: string }>(
+      `/admin/entities/${encodeURIComponent(entityId)}`,
+      {
+        method: "DELETE",
+        lockKey: `admin:del-entity:${entityId}`,
+      },
+    );
   },
 
   upsertAdminEntity(payload: {
@@ -894,6 +954,31 @@ export const api = {
     );
   },
 
+  resetAlertRules(company: string, entity: string): Promise<AlertRulesResponse> {
+    return requestJson<AlertRulesResponse>(
+      `/alerts/rules/${encodeURIComponent(company)}/${encodeURIComponent(entity)}`,
+      {
+        method: "DELETE",
+        lockKey: `alerts:rules:reset:${entity}`,
+      },
+    );
+  },
+
+  cloneAlertRules(
+    company: string,
+    entity: string,
+    targetEntityIds: string[],
+  ): Promise<AlertRulesCloneResponse> {
+    return requestJson<AlertRulesCloneResponse>(
+      `/alerts/rules/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/clone`,
+      {
+        method: "POST",
+        body: { target_entity_ids: targetEntityIds },
+        lockKey: `alerts:rules:clone:${entity}`,
+      },
+    );
+  },
+
   evaluateAlerts(
     company: string,
     entity: string,
@@ -921,6 +1006,14 @@ export const api = {
     return requestJson<WhatsappBindingResponse>("/auth/me/whatsapp-binding", {
       method: "DELETE",
       lockKey: "auth:wa-unbind",
+    });
+  },
+
+  sendBotCommand(payload: BotCommandRequest): Promise<BotCommandResponse> {
+    return requestJson<BotCommandResponse>("/bot/command", {
+      method: "POST",
+      body: payload,
+      lockKey: "bot:command",
     });
   },
 
@@ -979,5 +1072,64 @@ export const api = {
 
   getAdminBotStatus(): Promise<AdminBotStatusResponse> {
     return requestJson<AdminBotStatusResponse>("/admin/bot-status");
+  },
+
+  getAdminLlmProfiles(): Promise<AdminLlmProfilesResponse> {
+    return requestJson<AdminLlmProfilesResponse>("/admin/llm-profiles");
+  },
+
+  createAdminLlmProfile(payload: AdminCreateLlmProfileRequest): Promise<{ profile: AdminLlmProfileItem }> {
+    return requestJson<{ profile: AdminLlmProfileItem }>("/admin/llm-profiles", {
+      method: "POST",
+      body: payload,
+      lockKey: "admin:llm-profile:create",
+    });
+  },
+
+  updateAdminLlmProfile(
+    profileId: string,
+    payload: AdminUpdateLlmProfileRequest,
+  ): Promise<{ profile: AdminLlmProfileItem }> {
+    return requestJson<{ profile: AdminLlmProfileItem }>(
+      `/admin/llm-profiles/${encodeURIComponent(profileId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+        lockKey: `admin:llm-profile:upd:${profileId}`,
+      },
+    );
+  },
+
+  deleteAdminLlmProfile(profileId: string): Promise<{ deleted: boolean; profile_id: string }> {
+    return requestJson<{ deleted: boolean; profile_id: string }>(
+      `/admin/llm-profiles/${encodeURIComponent(profileId)}`,
+      {
+        method: "DELETE",
+        lockKey: `admin:llm-profile:del:${profileId}`,
+      },
+    );
+  },
+
+  testAdminLlmProfile(profileId: string): Promise<AdminLlmProfileTestResponse> {
+    return requestJson<AdminLlmProfileTestResponse>(
+      `/admin/llm-profiles/${encodeURIComponent(profileId)}/test`,
+      {
+        method: "POST",
+        body: {},
+        lockKey: `admin:llm-profile:test:${profileId}`,
+      },
+    );
+  },
+
+  resetAdminLlmProfilesDeterministic(): Promise<AdminLlmProfilesResponse> {
+    return requestJson<AdminLlmProfilesResponse>("/admin/llm-profiles/reset-deterministic", {
+      method: "POST",
+      body: {},
+      lockKey: "admin:llm-profile:reset",
+    });
+  },
+
+  getAdminAuditLogs(limit = 50): Promise<AdminAuditLogsResponse> {
+    return requestJson<AdminAuditLogsResponse>(`/admin/audit-logs?limit=${encodeURIComponent(String(limit))}`);
   },
 };

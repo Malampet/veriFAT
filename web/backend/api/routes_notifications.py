@@ -15,13 +15,17 @@ from web.backend.api.deps import (
 )
 from web.backend.api.schemas import (
     AlertEvaluateRequest,
+    AlertRulesCloneRequest,
     AlertRulesUpdateRequest,
     NotificationActionRequest,
 )
 from web.backend.services.alerts_engine import evaluate_and_dispatch_alerts
 from web.backend.services.bot_ai.core_analyzer import (
+    clone_alert_rules,
     get_alert_rules,
+    has_custom_alert_rules,
     list_web_notifications,
+    reset_alert_rules,
     save_alert_rules,
     update_web_notification,
 )
@@ -89,10 +93,12 @@ def read_alert_rules(
 ) -> dict[str, Any]:
     with ctx.pool.transaction() as conn:
         rules = get_alert_rules(conn, scope.company, scope.entity)
+        customized = has_custom_alert_rules(conn, scope.company, scope.entity)
         wa_binding = get_user_whatsapp_binding(conn, ctx.root, scope.operator)
     return {
         "company_id": scope.company,
         "entity_id": scope.entity,
+        "is_customized": customized,
         "can_edit": _can_manage_alerts(scope),
         "rules": rules,
         "wa_binding": wa_binding,
@@ -114,7 +120,56 @@ def put_alert_rules(
             scope.entity,
             [r.model_dump() for r in body.rules],
             actor=scope.operator.username,
+            actor_user_id=scope.operator.user_id,
         )
+
+
+@router.delete("/alerts/rules/{company_id}/{entity_id}")
+def delete_alert_rules(
+    scope: Annotated[MonitoringScope, Depends(require_entity_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    if not _can_manage_alerts(scope):
+        raise HTTPException(403, "Pengaturan aturan pengingat hanya boleh diubah oleh akun berizin approve atau publish.")
+    with ctx.pool.transaction() as conn:
+        return reset_alert_rules(
+            conn,
+            scope.company,
+            scope.entity,
+            actor=scope.operator.username,
+            actor_user_id=scope.operator.user_id,
+        )
+
+
+@router.post("/alerts/rules/{company_id}/{entity_id}/clone")
+def post_clone_alert_rules(
+    body: AlertRulesCloneRequest,
+    scope: Annotated[MonitoringScope, Depends(require_entity_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    if not _can_manage_alerts(scope):
+        raise HTTPException(403, "Penyalinan aturan pengingat hanya boleh dilakukan oleh akun berizin approve atau publish.")
+    for target_entity in body.target_entity_ids:
+        if not (
+            scope.operator.has_permission(scope.company, target_entity, "approve")
+            or scope.operator.has_permission(scope.company, target_entity, "publish")
+        ):
+            raise HTTPException(
+                403,
+                f"Akun tidak memiliki izin approve atau publish pada entitas sasaran {target_entity}.",
+            )
+    with ctx.pool.transaction() as conn:
+        try:
+            return clone_alert_rules(
+                conn,
+                scope.company,
+                scope.entity,
+                body.target_entity_ids,
+                actor=scope.operator.username,
+                actor_user_id=scope.operator.user_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
 
 
 @router.post("/alerts/evaluate/{company_id}/{entity_id}")

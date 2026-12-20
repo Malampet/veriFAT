@@ -79,6 +79,8 @@ def pg_dsn() -> str:
         conn.execute(
             """
             TRUNCATE TABLE
+                admin_audit_logs,
+                llm_provider_profiles,
                 company_profiles,
                 live_source_credentials,
                 automation_run_logs,

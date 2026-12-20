@@ -54,6 +54,8 @@ def test_clean_production_onboarding_bootstrap_and_409_conflict(
         conn.execute(
             """
             TRUNCATE TABLE
+                admin_audit_logs,
+                llm_provider_profiles,
                 company_profiles,
                 live_source_credentials,
                 automation_run_logs,
@@ -143,6 +145,12 @@ def test_clean_production_onboarding_bootstrap_and_409_conflict(
 
         ic_doc = json.loads((clean_root / "config" / "group" / "intercompany_rules.json").read_text(encoding="utf-8"))
         assert ic_doc["group_scope_entity_ids"] == ["unit_klinik_utama"]
+
+        # Pastikan kontrak JSON hasil onboarding perusahaan baru bersih lulus validasi penuh.
+        shutil.copytree(ROOT / "contracts", clean_root / "contracts")
+        from tools.validate_phase1_contracts import validate_package
+
+        assert validate_package(clean_root) == []
 
         st_after = client.get("/api/v1/onboarding/status")
         assert st_after.status_code == 200

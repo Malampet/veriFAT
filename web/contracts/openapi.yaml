@@ -764,6 +764,26 @@ paths:
     get:
       tags: [Admin]
       summary: Daftar operator perusahaan dan cakupan RBAC beserta preferensi WhatsApp
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, active, inactive]
+            default: all
+        - name: entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 96
       responses:
         "200":
           description: Daftar operator perusahaan.
@@ -793,6 +813,10 @@ paths:
                 properties:
                   user:
                     $ref: "#/components/schemas/AdminUserItem"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
 
   /admin/users/{user_id}:
     patch:
@@ -809,6 +833,32 @@ paths:
                 properties:
                   user:
                     $ref: "#/components/schemas/AdminUserItem"
+        "400":
+          description: Akun demo sistem tidak dapat diubah melalui halaman Admin.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Admin]
+      summary: Hapus permanen operator tanpa riwayat audit atau transaksi
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Operator berhasil dihapus permanen.
+        "400":
+          description: Akun demo sistem tidak dapat dihapus melalui halaman Admin.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/users/{user_id}/whatsapp-binding:
     put:
@@ -892,10 +942,61 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
 
+  /admin/users/{user_id}/whatsapp-test:
+    post:
+      tags: [Admin]
+      summary: Kirim pesan uji WhatsApp EYD aman ke operator yang sudah tertaut
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWhatsappTestRequest"
+      responses:
+        "200":
+          description: Hasil pengiriman pesan uji WhatsApp.
+        "400":
+          description: Akun demo sistem tidak dapat dikirimi pesan uji WhatsApp.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
   /admin/entities:
     get:
       tags: [Admin]
       summary: Daftar entitas bisnis terdaftar dalam hierarki 3 tingkat
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 120
+        - name: level
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, unit, branch]
+            default: all
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, active, archived]
+            default: all
       responses:
         "200":
           description: Daftar entitas bisnis (unit dan cabang).
@@ -910,7 +1011,7 @@ paths:
                       $ref: "#/components/schemas/AdminEntityItem"
     post:
       tags: [Admin]
-      summary: Tambah atau perbarui profil entitas bisnis (unit atau cabang) dan sinkron ke DuckDB
+      summary: Tambah profil entitas bisnis baru (unit atau cabang) dan sinkron serial ke DuckDB
       requestBody:
         required: true
         content:
@@ -919,7 +1020,53 @@ paths:
               $ref: "#/components/schemas/AdminUpsertEntityRequest"
       responses:
         "200":
-          description: Profil entitas berhasil disimpan.
+          description: Profil entitas baru berhasil dibuat.
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/entities/{entity_id}:
+    patch:
+      tags: [Admin]
+      summary: Perbarui, arsipkan, atau aktifkan kembali entitas bisnis
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpdateEntityRequest"
+      responses:
+        "200":
+          description: Profil entitas berhasil diperbarui.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Admin]
+      summary: Hapus permanen entitas tanpa cabang anak dan tanpa data keuangan
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Entitas berhasil dihapus permanen.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /monitoring/invoices/draft:
     post:
@@ -1213,6 +1360,42 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Notifications]
+      summary: Kembalikan 5 aturan pengingat entitas ke pengaturan bawaan sistem
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      responses:
+        "200":
+          description: Aturan pengingat entitas dikembalikan ke bawaan.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /alerts/rules/{company_id}/{entity_id}/clone:
+    post:
+      tags: [Notifications]
+      summary: Salin 5 aturan pengingat entitas sumber ke daftar entitas sasaran
+      parameters:
+        - $ref: "#/components/parameters/CompanyIdParam"
+        - $ref: "#/components/parameters/EntityIdParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertRulesCloneRequest"
+      responses:
+        "200":
+          description: Aturan pengingat berhasil disalin ke entitas sasaran.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
 
   /alerts/evaluate/{company_id}/{entity_id}:
     post:
@@ -1234,6 +1417,30 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /bot/command:
+    post:
+      tags: [Bot]
+      summary: Pintu komando operasional terpandu Web melalui agent-orchestra dan pagar RBAC agent-finance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BotCommandRequest"
+      responses:
+        "200":
+          description: Hasil eksekusi perintah baca/sinkronisasi pratinjau atau penolakan pagar tata kelola.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatsappIncomingResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
 
   /bot/whatsapp/incoming:
     post:
@@ -1456,6 +1663,127 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemHealthResponse"
+
+  /admin/llm-profiles:
+    get:
+      tags: [Admin]
+      summary: Ambil daftar profil penyedia LLM beserta urutan aktif (utama, cadangan, deterministik)
+      responses:
+        "200":
+          description: Daftar profil LLM perusahaan dan urutan aktif.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Admin]
+      summary: Tambah profil penyedia LLM baru (Gemini, Ollama, atau Deterministik)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCreateLlmProfileRequest"
+      responses:
+        "200":
+          description: Profil LLM baru berhasil dibuat.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/llm-profiles/reset-deterministic:
+    post:
+      tags: [Admin]
+      summary: Kembalikan penyedia LLM aktif ke Mode Deterministik bawaan sistem
+      responses:
+        "200":
+          description: Rantai LLM dikembalikan ke Mode Deterministik.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/llm-profiles/{profile_id}:
+    patch:
+      tags: [Admin]
+      summary: Perbarui profil penyedia LLM, rotasi kunci API Fernet, atau tukar peran utama/cadangan
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminUpdateLlmProfileRequest"
+      responses:
+        "200":
+          description: Profil LLM berhasil diperbarui.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Admin]
+      summary: Hapus profil penyedia LLM non-utama dan non-bawaan sistem
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Profil LLM berhasil dihapus.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/llm-profiles/{profile_id}/test:
+    post:
+      tags: [Admin]
+      summary: Uji koneksi satu profil LLM dan simpan hasil pengujian terakhir
+      parameters:
+        - name: profile_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Hasil pengujian koneksi profil LLM.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/audit-logs:
+    get:
+      tags: [Admin]
+      summary: Baca riwayat log audit Admin terbaru (tanpa rahasia maupun PII)
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar catatan audit Admin terbaru.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /admin/bot-status:
     get:
@@ -1744,20 +2072,38 @@ components:
         children_count:
           type: integer
 
+    AdminEntitySector:
+      type: string
+      enum:
+        - fnb_hospitality
+        - retail_trading
+        - services_b2b
+        - logistics_distribution
+        - property_leasing
+        - manufacturing_light
+        - agriculture_processing
+        - digital_commerce
+        - healthcare_clinic
+        - other_sector
+
     AdminUpsertEntityRequest:
       type: object
-      required: [entity_id, entity_name]
+      required: [entity_id, entity_name, sector]
       properties:
         entity_id:
           type: string
         entity_name:
           type: string
         sector:
-          type: string
-          default: retail_trading
-        currency_code:
-          type: string
-          default: IDR
+          $ref: "#/components/schemas/AdminEntitySector"
+        min_cash_floor_days:
+          type: integer
+          minimum: 14
+          maximum: 180
+          default: 14
+        is_active:
+          type: boolean
+          default: true
         entity_level:
           type: string
           enum: [unit, branch]
@@ -1774,6 +2120,115 @@ components:
             type: string
         erp_branch_code:
           type: [string, "null"]
+
+    AdminUpdateEntityRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        entity_name:
+          type: string
+        sector:
+          $ref: "#/components/schemas/AdminEntitySector"
+        min_cash_floor_days:
+          type: integer
+          minimum: 14
+          maximum: 180
+        entity_level:
+          type: string
+          enum: [unit, branch]
+        parent_entity_id:
+          type: [string, "null"]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+        wa_aliases:
+          type: array
+          items:
+            type: string
+        erp_branch_code:
+          type: [string, "null"]
+        is_active:
+          type: boolean
+
+    AdminWhatsappTestRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: [string, "null"]
+          maxLength: 160
+
+    AdminCreateLlmProfileRequest:
+      type: object
+      required: [profile_name, provider]
+      additionalProperties: false
+      properties:
+        profile_name:
+          type: string
+          minLength: 2
+          maxLength: 80
+        provider:
+          type: string
+          enum: [gemini, ollama, deterministic]
+        model_name:
+          type: [string, "null"]
+        api_key:
+          type: [string, "null"]
+        base_url:
+          type: string
+          default: ""
+        timeout_sec:
+          type: integer
+          minimum: 3
+          maximum: 120
+          default: 15
+        max_daily_calls:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 250
+        role:
+          type: string
+          enum: [primary, fallback, standby]
+          default: standby
+
+    AdminUpdateLlmProfileRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        profile_name:
+          type: [string, "null"]
+        provider:
+          type: [string, "null"]
+          enum: [gemini, ollama, deterministic, null]
+        model_name:
+          type: [string, "null"]
+        api_key:
+          type: [string, "null"]
+        clear_api_key:
+          type: boolean
+          default: false
+        base_url:
+          type: [string, "null"]
+        timeout_sec:
+          type: [integer, "null"]
+        max_daily_calls:
+          type: [integer, "null"]
+        role:
+          type: [string, "null"]
+          enum: [primary, fallback, standby, null]
+
+    AlertRulesCloneRequest:
+      type: object
+      required: [target_entity_ids]
+      additionalProperties: false
+      properties:
+        target_entity_ids:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items:
+            type: string
 
     ScopeItem:
       type: object
@@ -3936,6 +4391,20 @@ components:
         dry_run:
           type: boolean
           default: true
+
+    BotCommandRequest:
+      type: object
+      required: [message]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        entity_id:
+          type: [string, "null"]
+        period_id:
+          type: [string, "null"]
 
     WhatsappIncomingRequest:
       type: object

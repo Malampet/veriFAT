@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import time
+import uuid
 from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
 import httpx
 
+from web.backend.services.admin_audit import record_admin_audit
 from web.backend.services.bot_ai.report_formatter import REPORT_SECTIONS
 from web.backend.services.bot_ai.security_guard import (
     SYSTEM_CANARY_TOKEN,
@@ -25,6 +28,10 @@ DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 GEMINI_API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+class LlmProfileConflictError(ValueError):
+    """Konflik aturan bisnis profil penyedia LLM yang dipetakan ke HTTP 409."""
 
 
 def _mask_api_key(plaintext: str) -> str:
@@ -158,7 +165,787 @@ def save_llm_config(
         """,
         (company_id, provider, model_name, api_key_enc, base_url, timeout_sec, max_daily_calls, actor),
     )
+    ensure_default_llm_profiles(conn, company_id)
+    _sync_legacy_config_to_primary_profile(
+        conn,
+        company_id,
+        provider=provider,
+        model_name=model_name,
+        api_key_enc=api_key_enc,
+        base_url=base_url,
+        timeout_sec=timeout_sec,
+        max_daily_calls=max_daily_calls,
+        actor=actor,
+    )
     return get_llm_config(conn, company_id)
+
+
+def _deterministic_profile_id(company_id: str) -> str:
+    return f"llm_det_{hashlib.md5(company_id.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _default_profile_name(provider: str) -> str:
+    if provider == "gemini":
+        return "Gemini Utama"
+    if provider == "ollama":
+        return "Ollama Lokal"
+    return "Mode Deterministik"
+
+
+def ensure_default_llm_profiles(conn: Any, company_id: str) -> None:
+    """Memastikan setiap perusahaan memiliki profil bawaan deterministik dan menyalin konfigurasi tunggal bila perlu."""
+    has_any = conn.execute(
+        "SELECT 1 FROM llm_provider_profiles WHERE company_id = %s LIMIT 1",
+        (company_id,),
+    ).fetchone()
+    if not has_any:
+        legacy = conn.execute(
+            """
+            SELECT provider, model_name, api_key_enc, base_url, timeout_sec, max_daily_calls, updated_by
+            FROM llm_provider_configs
+            WHERE company_id = %s
+            """,
+            (company_id,),
+        ).fetchone()
+        if legacy and str(legacy["provider"]) != "deterministic":
+            cfg_id = f"llm_cfg_{hashlib.md5(company_id.encode('utf-8')).hexdigest()[:16]}"
+            conn.execute(
+                """
+                INSERT INTO llm_provider_profiles (
+                    profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+                    base_url, timeout_sec, max_daily_calls, role, is_system_default, updated_by, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'primary', FALSE, %s, NOW())
+                ON CONFLICT (profile_id) DO NOTHING
+                """,
+                (
+                    cfg_id,
+                    company_id,
+                    _default_profile_name(str(legacy["provider"])),
+                    str(legacy["provider"]),
+                    str(legacy["model_name"]),
+                    str(legacy["api_key_enc"] or ""),
+                    str(legacy["base_url"] or ""),
+                    int(legacy["timeout_sec"]),
+                    int(legacy["max_daily_calls"]),
+                    str(legacy["updated_by"] or "system"),
+                ),
+            )
+
+    has_default = conn.execute(
+        "SELECT 1 FROM llm_provider_profiles WHERE company_id = %s AND is_system_default = TRUE LIMIT 1",
+        (company_id,),
+    ).fetchone()
+    if not has_default:
+        has_primary = conn.execute(
+            "SELECT 1 FROM llm_provider_profiles WHERE company_id = %s AND role = 'primary' LIMIT 1",
+            (company_id,),
+        ).fetchone()
+        det_role = "standby" if has_primary else "primary"
+        conn.execute(
+            """
+            INSERT INTO llm_provider_profiles (
+                profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+                base_url, timeout_sec, max_daily_calls, role, is_system_default, updated_by, updated_at
+            )
+            VALUES (%s, %s, 'Mode Deterministik', 'deterministic', 'deterministic', '', '', 15, 0, %s, TRUE, 'system', NOW())
+            ON CONFLICT (profile_id) DO NOTHING
+            """,
+            (_deterministic_profile_id(company_id), company_id, det_role),
+        )
+
+
+def _sync_primary_profile_to_legacy_config(conn: Any, company_id: str, *, actor: str) -> None:
+    row = conn.execute(
+        """
+        SELECT provider, model_name, api_key_enc, base_url, timeout_sec, max_daily_calls
+        FROM llm_provider_profiles
+        WHERE company_id = %s AND role = 'primary'
+        LIMIT 1
+        """,
+        (company_id,),
+    ).fetchone()
+    if not row:
+        return
+    conn.execute(
+        """
+        INSERT INTO llm_provider_configs (
+            company_id, provider, model_name, api_key_enc, base_url,
+            timeout_sec, max_daily_calls, updated_by, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+        ON CONFLICT (company_id)
+        DO UPDATE SET
+            provider = EXCLUDED.provider,
+            model_name = EXCLUDED.model_name,
+            api_key_enc = EXCLUDED.api_key_enc,
+            base_url = EXCLUDED.base_url,
+            timeout_sec = EXCLUDED.timeout_sec,
+            max_daily_calls = EXCLUDED.max_daily_calls,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()
+        """,
+        (
+            company_id,
+            str(row["provider"]),
+            str(row["model_name"]),
+            str(row["api_key_enc"] or ""),
+            str(row["base_url"] or ""),
+            int(row["timeout_sec"]),
+            int(row["max_daily_calls"]),
+            actor,
+        ),
+    )
+
+
+def _sync_legacy_config_to_primary_profile(
+    conn: Any,
+    company_id: str,
+    *,
+    provider: str,
+    model_name: str,
+    api_key_enc: str,
+    base_url: str,
+    timeout_sec: int,
+    max_daily_calls: int,
+    actor: str,
+) -> None:
+    if provider == "deterministic":
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE company_id = %s AND role = 'primary' AND is_system_default = FALSE",
+            (company_id,),
+        )
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = 'primary', updated_by = %s, updated_at = NOW() WHERE company_id = %s AND is_system_default = TRUE",
+            (actor, company_id),
+        )
+        return
+
+    existing_same = conn.execute(
+        """
+        SELECT profile_id FROM llm_provider_profiles
+        WHERE company_id = %s AND provider = %s AND is_system_default = FALSE
+        ORDER BY CASE WHEN role = 'primary' THEN 0 ELSE 1 END, created_at ASC
+        LIMIT 1
+        """,
+        (company_id, provider),
+    ).fetchone()
+    conn.execute(
+        "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE company_id = %s AND role = 'primary'",
+        (company_id,),
+    )
+    if existing_same:
+        conn.execute(
+            """
+            UPDATE llm_provider_profiles
+            SET model_name = %s, api_key_enc = %s, base_url = %s,
+                timeout_sec = %s, max_daily_calls = %s, role = 'primary',
+                updated_by = %s, updated_at = NOW()
+            WHERE profile_id = %s
+            """,
+            (model_name, api_key_enc, base_url, timeout_sec, max_daily_calls, actor, str(existing_same["profile_id"])),
+        )
+    else:
+        pid = f"llm_{uuid.uuid4().hex[:14]}"
+        conn.execute(
+            """
+            INSERT INTO llm_provider_profiles (
+                profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+                base_url, timeout_sec, max_daily_calls, role, is_system_default, updated_by, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'primary', FALSE, %s, NOW())
+            """,
+            (
+                pid,
+                company_id,
+                _default_profile_name(provider),
+                provider,
+                model_name,
+                api_key_enc,
+                base_url,
+                timeout_sec,
+                max_daily_calls,
+                actor,
+            ),
+        )
+
+
+def _format_profile_row(row: dict[str, Any]) -> dict[str, Any]:
+    plain_key, key_source = _resolve_runtime_api_key(row)
+    updated_at = row.get("updated_at")
+    last_test_at = row.get("last_test_at")
+    return {
+        "profile_id": str(row["profile_id"]),
+        "company_id": str(row["company_id"]),
+        "profile_name": str(row["profile_name"]),
+        "provider": str(row["provider"]),
+        "model_name": str(row["model_name"]),
+        "base_url": str(row.get("base_url") or ""),
+        "timeout_sec": int(row["timeout_sec"]),
+        "max_daily_calls": int(row["max_daily_calls"]),
+        "calls_today": 0,
+        "role": str(row["role"]),
+        "is_system_default": bool(row.get("is_system_default", False)),
+        "has_api_key": bool(plain_key),
+        "api_key_source": key_source,
+        "api_key_masked": _mask_api_key(plain_key),
+        "last_test_ok": row.get("last_test_ok"),
+        "last_test_at": last_test_at.isoformat() if hasattr(last_test_at, "isoformat") else last_test_at,
+        "last_test_latency_ms": int(row["last_test_latency_ms"]) if row.get("last_test_latency_ms") is not None else None,
+        "last_test_message": str(row.get("last_test_message") or ""),
+        "updated_by": str(row.get("updated_by") or "system"),
+        "updated_at": updated_at.isoformat() if hasattr(updated_at, "isoformat") else updated_at,
+    }
+
+
+def _build_chain_summary(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    chain: list[dict[str, Any]] = []
+    primary = next((p for p in profiles if p["role"] == "primary"), None)
+    fallback = next((p for p in profiles if p["role"] == "fallback"), None)
+    det = next((p for p in profiles if p["is_system_default"]), None)
+    if primary:
+        chain.append(
+            {
+                "role": "primary",
+                "profile_id": primary["profile_id"],
+                "profile_name": primary["profile_name"],
+                "provider": primary["provider"],
+                "model_name": primary["model_name"],
+            }
+        )
+    if fallback and (not primary or fallback["profile_id"] != primary["profile_id"]):
+        chain.append(
+            {
+                "role": "fallback",
+                "profile_id": fallback["profile_id"],
+                "profile_name": fallback["profile_name"],
+                "provider": fallback["provider"],
+                "model_name": fallback["model_name"],
+            }
+        )
+    if det and all(step["profile_id"] != det["profile_id"] for step in chain):
+        chain.append(
+            {
+                "role": "deterministic",
+                "profile_id": det["profile_id"],
+                "profile_name": det["profile_name"],
+                "provider": "deterministic",
+                "model_name": "deterministic",
+            }
+        )
+    return chain
+
+
+def list_llm_profiles(conn: Any, company_id: str) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    rows = conn.execute(
+        """
+        SELECT profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+               base_url, timeout_sec, max_daily_calls, role, is_system_default,
+               last_test_ok, last_test_at, last_test_latency_ms, last_test_message,
+               updated_by, updated_at
+        FROM llm_provider_profiles
+        WHERE company_id = %s
+        ORDER BY
+            CASE role WHEN 'primary' THEN 0 WHEN 'fallback' THEN 1 ELSE 2 END,
+            is_system_default ASC,
+            created_at ASC
+        """,
+        (company_id,),
+    ).fetchall()
+    profiles = [_format_profile_row(dict(r)) for r in rows]
+    return {
+        "company_id": company_id,
+        "chain": _build_chain_summary(profiles),
+        "profiles": profiles,
+    }
+
+
+def _swap_profile_role_atomic(
+    conn: Any,
+    company_id: str,
+    profile_id: str,
+    old_role: str,
+    new_role: str,
+) -> None:
+    if old_role == new_role or new_role == "standby":
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = %s, updated_at = NOW() WHERE profile_id = %s",
+            (new_role, profile_id),
+        )
+        return
+    holder = conn.execute(
+        """
+        SELECT profile_id FROM llm_provider_profiles
+        WHERE company_id = %s AND role = %s AND profile_id <> %s
+        LIMIT 1
+        """,
+        (company_id, new_role, profile_id),
+    ).fetchone()
+    conn.execute(
+        "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE profile_id = %s",
+        (profile_id,),
+    )
+    if holder:
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE profile_id = %s",
+            (str(holder["profile_id"]),),
+        )
+    conn.execute(
+        "UPDATE llm_provider_profiles SET role = %s, updated_at = NOW() WHERE profile_id = %s",
+        (new_role, profile_id),
+    )
+    if holder and old_role in ("primary", "fallback"):
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = %s, updated_at = NOW() WHERE profile_id = %s",
+            (old_role, str(holder["profile_id"])),
+        )
+
+
+def create_llm_profile(
+    conn: Any,
+    company_id: str,
+    payload: dict[str, Any],
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    profile_name = str(payload.get("profile_name") or "").strip()
+    if len(profile_name) < 2:
+        raise ValueError("Nama profil LLM minimal 2 karakter.")
+    provider = str(payload.get("provider") or "deterministic").strip().lower()
+    if provider not in ("gemini", "ollama", "deterministic"):
+        raise ValueError("Penyedia LLM harus gemini, ollama, atau deterministic.")
+    role = str(payload.get("role") or "standby").strip().lower()
+    if role not in ("primary", "fallback", "standby"):
+        raise ValueError("Peran profil harus primary, fallback, atau standby.")
+
+    default_model = (
+        "deterministic"
+        if provider == "deterministic"
+        else (DEFAULT_OLLAMA_MODEL if provider == "ollama" else DEFAULT_GEMINI_MODEL)
+    )
+    model_name = str(payload.get("model_name") or default_model).strip() or default_model
+    base_url = str(payload.get("base_url") or "").strip().rstrip("/")
+    if provider == "ollama" and not base_url:
+        base_url = DEFAULT_OLLAMA_BASE_URL
+    if base_url and not base_url.startswith(("http://", "https://")):
+        raise ValueError("URL dasar penyedia LLM harus memakai skema http:// atau https://.")
+
+    raw_api_key = str(payload.get("api_key") or "").strip()
+    api_key_enc = encrypt_secret(raw_api_key) if (raw_api_key and provider != "deterministic") else ""
+    timeout_sec = int(payload.get("timeout_sec", 15))
+    max_daily_calls = int(payload.get("max_daily_calls", 250))
+
+    if role in ("primary", "fallback"):
+        conn.execute(
+            "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE company_id = %s AND role = %s",
+            (company_id, role),
+        )
+
+    profile_id = f"llm_{uuid.uuid4().hex[:14]}"
+    row = conn.execute(
+        """
+        INSERT INTO llm_provider_profiles (
+            profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+            base_url, timeout_sec, max_daily_calls, role, is_system_default, updated_by, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, %s, NOW())
+        RETURNING profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+                  base_url, timeout_sec, max_daily_calls, role, is_system_default,
+                  last_test_ok, last_test_at, last_test_latency_ms, last_test_message,
+                  updated_by, updated_at
+        """,
+        (
+            profile_id,
+            company_id,
+            profile_name,
+            provider,
+            model_name,
+            api_key_enc,
+            base_url,
+            timeout_sec,
+            max_daily_calls,
+            role,
+            actor,
+        ),
+    ).fetchone()
+    if role == "primary":
+        _sync_primary_profile_to_legacy_config(conn, company_id, actor=actor)
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="llm_profile",
+        resource_id=profile_id,
+        action="create",
+        summary=f"Menambahkan profil LLM {profile_name} ({provider}, peran {role}).",
+        metadata={"provider": provider, "model_name": model_name, "role": role},
+    )
+    return _format_profile_row(dict(row))
+
+
+def update_llm_profile(
+    conn: Any,
+    company_id: str,
+    profile_id: str,
+    payload: dict[str, Any],
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    existing = conn.execute(
+        """
+        SELECT profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+               base_url, timeout_sec, max_daily_calls, role, is_system_default
+        FROM llm_provider_profiles
+        WHERE company_id = %s AND profile_id = %s
+        """,
+        (company_id, profile_id),
+    ).fetchone()
+    if not existing:
+        raise KeyError("Profil LLM tidak ditemukan pada perusahaan ini.")
+
+    is_default = bool(existing["is_system_default"])
+    if is_default:
+        if payload.get("provider") not in (None, "deterministic"):
+            raise LlmProfileConflictError("Penyedia profil bawaan sistem Mode Deterministik tidak dapat diubah.")
+        if payload.get("api_key"):
+            raise LlmProfileConflictError("Profil Mode Deterministik tidak memerlukan kunci API.")
+
+    next_name = str(payload["profile_name"]).strip() if payload.get("profile_name") is not None else str(existing["profile_name"])
+    next_provider = str(payload["provider"]).strip().lower() if payload.get("provider") is not None else str(existing["provider"])
+    if next_provider not in ("gemini", "ollama", "deterministic"):
+        raise ValueError("Penyedia LLM harus gemini, ollama, atau deterministic.")
+    next_model = str(payload["model_name"]).strip() if payload.get("model_name") is not None else str(existing["model_name"])
+    next_base_url = str(payload["base_url"]).strip().rstrip("/") if payload.get("base_url") is not None else str(existing["base_url"] or "")
+    if next_provider == "ollama" and not next_base_url:
+        next_base_url = DEFAULT_OLLAMA_BASE_URL
+    if next_base_url and not next_base_url.startswith(("http://", "https://")):
+        raise ValueError("URL dasar penyedia LLM harus memakai skema http:// atau https://.")
+    next_timeout = int(payload["timeout_sec"]) if payload.get("timeout_sec") is not None else int(existing["timeout_sec"])
+    next_max_calls = int(payload["max_daily_calls"]) if payload.get("max_daily_calls") is not None else int(existing["max_daily_calls"])
+
+    if payload.get("clear_api_key"):
+        next_key_enc = ""
+    elif str(payload.get("api_key") or "").strip():
+        next_key_enc = encrypt_secret(str(payload["api_key"]).strip())
+    else:
+        next_key_enc = str(existing["api_key_enc"] or "")
+
+    old_role = str(existing["role"])
+    next_role = str(payload["role"]).strip().lower() if payload.get("role") is not None else old_role
+    if next_role not in ("primary", "fallback", "standby"):
+        raise ValueError("Peran profil harus primary, fallback, atau standby.")
+
+    if old_role == "primary" and next_role != "primary":
+        other_fb = conn.execute(
+            "SELECT profile_id FROM llm_provider_profiles WHERE company_id = %s AND role = 'fallback' AND profile_id <> %s LIMIT 1",
+            (company_id, profile_id),
+        ).fetchone()
+        det = conn.execute(
+            "SELECT profile_id FROM llm_provider_profiles WHERE company_id = %s AND is_system_default = TRUE AND profile_id <> %s LIMIT 1",
+            (company_id, profile_id),
+        ).fetchone()
+        if next_role == "fallback" and other_fb:
+            _swap_profile_role_atomic(conn, company_id, profile_id, old_role, next_role)
+        elif next_role == "standby":
+            successor_id = str(other_fb["profile_id"]) if other_fb else (str(det["profile_id"]) if det else None)
+            if not successor_id:
+                raise LlmProfileConflictError("Harus selalu ada satu profil LLM utama yang aktif.")
+            conn.execute(
+                "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE profile_id = %s",
+                (profile_id,),
+            )
+            conn.execute(
+                "UPDATE llm_provider_profiles SET role = 'primary', updated_at = NOW() WHERE profile_id = %s",
+                (successor_id,),
+            )
+        else:
+            if not det:
+                raise LlmProfileConflictError("Harus selalu ada satu profil LLM utama yang aktif.")
+            conn.execute(
+                "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE profile_id = %s",
+                (profile_id,),
+            )
+            conn.execute(
+                "UPDATE llm_provider_profiles SET role = 'primary', updated_at = NOW() WHERE profile_id = %s",
+                (str(det["profile_id"]),),
+            )
+            conn.execute(
+                "UPDATE llm_provider_profiles SET role = 'fallback', updated_at = NOW() WHERE profile_id = %s",
+                (profile_id,),
+            )
+    elif next_role != old_role:
+        _swap_profile_role_atomic(conn, company_id, profile_id, old_role, next_role)
+
+    updated = conn.execute(
+        """
+        UPDATE llm_provider_profiles
+        SET profile_name = %s, provider = %s, model_name = %s, api_key_enc = %s,
+            base_url = %s, timeout_sec = %s, max_daily_calls = %s,
+            updated_by = %s, updated_at = NOW()
+        WHERE company_id = %s AND profile_id = %s
+        RETURNING profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+                  base_url, timeout_sec, max_daily_calls, role, is_system_default,
+                  last_test_ok, last_test_at, last_test_latency_ms, last_test_message,
+                  updated_by, updated_at
+        """,
+        (
+            next_name,
+            next_provider,
+            next_model,
+            next_key_enc,
+            next_base_url,
+            next_timeout,
+            next_max_calls,
+            actor,
+            company_id,
+            profile_id,
+        ),
+    ).fetchone()
+    _sync_primary_profile_to_legacy_config(conn, company_id, actor=actor)
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="llm_profile",
+        resource_id=profile_id,
+        action="update",
+        summary=f"Memperbarui profil LLM {next_name} ({next_provider}, peran {updated['role']}).",
+        metadata={
+            "provider": next_provider,
+            "model_name": next_model,
+            "role": str(updated["role"]),
+            "api_key_rotated": bool(str(payload.get("api_key") or "").strip()),
+            "api_key_cleared": bool(payload.get("clear_api_key")),
+        },
+    )
+    return _format_profile_row(dict(updated))
+
+
+def delete_llm_profile(
+    conn: Any,
+    company_id: str,
+    profile_id: str,
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    existing = conn.execute(
+        """
+        SELECT profile_id, profile_name, role, is_system_default
+        FROM llm_provider_profiles
+        WHERE company_id = %s AND profile_id = %s
+        """,
+        (company_id, profile_id),
+    ).fetchone()
+    if not existing:
+        raise KeyError("Profil LLM tidak ditemukan pada perusahaan ini.")
+    if bool(existing["is_system_default"]):
+        raise LlmProfileConflictError("Profil bawaan sistem Mode Deterministik tidak dapat dihapus.")
+    if str(existing["role"]) == "primary":
+        raise LlmProfileConflictError(
+            "Profil utama tidak dapat dihapus. Pindahkan peran Utama ke profil lain atau Reset ke Deterministik terlebih dahulu."
+        )
+    conn.execute(
+        "DELETE FROM llm_provider_profiles WHERE company_id = %s AND profile_id = %s",
+        (company_id, profile_id),
+    )
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="llm_profile",
+        resource_id=profile_id,
+        action="delete",
+        summary=f"Menghapus profil LLM {existing['profile_name']}.",
+        metadata={"profile_name": str(existing["profile_name"])},
+    )
+    return {"deleted": True, "profile_id": profile_id}
+
+
+def test_llm_profile(
+    conn: Any,
+    company_id: str,
+    profile_id: str,
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+    http_client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    row = conn.execute(
+        """
+        SELECT profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+               base_url, timeout_sec, max_daily_calls, role, is_system_default
+        FROM llm_provider_profiles
+        WHERE company_id = %s AND profile_id = %s
+        """,
+        (company_id, profile_id),
+    ).fetchone()
+    if not row:
+        raise KeyError("Profil LLM tidak ditemukan pada perusahaan ini.")
+    row_dict = dict(row)
+    provider = str(row_dict["provider"])
+    model_name = str(row_dict["model_name"])
+    base_url = str(row_dict.get("base_url") or "").strip().rstrip("/")
+    timeout_sec = int(row_dict.get("timeout_sec") or 15)
+
+    if provider == "deterministic":
+        result = {
+            "ok": True,
+            "provider": "deterministic",
+            "model_name": "deterministic",
+            "latency_ms": 0,
+            "message": "Mode deterministik siap digunakan tanpa panggilan LLM eksternal.",
+        }
+    else:
+        plain_key, _ = _resolve_runtime_api_key(row_dict)
+        started = time.perf_counter()
+        try:
+            if provider == "gemini":
+                if not plain_key:
+                    result = {
+                        "ok": False,
+                        "provider": "gemini",
+                        "model_name": model_name,
+                        "latency_ms": 0,
+                        "message": "Kunci API Google AI Studio (Gemini) belum diisi pada profil atau lingkungan server.",
+                    }
+                else:
+                    _call_gemini(
+                        model_name=model_name or DEFAULT_GEMINI_MODEL,
+                        api_key=plain_key,
+                        system_prompt="Jawab singkat satu kata: SIAP.",
+                        user_prompt="Uji koneksi veriFAT.",
+                        timeout_sec=min(timeout_sec, 15),
+                        http_client=http_client,
+                    )
+                    result = {
+                        "ok": True,
+                        "provider": provider,
+                        "model_name": model_name,
+                        "latency_ms": int((time.perf_counter() - started) * 1000),
+                        "message": f"Koneksi ke {provider} ({model_name}) berhasil diverifikasi.",
+                    }
+            elif provider == "ollama":
+                _call_ollama(
+                    base_url=base_url or DEFAULT_OLLAMA_BASE_URL,
+                    model_name=model_name or DEFAULT_OLLAMA_MODEL,
+                    system_prompt="Jawab singkat satu kata: SIAP.",
+                    user_prompt="Uji koneksi veriFAT.",
+                    timeout_sec=min(timeout_sec, 15),
+                    http_client=http_client,
+                )
+                result = {
+                    "ok": True,
+                    "provider": provider,
+                    "model_name": model_name,
+                    "latency_ms": int((time.perf_counter() - started) * 1000),
+                    "message": f"Koneksi ke {provider} ({model_name}) berhasil diverifikasi.",
+                }
+            else:
+                raise ValueError("Penyedia LLM tidak dikenal.")
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+            result = {
+                "ok": False,
+                "provider": provider,
+                "model_name": model_name,
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "message": f"Koneksi ke penyedia {provider} belum berhasil ({type(exc).__name__}). Sistem otomatis memakai cadangan atau mode deterministik.",
+            }
+
+    updated = conn.execute(
+        """
+        UPDATE llm_provider_profiles
+        SET last_test_ok = %s, last_test_at = NOW(), last_test_latency_ms = %s, last_test_message = %s
+        WHERE company_id = %s AND profile_id = %s
+        RETURNING last_test_at
+        """,
+        (bool(result["ok"]), int(result["latency_ms"]), str(result["message"]), company_id, profile_id),
+    ).fetchone()
+    tested_at = updated["last_test_at"] if updated else None
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="llm_profile",
+        resource_id=profile_id,
+        action="test",
+        summary=f"Menguji koneksi profil LLM {row_dict['profile_name']}: {'berhasil' if result['ok'] else 'gagal'}.",
+        metadata={"ok": bool(result["ok"]), "latency_ms": int(result["latency_ms"])},
+    )
+    return {
+        "profile_id": profile_id,
+        **result,
+        "tested_at": tested_at.isoformat() if hasattr(tested_at, "isoformat") else tested_at,
+    }
+
+
+def reset_llm_profiles_to_deterministic(
+    conn: Any,
+    company_id: str,
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    ensure_default_llm_profiles(conn, company_id)
+    conn.execute(
+        "UPDATE llm_provider_profiles SET role = 'standby', updated_at = NOW() WHERE company_id = %s AND role IN ('primary', 'fallback')",
+        (company_id,),
+    )
+    conn.execute(
+        """
+        UPDATE llm_provider_profiles
+        SET role = 'primary', updated_by = %s, updated_at = NOW()
+        WHERE company_id = %s AND is_system_default = TRUE
+        """,
+        (actor, company_id),
+    )
+    _sync_primary_profile_to_legacy_config(conn, company_id, actor=actor)
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="llm_profile",
+        resource_id="deterministic_default",
+        action="reset",
+        summary="Mengembalikan penyedia LLM aktif ke Mode Deterministik.",
+        metadata={},
+    )
+    return list_llm_profiles(conn, company_id)
+
+
+def _resolve_active_llm_chain(conn: Any, company_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT profile_id, company_id, profile_name, provider, model_name, api_key_enc,
+               base_url, timeout_sec, max_daily_calls, role, is_system_default
+        FROM llm_provider_profiles
+        WHERE company_id = %s AND role IN ('primary', 'fallback')
+        ORDER BY CASE role WHEN 'primary' THEN 0 ELSE 1 END
+        """,
+        (company_id,),
+    ).fetchall()
+    if rows:
+        return [
+            dict(r)
+            for r in rows
+            if str(r["provider"]) != "deterministic" and int(r.get("max_daily_calls", 0)) > 0
+        ]
+    legacy = _read_raw_config_row(conn, company_id)
+    if str(legacy["provider"]) != "deterministic" and int(legacy.get("max_daily_calls", 0)) > 0:
+        return [legacy]
+    return []
 
 
 _RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
@@ -397,9 +1184,8 @@ def generate_audited_text(
             "reason": verdict.category,
         }
 
-    row = _read_raw_config_row(conn, company_id)
-    provider = str(row["provider"])
-    if provider == "deterministic" or int(row.get("max_daily_calls", 0)) <= 0:
+    chain = _resolve_active_llm_chain(conn, company_id)
+    if not chain:
         return {
             "text": safe_fallback,
             "mode": "deterministic",
@@ -414,50 +1200,56 @@ def generate_audited_text(
     )
     if system_instruction_extra:
         system_prompt = f"{system_prompt} {system_instruction_extra.strip()}"
-    timeout_sec = int(row.get("timeout_sec") or 15)
-    model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
 
-    try:
-        if provider == "gemini":
-            api_key, _ = _resolve_runtime_api_key(row)
-            if not api_key:
-                raise ValueError("Kunci API Gemini belum tersedia.")
-            raw_text = _call_gemini(
-                model_name=model_name,
-                api_key=api_key,
-                system_prompt=system_prompt,
-                user_prompt=verdict.normalized_text,
-                timeout_sec=timeout_sec,
-                http_client=http_client,
-            )
-        elif provider == "ollama":
-            raw_text = _call_ollama(
-                base_url=str(row.get("base_url") or DEFAULT_OLLAMA_BASE_URL),
-                model_name=model_name,
-                system_prompt=system_prompt,
-                user_prompt=verdict.normalized_text,
-                timeout_sec=timeout_sec,
-                http_client=http_client,
-            )
-        else:
-            raise ValueError("Penyedia LLM tidak didukung.")
+    last_reason = "no_provider"
+    for idx, row in enumerate(chain):
+        provider = str(row["provider"])
+        timeout_sec = int(row.get("timeout_sec") or 15)
+        model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
+        try:
+            if provider == "gemini":
+                api_key, _ = _resolve_runtime_api_key(row)
+                if not api_key:
+                    raise ValueError("Kunci API Gemini belum tersedia.")
+                raw_text = _call_gemini(
+                    model_name=model_name,
+                    api_key=api_key,
+                    system_prompt=system_prompt,
+                    user_prompt=verdict.normalized_text,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                )
+            elif provider == "ollama":
+                raw_text = _call_ollama(
+                    base_url=str(row.get("base_url") or DEFAULT_OLLAMA_BASE_URL),
+                    model_name=model_name,
+                    system_prompt=system_prompt,
+                    user_prompt=verdict.normalized_text,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                )
+            else:
+                raise ValueError("Penyedia LLM tidak didukung.")
 
-        cleaned = sanitize_llm_output(raw_text, channel=channel)
-        if not cleaned or not audit_numbers_against_source(cleaned, allowed_numbers):
-            raise ValueError("Keluaran LLM tidak lolos audit angka deterministik.")
-        return {
-            "text": cleaned,
-            "mode": provider,
-            "fallback_used": False,
-            "reason": "ok",
-        }
-    except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
-        return {
-            "text": safe_fallback,
-            "mode": "deterministic",
-            "fallback_used": True,
-            "reason": type(exc).__name__,
-        }
+            cleaned = sanitize_llm_output(raw_text, channel=channel)
+            if not cleaned or not audit_numbers_against_source(cleaned, allowed_numbers):
+                raise ValueError("Keluaran LLM tidak lolos audit angka deterministik.")
+            return {
+                "text": cleaned,
+                "mode": provider,
+                "fallback_used": idx > 0,
+                "reason": "ok" if idx == 0 else "fallback_provider",
+            }
+        except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+            last_reason = type(exc).__name__
+            continue
+
+    return {
+        "text": safe_fallback,
+        "mode": "deterministic",
+        "fallback_used": True,
+        "reason": last_reason,
+    }
 
 
 def route_freeform_intent(
@@ -477,9 +1269,8 @@ def route_freeform_intent(
     if not verdict.allowed:
         return None
 
-    row = _read_raw_config_row(conn, company_id)
-    provider = str(row["provider"])
-    if provider == "deterministic" or int(row.get("max_daily_calls", 0)) <= 0:
+    chain = _resolve_active_llm_chain(conn, company_id)
+    if not chain:
         return None
 
     units_desc = ", ".join(f"{eid}={unit_labels.get(eid, eid)}" for eid in allowed_entities)
@@ -503,42 +1294,51 @@ def route_freeform_intent(
         f"Konteks topik terakhir: {last_data_intent or 'belum ada'}.\n"
         f"Pesan pengguna: {verdict.normalized_text}"
     )
-    timeout_sec = int(row.get("timeout_sec") or 15)
-    model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
 
-    try:
-        if provider == "gemini":
-            api_key, _ = _resolve_runtime_api_key(row)
-            if not api_key:
-                return None
-            raw_text = _call_gemini(
-                model_name=model_name,
-                api_key=api_key,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                timeout_sec=timeout_sec,
-                http_client=http_client,
-                temperature=0.0,
-                max_output_tokens=220,
-                response_mime_type="application/json",
-            )
-        elif provider == "ollama":
-            raw_text = _call_ollama(
-                base_url=str(row.get("base_url") or DEFAULT_OLLAMA_BASE_URL),
-                model_name=model_name,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                timeout_sec=timeout_sec,
-                http_client=http_client,
-            )
-        else:
-            return None
+    parsed: dict[str, Any] | None = None
+    provider = ""
+    for row in chain:
+        cand_provider = str(row["provider"])
+        timeout_sec = int(row.get("timeout_sec") or 15)
+        model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
+        try:
+            if cand_provider == "gemini":
+                api_key, _ = _resolve_runtime_api_key(row)
+                if not api_key:
+                    continue
+                raw_text = _call_gemini(
+                    model_name=model_name,
+                    api_key=api_key,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                    temperature=0.0,
+                    max_output_tokens=220,
+                    response_mime_type="application/json",
+                )
+            elif cand_provider == "ollama":
+                raw_text = _call_ollama(
+                    base_url=str(row.get("base_url") or DEFAULT_OLLAMA_BASE_URL),
+                    model_name=model_name,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                )
+            else:
+                continue
 
-        match = _JSON_OBJECT_RE.search(raw_text)
-        parsed = json.loads(match.group(0) if match else raw_text)
-        if not isinstance(parsed, dict):
-            return None
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, json.JSONDecodeError):
+            match = _JSON_OBJECT_RE.search(raw_text)
+            cand_parsed = json.loads(match.group(0) if match else raw_text)
+            if isinstance(cand_parsed, dict):
+                parsed = cand_parsed
+                provider = cand_provider
+                break
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, json.JSONDecodeError):
+            continue
+
+    if parsed is None:
         return None
 
     intent = str(parsed.get("intent") or "unknown").strip()

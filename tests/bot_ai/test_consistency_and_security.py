@@ -82,6 +82,8 @@ def bot_runtime_env(
         conn.execute(
             """
             TRUNCATE TABLE
+                admin_audit_logs,
+                llm_provider_profiles,
                 company_profiles,
                 alert_dispatch_logs,
                 llm_provider_configs,

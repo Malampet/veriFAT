@@ -105,6 +105,18 @@ export interface AdminScopeGrantInput {
   permissions: Permission[];
 }
 
+export type AdminEntitySector =
+  | "fnb_hospitality"
+  | "retail_trading"
+  | "services_b2b"
+  | "logistics_distribution"
+  | "property_leasing"
+  | "manufacturing_light"
+  | "agriculture_processing"
+  | "digital_commerce"
+  | "healthcare_clinic"
+  | "other_sector";
+
 export interface AdminUserItem {
   user_id: string;
   username: string;
@@ -115,8 +127,19 @@ export interface AdminUserItem {
   wa_bound?: boolean;
   wa_masked_number?: string | null;
   wa_preferences?: AdminWaPreferences;
+  has_audit_history?: boolean;
+  archived_at?: string | null;
+  archived_by?: string | null;
   scopes: AdminScopeGrantInput[];
   created_at: string;
+}
+
+export interface AdminWhatsappTestResponse {
+  ok: boolean;
+  user_id: string;
+  masked_number: string;
+  transport: string;
+  message: string;
 }
 
 export interface AdminWhatsappPreferencesRequest {
@@ -158,7 +181,24 @@ export interface AdminEntityItem {
   erp_branch_code?: string | null;
   is_active: boolean;
   config_on_disk: boolean;
+  has_financial_data?: boolean;
+  has_children?: boolean;
+  children_count?: number;
+  archived_at?: string | null;
+  archived_by?: string | null;
   updated_by: string;
+}
+
+export interface AdminUpdateEntityRequest {
+  entity_name?: string;
+  sector?: AdminEntitySector;
+  min_cash_floor_days?: number;
+  entity_level?: "unit" | "branch";
+  parent_entity_id?: string | null;
+  reporting_scope?: ReportingScope;
+  wa_aliases?: string[];
+  erp_branch_code?: string | null;
+  is_active?: boolean;
 }
 
 export interface LoginResponse {
@@ -1441,9 +1481,19 @@ export interface WhatsappBindingResponse {
 export interface AlertRulesResponse {
   company_id: string;
   entity_id: string;
+  is_customized?: boolean;
   can_edit: boolean;
   rules: AlertRuleItem[];
   wa_binding: WhatsappBindingResponse;
+}
+
+export interface AlertRulesCloneResponse {
+  company_id: string;
+  source_entity_id: string;
+  cloned_to: string[];
+  count: number;
+  updated_by: string;
+  updated_at: string;
 }
 
 export interface AlertEvaluateRequest {
@@ -1613,6 +1663,91 @@ export type BotGatewayStatusCode =
   | "auth_error"
   | "misconfigured";
 
+export type LlmProfileRole = "primary" | "fallback" | "standby";
+
+export interface AdminLlmProfileItem {
+  profile_id: string;
+  company_id: string;
+  profile_name: string;
+  provider: LlmProviderKey;
+  model_name: string;
+  base_url: string;
+  timeout_sec: number;
+  max_daily_calls: number;
+  calls_today: number;
+  role: LlmProfileRole;
+  is_system_default: boolean;
+  has_api_key: boolean;
+  api_key_source: string;
+  api_key_masked: string;
+  last_test_ok: boolean | null;
+  last_test_at: string | null;
+  last_test_latency_ms: number | null;
+  last_test_message: string;
+  updated_by: string;
+  updated_at: string | null;
+}
+
+export interface AdminLlmChainStep {
+  role: "primary" | "fallback" | "deterministic";
+  profile_id: string;
+  profile_name: string;
+  provider: LlmProviderKey;
+  model_name: string;
+}
+
+export interface AdminLlmProfilesResponse {
+  company_id: string;
+  chain: AdminLlmChainStep[];
+  profiles: AdminLlmProfileItem[];
+}
+
+export interface AdminCreateLlmProfileRequest {
+  profile_name: string;
+  provider: LlmProviderKey;
+  model_name?: string | null;
+  api_key?: string | null;
+  base_url?: string;
+  timeout_sec?: number;
+  max_daily_calls?: number;
+  role?: LlmProfileRole;
+}
+
+export interface AdminUpdateLlmProfileRequest {
+  profile_name?: string;
+  provider?: LlmProviderKey;
+  model_name?: string;
+  api_key?: string | null;
+  clear_api_key?: boolean;
+  base_url?: string;
+  timeout_sec?: number;
+  max_daily_calls?: number;
+  role?: LlmProfileRole;
+}
+
+export interface AdminLlmProfileTestResponse extends AdminLlmTestResponse {
+  profile_id: string;
+  tested_at?: string | null;
+}
+
+export interface AdminAuditLogItem {
+  id: string;
+  company_id: string;
+  actor_user_id: string | null;
+  actor_username: string;
+  resource_type: string;
+  resource_id: string;
+  action: string;
+  summary: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminAuditLogsResponse {
+  company_id: string;
+  logs: AdminAuditLogItem[];
+}
+
 export interface AdminBotStatusResponse {
   company_id: string;
   transport: "gowa" | "meta_cloud" | string;
@@ -1629,4 +1764,38 @@ export interface AdminBotStatusResponse {
   latency_ms: number;
   checked_at: string;
   message: string;
+}
+
+export interface BotCommandRequest {
+  message: string;
+  entity_id?: string | null;
+  period_id?: string | null;
+}
+
+export interface BotCommandResponse {
+  reply_text: string;
+  canonical_intent?: {
+    intent?: string;
+    company_id?: string;
+    entity_id?: string;
+    period_id?: string;
+    channel?: string;
+    context_pointer?: string;
+  } | null;
+  metrics?: Record<string, unknown>;
+  blocked?: boolean;
+  security_category?: string;
+  audit_status?: string;
+  llm_mode?: string;
+  memory_turns_count?: number;
+  source_sha256?: string;
+}
+
+export interface BotChatEntry {
+  id: string;
+  role: "user" | "bot";
+  text: string;
+  intent?: string | null;
+  blocked?: boolean;
+  timestamp: string;
 }

@@ -1274,9 +1274,10 @@ function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: bo
           <div class="field">
             <label for="inp-gsheets-kind">Jenis Data</label>
             <select id="inp-gsheets-kind" ${liveBusy ? "disabled" : ""}>
-              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Otomatis ke DuckDB jika 100% valid)</option>
-              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Masuk Antrean Pratinjau)</option>
+              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Khusus Monitoring Kas Harian; otomatis masuk jika 100% valid)</option>
+              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Mengisi Laba Rugi, Neraca, Arus Kas, &amp; Konsolidasi via Pratinjau)</option>
             </select>
+            <span class="subline" style="margin:2px 0 0;">Pilihan Kas Harian hanya memperbarui Monitoring Kas Harian. Pilih Neraca Saldo Bulanan agar data mengisi 5 laporan keuangan bulanan dan konsolidasi grup melalui antrean persetujuan.</span>
           </div>
           <div class="field">
             <label for="inp-gsheets-sa">JSON Service Account (Opsional, Dienkripsi Fernet)</label>
@@ -1311,9 +1312,10 @@ function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: bo
           <div class="field">
             <label for="inp-local-kind">Jenis Data</label>
             <select id="inp-local-kind" ${liveBusy ? "disabled" : ""}>
-              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Otomatis ke DuckDB jika 100% valid)</option>
-              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Masuk Antrean Pratinjau)</option>
+              <option value="daily_cash" ${metaDataKind === "daily_cash" ? "selected" : ""}>Kas Harian (Khusus Monitoring Kas Harian; otomatis masuk jika 100% valid)</option>
+              <option value="trial_balance" ${metaDataKind === "trial_balance" ? "selected" : ""}>Neraca Saldo Bulanan (Mengisi Laba Rugi, Neraca, Arus Kas, &amp; Konsolidasi via Pratinjau)</option>
             </select>
+            <span class="subline" style="margin:2px 0 0;">Pilihan Kas Harian hanya memperbarui Monitoring Kas Harian. Pilih Neraca Saldo Bulanan agar data mengisi 5 laporan keuangan bulanan dan konsolidasi grup melalui antrean persetujuan.</span>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary" style="flex:1;" ${liveBusy ? "disabled" : ""}>Simpan Pengaturan</button>

@@ -1,9 +1,12 @@
 import type {
+  AdminCreateLlmProfileRequest,
   AdminEntityItem,
-  AdminLlmConfigRequest,
-  AdminLlmTestRequest,
+  AdminEntitySector,
+  AdminLlmProfileItem,
   AdminSchedulerSettingsRequest,
   AdminScopeGrantInput,
+  AdminUpdateEntityRequest,
+  AdminUpdateLlmProfileRequest,
   AdminUserItem,
   AdminWaPreferences,
   AdminWhatsappPreferencesRequest,
@@ -11,6 +14,7 @@ import type {
   AlertRuleItem,
   AlertRuleItemInput,
   AlertRuleKey,
+  LlmProfileRole,
   LlmProviderKey,
   Permission,
   ReportingScope,
@@ -18,37 +22,66 @@ import type {
   WaRecipientRoleProfile,
 } from "../api/types";
 import { renderCardBlockSkeleton, renderTableRowsSkeleton } from "../components/skeleton";
-import type { AppState } from "../state";
+import type { AdminAlertsSubTab, AdminDrawerState, AdminModalState, AppState } from "../state";
 import { esc, parseNumeric } from "../utils/format";
 
 export interface AdminHandlers {
   onSelectAdminTab: (tab: "users" | "entities" | "llm" | "alerts") => void;
+  onSelectAdminAlertsSubTab: (subTab: AdminAlertsSubTab) => void;
   onReloadAdmin: () => Promise<void>;
+  onFilterUsers: (patch: {
+    q?: string;
+    status?: "all" | "active" | "inactive";
+    entity_id?: string;
+  }) => void;
+  onFilterEntities: (patch: {
+    q?: string;
+    level?: "all" | "unit" | "branch";
+    status?: "all" | "active" | "archived";
+  }) => void;
+  onOpenDrawer: (drawer: AdminDrawerState, triggerId?: string) => void;
+  onCloseDrawer: () => void;
+  onOpenModal: (modal: AdminModalState, triggerId?: string) => void;
+  onCloseModal: () => void;
   onCreateUser: (payload: {
     username: string;
     full_name: string;
     password: string;
     scopes: AdminScopeGrantInput[];
   }) => Promise<void>;
-  onToggleUserActive: (userId: string, nextActive: boolean) => Promise<void>;
-  onToggleEditUserScopes: (userId: string | null) => void;
-  onUpdateUserScopes: (userId: string, scopes: AdminScopeGrantInput[]) => Promise<void>;
-  onUpsertEntity: (payload: {
+  onUpdateUser: (
+    userId: string,
+    payload: {
+      full_name?: string;
+      password?: string;
+      is_active?: boolean;
+      scopes?: AdminScopeGrantInput[];
+    },
+  ) => Promise<void>;
+  onDeleteUser: (userId: string) => Promise<void>;
+  onCreateEntity: (payload: {
     entity_id: string;
     entity_name: string;
-    sector: string;
+    sector: AdminEntitySector;
     min_cash_floor_days: number;
-    entity_level?: "unit" | "branch";
-    parent_entity_id?: string | null;
-    reporting_scope?: ReportingScope;
-    wa_aliases?: string[];
-    erp_branch_code?: string | null;
+    entity_level: "unit" | "branch";
+    parent_entity_id: string | null;
+    reporting_scope: ReportingScope;
+    wa_aliases: string[];
+    erp_branch_code: string | null;
     is_active: boolean;
   }) => Promise<void>;
-  onSaveLlmConfig: (payload: AdminLlmConfigRequest) => Promise<void>;
-  onTestLlmConfig: (payload: AdminLlmTestRequest) => Promise<void>;
+  onUpdateEntity: (entityId: string, payload: AdminUpdateEntityRequest) => Promise<void>;
+  onDeleteEntity: (entityId: string) => Promise<void>;
+  onCreateLlmProfile: (payload: AdminCreateLlmProfileRequest) => Promise<void>;
+  onUpdateLlmProfile: (profileId: string, payload: AdminUpdateLlmProfileRequest) => Promise<void>;
+  onDeleteLlmProfile: (profileId: string) => Promise<void>;
+  onTestLlmProfile: (profileId: string) => Promise<void>;
+  onResetLlmDeterministic: () => Promise<void>;
   onSelectAdminAlertEntity: (entityId: string) => Promise<void>;
   onSaveAlertRules: (entityId: string, rules: AlertRuleItemInput[]) => Promise<void>;
+  onResetAlertRules: (entityId: string) => Promise<void>;
+  onCloneAlertRules: (sourceEntityId: string, targetEntityIds: string[]) => Promise<void>;
   onBindAdminUserWa: (
     userId: string,
     whatsappE164: string,
@@ -56,6 +89,7 @@ export interface AdminHandlers {
   ) => Promise<void>;
   onUpdateAdminUserWaPrefs: (userId: string, prefs: AdminWhatsappPreferencesRequest) => Promise<void>;
   onUnbindAdminUserWa: (userId: string) => Promise<void>;
+  onTestAdminUserWa: (userId: string) => Promise<void>;
   onSaveScheduler: (payload: AdminSchedulerSettingsRequest) => Promise<void>;
   onRunSchedulerNow: (jobType: SchedulerJobType, dryRun: boolean, entityId?: string | null) => Promise<void>;
   onToggleSchedulerDryRun: (dryRun: boolean) => void;
@@ -64,6 +98,40 @@ export interface AdminHandlers {
 }
 
 const ALL_PERMS: Permission[] = ["read", "edit", "approve", "run", "publish"];
+const PERM_LABELS: Record<Permission, string> = {
+  read: "Baca",
+  edit: "Ubah",
+  approve: "Setuju",
+  run: "Cek",
+  publish: "Terbit",
+};
+
+const SECTOR_OPTIONS: Array<{ value: AdminEntitySector; label: string }> = [
+  { value: "fnb_hospitality", label: "Kuliner & Hospitalitas" },
+  { value: "retail_trading", label: "Ritel & Perdagangan" },
+  { value: "services_b2b", label: "Jasa B2B" },
+  { value: "logistics_distribution", label: "Logistik & Distribusi" },
+  { value: "property_leasing", label: "Properti & Sewa" },
+  { value: "manufacturing_light", label: "Manufaktur Ringan" },
+  { value: "agriculture_processing", label: "Agribisnis & Pengolahan" },
+  { value: "digital_commerce", label: "Niaga Digital" },
+  { value: "healthcare_clinic", label: "Kesehatan & Klinik" },
+  { value: "other_sector", label: "Sektor Lainnya" },
+];
+
+const SECTOR_LABEL_MAP = new Map<string, string>(SECTOR_OPTIONS.map((o) => [o.value, o.label]));
+
+const LLM_ROLE_LABELS: Record<LlmProfileRole, string> = {
+  primary: "Utama",
+  fallback: "Cadangan",
+  standby: "Siaga",
+};
+
+const PROVIDER_LABELS: Record<LlmProviderKey, string> = {
+  gemini: "Gemini (AI Studio)",
+  ollama: "Ollama Lokal",
+  deterministic: "Mode Deterministik",
+};
 
 type WaDigestField =
   | "digest_daily_cash"
@@ -73,17 +141,89 @@ type WaDigestField =
 
 const WA_PROFILE_OPTIONS: Array<{ value: WaRecipientRoleProfile; label: string }> = [
   { value: "auto", label: "Otomatis (sesuai hak akses)" },
-  { value: "executive", label: "Direktur / Eksekutif (Selalu ringkasan seluruh entitas)" },
-  { value: "unit_manager", label: "Kepala / Manajer Unit (Unit + cabang anak)" },
-  { value: "branch_head", label: "Kepala Cabang (Fokus operasional cabang)" },
+  { value: "executive", label: "Direktur / Eksekutif (Ringkasan grup)" },
+  { value: "unit_manager", label: "Manajer Unit (Unit dan cabang anak)" },
+  { value: "branch_head", label: "Kepala Cabang (Fokus cabang)" },
 ];
 
-const WA_DIGEST_ITEMS: Array<{ key: string; field: WaDigestField; label: string }> = [
-  { key: "daily_cash", field: "digest_daily_cash", label: "Kas Harian" },
-  { key: "urgent_bills", field: "digest_urgent_bills", label: "Tagihan Jatuh Tempo & AP/AR" },
-  { key: "weekly_cash", field: "digest_weekly_cash", label: "Ringkasan Kas Mingguan" },
-  { key: "monthly_report", field: "digest_monthly_report", label: "Laporan Tutup Buku Bulanan" },
+const WA_PROFILE_SHORT: Record<WaRecipientRoleProfile, string> = {
+  auto: "Otomatis",
+  executive: "Eksekutif",
+  unit_manager: "Manajer Unit",
+  branch_head: "Kepala Cabang",
+};
+
+const WA_DIGEST_ITEMS: Array<{ key: string; field: WaDigestField; label: string; shortLabel: string }> = [
+  { key: "daily_cash", field: "digest_daily_cash", label: "Kas Harian", shortLabel: "Kas Harian" },
+  { key: "urgent_bills", field: "digest_urgent_bills", label: "Tagihan Jatuh Tempo & AP/AR", shortLabel: "Tagihan" },
+  { key: "weekly_cash", field: "digest_weekly_cash", label: "Ringkasan Kas Mingguan", shortLabel: "Mingguan" },
+  { key: "monthly_report", field: "digest_monthly_report", label: "Laporan Tutup Buku Bulanan", shortLabel: "Bulanan" },
 ];
+
+const DEFAULT_ADMIN_RULES: AlertRuleItem[] = [
+  {
+    rule_key: "ap_due_urgent",
+    label: "Utang Pemasok Jatuh Tempo (AP)",
+    enabled: true,
+    schedule_wib: "08:00",
+    threshold_days: 7,
+    threshold_pct: null,
+    channels: ["web", "whatsapp"],
+  },
+  {
+    rule_key: "ar_due_urgent",
+    label: "Piutang Klien Jatuh Tempo (AR)",
+    enabled: true,
+    schedule_wib: "08:00",
+    threshold_days: 7,
+    threshold_pct: null,
+    channels: ["web", "whatsapp"],
+  },
+  {
+    rule_key: "cash_floor_warning",
+    label: "Peringatan Batas Aman Kas 14 Hari",
+    enabled: true,
+    schedule_wib: "08:00",
+    threshold_days: 14,
+    threshold_pct: null,
+    channels: ["web", "whatsapp"],
+  },
+  {
+    rule_key: "spend_price_spike",
+    label: "Lonjakan Biaya Operasional",
+    enabled: true,
+    schedule_wib: "17:30",
+    threshold_days: null,
+    threshold_pct: "5.00",
+    channels: ["web", "whatsapp"],
+  },
+  {
+    rule_key: "daily_digest",
+    label: "Ringkasan Harian Kas dan Tagihan",
+    enabled: true,
+    schedule_wib: "17:30",
+    threshold_days: null,
+    threshold_pct: null,
+    channels: ["web", "whatsapp"],
+  },
+];
+
+const SCHED_DAY_OPTIONS = [
+  { value: 1, label: "Senin" },
+  { value: 2, label: "Selasa" },
+  { value: 3, label: "Rabu" },
+  { value: 4, label: "Kamis" },
+  { value: 5, label: "Jumat" },
+  { value: 6, label: "Sabtu" },
+  { value: 7, label: "Minggu" },
+];
+
+const SCHED_JOB_LABELS: Record<string, string> = {
+  sync: "Sinkronisasi Data",
+  daily_alerts: "Pengingat Harian",
+  weekly_digest: "Ringkasan Mingguan",
+  monthly_digest: "Ringkasan Bulanan",
+};
 
 function presetDigestDefaults(profile: WaRecipientRoleProfile): Record<WaDigestField, boolean> {
   if (profile === "branch_head") {
@@ -117,1382 +257,1584 @@ function resolveFallbackWaPrefs(user: AdminUserItem): AdminWaPreferences {
   };
 }
 
-function sortEntitiesHierarchically(
-  entities: AdminEntityItem[],
-): Array<{ item: AdminEntityItem; isBranch: boolean }> {
-  const units = entities.filter((e) => (e.entity_level ?? "unit") !== "branch");
-  const branches = entities.filter((e) => e.entity_level === "branch");
-  const ordered: Array<{ item: AdminEntityItem; isBranch: boolean }> = [];
-  for (const u of units) {
-    ordered.push({ item: u, isBranch: false });
-    for (const b of branches.filter((br) => br.parent_entity_id === u.entity_id)) {
-      ordered.push({ item: b, isBranch: true });
+function sortEntitiesHierarchically(entities: AdminEntityItem[]): Array<{ entity: AdminEntityItem; depth: number }> {
+  const units = entities
+    .filter((e) => (e.entity_level ?? "unit") !== "branch")
+    .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  const branches = entities
+    .filter((e) => (e.entity_level ?? "unit") === "branch")
+    .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
+  const byParent = new Map<string, AdminEntityItem[]>();
+  for (const br of branches) {
+    const pid = br.parent_entity_id ?? "";
+    const list = byParent.get(pid) ?? [];
+    list.push(br);
+    byParent.set(pid, list);
+  }
+  const ordered: Array<{ entity: AdminEntityItem; depth: number }> = [];
+  const used = new Set<string>();
+  for (const unit of units) {
+    ordered.push({ entity: unit, depth: 0 });
+    used.add(unit.entity_id);
+    for (const br of byParent.get(unit.entity_id) ?? []) {
+      ordered.push({ entity: br, depth: 1 });
+      used.add(br.entity_id);
     }
   }
-  const placedIds = new Set(ordered.map((x) => x.item.entity_id));
-  for (const orphan of entities) {
-    if (!placedIds.has(orphan.entity_id)) {
-      ordered.push({ item: orphan, isBranch: orphan.entity_level === "branch" });
-    }
+  for (const br of branches) {
+    if (!used.has(br.entity_id)) ordered.push({ entity: br, depth: 1 });
   }
   return ordered;
 }
 
-function renderScopeCheckboxes(opts: {
-  companyId: string;
-  sortedEntities: Array<{ item: AdminEntityItem; isBranch: boolean }>;
-  inputName: string;
-  selectedIds: Set<string>;
-  extraAttr?: string;
-}): string {
-  const { companyId, sortedEntities, inputName, selectedIds, extraAttr = "" } = opts;
-  const items: string[] = [
-    `<label class="adm-scope-check is-group">
-      <input type="checkbox" name="${esc(inputName)}" value="${esc(companyId)}" data-is-group="1" data-level="group" ${extraAttr} ${selectedIds.has(companyId) ? "checked" : ""}>
-      <span>Konsolidasi Grup (${esc(companyId)})</span>
-    </label>`,
-  ];
-  for (const { item: e, isBranch } of sortedEntities) {
-    const level = e.entity_level ?? "unit";
-    const parent = e.parent_entity_id ?? "";
-    items.push(
-      `<label class="adm-scope-check ${isBranch ? "is-branch" : ""}">
-        <input type="checkbox" name="${esc(inputName)}" value="${esc(e.entity_id)}" data-level="${esc(level)}" data-parent="${esc(parent)}" ${extraAttr} ${selectedIds.has(e.entity_id) ? "checked" : ""}>
-        <span>${isBranch ? "|-- " : ""}${esc(e.entity_name)} (${esc(e.entity_id)})</span>
-      </label>`,
-    );
-  }
-  return `<div class="adm-scope-picker">${items.join("")}</div>`;
-}
-
-const DEFAULT_RULE_ORDER: AlertRuleKey[] = [
-  "ap_due_urgent",
-  "ar_due_urgent",
-  "cash_floor_warning",
-  "spend_price_spike",
-  "daily_digest",
-];
-
-const RULE_META: Record<AlertRuleKey, { title: string; desc: string; isPct?: boolean; thrLabel: string }> = {
-  ap_due_urgent: {
-    title: "Pengingat Utang Pemasok (AP)",
-    desc: "Memantau faktur pemasok lewat tempo atau mendekati tanggal jatuh tempo.",
-    thrLabel: "Ambang Jatuh Tempo (Hari)",
-  },
-  ar_due_urgent: {
-    title: "Pengingat Piutang Klien (AR)",
-    desc: "Memantau piutang klien mendekati jatuh tempo atau melewati termin.",
-    thrLabel: "Ambang Penagihan (Hari)",
-  },
-  cash_floor_warning: {
-    title: "Peringatan Batas Aman Kas 14 Hari",
-    desc: "Memicu peringatan bila saldo kas likuid mendekati batas minimum kas.",
-    thrLabel: "Batas Minimum Kas (Hari)",
-  },
-  spend_price_spike: {
-    title: "Deteksi Lonjakan Biaya >5%",
-    desc: "Mendeteksi kenaikan biaya bahan baku atau operasional di atas ambang persen.",
-    isPct: true,
-    thrLabel: "Ambang Kenaikan (%)",
-  },
-  daily_digest: {
-    title: "Ringkasan Harian & Eliminasi Grup",
-    desc: "Rekap posisi kas harian, jatuh tempo besok, dan status eliminasi grup.",
-    thrLabel: "Jendela Rekap (Hari)",
-  },
-};
-
-function normalizeAdminRules(rawRules: AlertRuleItem[]): AlertRuleItem[] {
-  const byKey = new Map(rawRules.map((r) => [r.rule_key, r]));
-  return DEFAULT_RULE_ORDER.map((rk) => {
-    const existing = byKey.get(rk);
-    if (existing) return existing;
-    return {
-      rule_key: rk,
-      enabled: true,
-      schedule_wib: rk === "spend_price_spike" || rk === "daily_digest" ? "17:30" : "08:00",
-      threshold_days: rk === "cash_floor_warning" ? 14 : rk === "daily_digest" ? 1 : rk === "spend_price_spike" ? null : 7,
-      threshold_pct: rk === "spend_price_spike" ? "5.00" : null,
-      channels: ["web", "whatsapp"],
-    };
+function normalizeAdminRules(raw: AlertRuleItem[]): AlertRuleItem[] {
+  const byKey = new Map(raw.map((r) => [r.rule_key, r]));
+  return DEFAULT_ADMIN_RULES.map((def) => {
+    const found = byKey.get(def.rule_key);
+    return found ? { ...def, ...found } : { ...def };
   });
 }
 
-const WEEKDAY_LABELS: Array<{ value: number; label: string }> = [
-  { value: 1, label: "Senin" },
-  { value: 2, label: "Selasa" },
-  { value: 3, label: "Rabu" },
-  { value: 4, label: "Kamis" },
-  { value: 5, label: "Jumat" },
-  { value: 6, label: "Sabtu" },
-  { value: 7, label: "Minggu" },
-];
-
-const JOB_LABELS: Record<string, string> = {
-  sync: "Sinkronisasi Data",
-  daily_alerts: "Pengingat Harian",
-  weekly_digest: "Ringkasan Mingguan",
-  monthly_digest: "Ringkasan Bulanan",
-};
-
-const LOG_STATUS_META: Record<string, { label: string; cls: string }> = {
-  ok: { label: "Selesai", cls: "is-ok" },
-  skipped: { label: "Dilewati", cls: "is-warn" },
-  warning: { label: "Peringatan", cls: "is-warn" },
-  error: { label: "Galat", cls: "is-danger" },
-};
-
-function fmtIsoShort(iso: string | null | undefined): string {
-  if (!iso) return "n.a.";
-  return String(iso).slice(0, 19).replace("T", " ");
+function fmtIsoShort(iso?: string | null): string {
+  if (!iso) return "Belum ada";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function renderAdminView(slot: HTMLElement, state: AppState, handlers: AdminHandlers): void {
-  if (!state.session?.is_admin) {
-    slot.innerHTML = `<div class="state-box" role="alert"><p>Halaman Admin hanya tersedia bagi operator dengan hak persetujuan dan penerbitan tingkat grup.</p></div>`;
-    return;
+function renderKpiStrip(state: AppState): string {
+  const activeUsers = state.adminUsers.filter((u) => u.is_active && !u.is_demo).length;
+  const totalRealUsers = state.adminUsers.filter((u) => !u.is_demo).length;
+  const activeEntities = state.adminEntities.filter((e) => e.is_active).length;
+  const unitCount = state.adminEntities.filter((e) => (e.entity_level ?? "unit") === "unit").length;
+  const branchCount = state.adminEntities.filter((e) => (e.entity_level ?? "unit") === "branch").length;
+  const primaryProfile = state.adminLlmProfiles.find((p) => p.role === "primary");
+  const primaryLabel = primaryProfile
+    ? PROVIDER_LABELS[primaryProfile.provider]
+    : state.adminLlmConfig
+      ? PROVIDER_LABELS[state.adminLlmConfig.provider]
+      : "Mode Deterministik";
+  const primaryModel = primaryProfile?.model_name ?? state.adminLlmConfig?.model_name ?? "deterministic";
+  const waBoundCount = state.adminUsers.filter((u) => Boolean(u.wa_bound) && !u.is_demo).length;
+  const botConnected = state.adminBotStatus?.device_connected ? "Gateway terhubung" : "Gateway belum aktif";
+
+  return `
+    <section class="admin-kpi-strip" aria-label="Ringkasan Administrasi">
+      <div class="admin-kpi-card">
+        <span class="admin-kpi-label">Operator Aktif</span>
+        <strong class="admin-kpi-value tabular">${activeUsers} / ${totalRealUsers}</strong>
+        <span class="admin-kpi-meta">Akun operasional non-demo</span>
+      </div>
+      <div class="admin-kpi-card">
+        <span class="admin-kpi-label">Entitas Aktif</span>
+        <strong class="admin-kpi-value tabular">${activeEntities}</strong>
+        <span class="admin-kpi-meta">${unitCount} unit induk, ${branchCount} cabang</span>
+      </div>
+      <div class="admin-kpi-card">
+        <span class="admin-kpi-label">Penyedia LLM Utama</span>
+        <strong class="admin-kpi-value">${esc(primaryLabel)}</strong>
+        <span class="admin-kpi-meta">${esc(primaryModel)}</span>
+      </div>
+      <div class="admin-kpi-card">
+        <span class="admin-kpi-label">Penerima WhatsApp Tertaut</span>
+        <strong class="admin-kpi-value tabular">${waBoundCount}</strong>
+        <span class="admin-kpi-meta">${esc(botConnected)}</span>
+      </div>
+    </section>
+  `;
+}
+
+function renderScopeMatrixRows(
+  companyId: string,
+  entities: AdminEntityItem[],
+  initialScopes: AdminScopeGrantInput[],
+): string {
+  const byEnt = new Map(initialScopes.map((s) => [s.entity_id, s]));
+  const rows: Array<{ id: string; label: string; isGroup: boolean; depth: number }> = [
+    { id: companyId, label: `Konsolidasi Grup (${companyId})`, isGroup: true, depth: 0 },
+    ...sortEntitiesHierarchically(entities).map(({ entity, depth }) => ({
+      id: entity.entity_id,
+      label: `${depth > 0 ? "Cabang: " : ""}${entity.entity_name}`,
+      isGroup: false,
+      depth,
+    })),
+  ];
+  return rows
+    .map((r) => {
+      const existing = byEnt.get(r.id);
+      const granted = new Set<Permission>(existing?.permissions ?? []);
+      const indent = r.depth > 0 ? ' style="padding-left:18px;"' : "";
+      return `
+        <tr data-scope-row="${esc(r.id)}" data-is-group="${r.isGroup ? "1" : "0"}">
+          <td${indent}>
+            <strong>${esc(r.label)}</strong>
+            <div class="muted" style="font-size:0.71rem;">${esc(r.id)}</div>
+          </td>
+          ${ALL_PERMS.map((perm) => {
+            const checked = granted.has(perm) ? "checked" : "";
+            return `
+              <td>
+                <input
+                  type="checkbox"
+                  data-matrix-ent="${esc(r.id)}"
+                  data-matrix-perm="${perm}"
+                  data-matrix-group="${r.isGroup ? "1" : "0"}"
+                  ${checked}
+                  aria-label="${esc(PERM_LABELS[perm])} untuk ${esc(r.label)}"
+                />
+              </td>
+            `;
+          }).join("")}
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function readScopeMatrixFromForm(form: HTMLFormElement): AdminScopeGrantInput[] {
+  const byEnt = new Map<string, { isGroup: boolean; perms: Set<Permission> }>();
+  form.querySelectorAll<HTMLInputElement>("input[data-matrix-ent]").forEach((cb) => {
+    if (!cb.checked) return;
+    const entId = cb.dataset.matrixEnt ?? "";
+    const perm = cb.dataset.matrixPerm as Permission;
+    const isGroup = cb.dataset.matrixGroup === "1";
+    if (!entId) return;
+    const entry = byEnt.get(entId) ?? { isGroup, perms: new Set<Permission>() };
+    entry.perms.add(perm);
+    entry.perms.add("read");
+    byEnt.set(entId, entry);
+  });
+  return Array.from(byEnt.entries()).map(([entity_id, val]) => ({
+    entity_id,
+    is_group_scope: val.isGroup,
+    permissions: Array.from(val.perms),
+  }));
+}
+
+function renderSidePanel(state: AppState): string {
+  const drawer = state.adminDrawer;
+  if (!drawer) return "";
+
+  let title = "";
+  let body = "";
+  let submitLabel = "Simpan";
+  let formId = "admin-drawer-form";
+
+  if (drawer.kind === "user_create" || drawer.kind === "user_edit") {
+    const isEdit = drawer.kind === "user_edit";
+    const user = isEdit ? state.adminUsers.find((u) => u.user_id === drawer.targetId) ?? null : null;
+    if (isEdit && !user) return "";
+    title = isEdit ? `Ubah Operator: ${user!.username}` : "Tambah Operator";
+    submitLabel = isEdit ? "Simpan Perubahan" : "Tambah Operator";
+    formId = "admin-user-drawer-form";
+    body = `
+      <div class="admin-form-grid">
+        <div class="admin-form-field">
+          <label for="adm-drw-username">Nama Pengguna</label>
+          <input id="adm-drw-username" name="username" type="text" required minlength="2" maxlength="80" value="${esc(user?.username ?? "")}" ${isEdit ? "disabled" : ""} placeholder="mis. manajer_ritel" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-drw-fullname">Nama Lengkap</label>
+          <input id="adm-drw-fullname" name="full_name" type="text" required minlength="2" maxlength="120" value="${esc(user?.full_name ?? "")}" placeholder="Nama tampilan operator" />
+        </div>
+        <div class="admin-form-field is-full">
+          <label for="adm-drw-password">${isEdit ? "Reset Kata Sandi (opsional)" : "Kata Sandi Awal"}</label>
+          <input id="adm-drw-password" name="password" type="password" ${isEdit ? "" : "required"} minlength="6" maxlength="128" autocomplete="new-password" placeholder="${isEdit ? "Kosongkan jika tidak ingin mengganti kata sandi" : "Minimal 6 karakter"}" />
+        </div>
+      </div>
+      <div class="admin-form-field">
+        <label>Terapkan Cepat Pola Peran</label>
+        <div class="admin-preset-row">
+          <button class="btn btn-sm" type="button" data-role-preset="admin_group">Admin Grup</button>
+          <button class="btn btn-sm" type="button" data-role-preset="analyst_unit">Analis Unit</button>
+          <button class="btn btn-sm" type="button" data-role-preset="viewer">Pembaca</button>
+          <button class="btn btn-sm" type="button" data-role-preset="clear">Kosongkan</button>
+        </div>
+        <p class="admin-form-hint">Setiap entitas memiliki hak akses tersendiri. Centang izin selain Baca otomatis menyertakan izin Baca.</p>
+      </div>
+      <div class="admin-perm-matrix-wrap">
+        <table class="admin-perm-matrix">
+          <thead>
+            <tr>
+              <th>Cakupan Entitas</th>
+              ${ALL_PERMS.map((p) => `<th>${esc(PERM_LABELS[p])}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${renderScopeMatrixRows(state.companyId, state.adminEntities, user?.scopes ?? [])}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } else if (drawer.kind === "entity_create" || drawer.kind === "entity_edit") {
+    const isEdit = drawer.kind === "entity_edit";
+    const ent = isEdit ? state.adminEntities.find((e) => e.entity_id === drawer.targetId) ?? null : null;
+    if (isEdit && !ent) return "";
+    const level: "unit" | "branch" = ent?.entity_level === "branch" ? "branch" : "unit";
+    const parentUnits = state.adminEntities.filter(
+      (e) => (e.entity_level ?? "unit") === "unit" && e.entity_id !== ent?.entity_id,
+    );
+    title = isEdit ? `Ubah Entitas: ${ent!.entity_id}` : "Tambah Entitas";
+    submitLabel = isEdit ? "Simpan Perubahan" : "Tambah Entitas";
+    formId = "admin-entity-drawer-form";
+    body = `
+      <div class="admin-form-grid">
+        <div class="admin-form-field">
+          <label for="adm-ent-id">Kode Entitas</label>
+          <input id="adm-ent-id" name="entity_id" type="text" required pattern="^[a-z][a-z0-9_]{2,63}$" value="${esc(ent?.entity_id ?? "")}" ${isEdit ? "disabled" : ""} placeholder="mis. bu_05_distribusi" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-name">Nama Entitas</label>
+          <input id="adm-ent-name" name="entity_name" type="text" required minlength="2" maxlength="120" value="${esc(ent?.entity_name ?? "")}" placeholder="Nama bisnis lengkap" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-sector">Sektor Bisnis</label>
+          <select id="adm-ent-sector" name="sector" required>
+            ${SECTOR_OPTIONS.map(
+              (o) =>
+                `<option value="${o.value}" ${(ent?.sector ?? "retail_trading") === o.value ? "selected" : ""}>${esc(o.label)}</option>`,
+            ).join("")}
+          </select>
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-floor">Batas Kas Minimal (Hari)</label>
+          <input id="adm-ent-floor" name="min_cash_floor_days" type="number" min="14" max="180" required value="${esc(String(ent?.min_cash_floor_days ?? 14))}" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-level">Tingkat Hierarki</label>
+          <select id="adm-ent-level" name="entity_level">
+            <option value="unit" ${level === "unit" ? "selected" : ""}>Unit Bisnis Induk</option>
+            <option value="branch" ${level === "branch" ? "selected" : ""}>Cabang di Bawah Unit</option>
+          </select>
+        </div>
+        <div class="admin-form-field" id="adm-ent-parent-wrap" ${level === "branch" ? "" : 'style="display:none;"'}>
+          <label for="adm-ent-parent">Unit Induk</label>
+          <select id="adm-ent-parent" name="parent_entity_id">
+            <option value="">Pilih unit induk</option>
+            ${parentUnits
+              .map(
+                (u) =>
+                  `<option value="${esc(u.entity_id)}" ${ent?.parent_entity_id === u.entity_id ? "selected" : ""}>${esc(u.entity_name)} (${esc(u.entity_id)})</option>`,
+              )
+              .join("")}
+          </select>
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-scope">Cakupan Laporan</label>
+          <select id="adm-ent-scope" name="reporting_scope">
+            <option value="full_5_fat" ${(ent?.reporting_scope ?? "full_5_fat") === "full_5_fat" ? "selected" : ""}>5 Laporan Lengkap (FAT)</option>
+            <option value="pnl_cash_only" ${ent?.reporting_scope === "pnl_cash_only" ? "selected" : ""}>Laba Rugi & Kas Saja</option>
+          </select>
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-ent-erp">Kode Cabang ERP (opsional)</label>
+          <input id="adm-ent-erp" name="erp_branch_code" type="text" maxlength="64" value="${esc(ent?.erp_branch_code ?? "")}" placeholder="mis. CAB-SEL-01" />
+        </div>
+        <div class="admin-form-field is-full">
+          <label for="adm-ent-aliases">Alias WhatsApp (pisahkan koma)</label>
+          <input id="adm-ent-aliases" name="wa_aliases" type="text" value="${esc((ent?.wa_aliases ?? []).join(", "))}" placeholder="mis. distribusi, gudang barat" />
+          <p class="admin-form-hint">Digunakan veriFAT-bot untuk mengenali entitas saat operator menyebut nama panggilan di WhatsApp.</p>
+        </div>
+      </div>
+    `;
+  } else if (drawer.kind === "llm_create" || drawer.kind === "llm_edit") {
+    const isEdit = drawer.kind === "llm_edit";
+    const prof = isEdit ? state.adminLlmProfiles.find((p) => p.profile_id === drawer.targetId) ?? null : null;
+    if (isEdit && !prof) return "";
+    const provider: LlmProviderKey = prof?.provider ?? "gemini";
+    const isDefault = Boolean(prof?.is_system_default);
+    title = isEdit ? `Ubah Profil LLM: ${prof!.profile_name}` : "Tambah Profil LLM";
+    submitLabel = isEdit ? "Simpan Profil" : "Tambah Profil";
+    formId = "admin-llm-drawer-form";
+    body = `
+      <div class="admin-form-grid">
+        <div class="admin-form-field is-full">
+          <label for="adm-llm-name">Nama Profil</label>
+          <input id="adm-llm-name" name="profile_name" type="text" required minlength="2" maxlength="80" value="${esc(prof?.profile_name ?? "")}" placeholder="mis. Gemini Utama" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-llm-provider">Penyedia</label>
+          <select id="adm-llm-provider" name="provider" ${isDefault ? "disabled" : ""}>
+            <option value="gemini" ${provider === "gemini" ? "selected" : ""}>Gemini (Google AI Studio)</option>
+            <option value="ollama" ${provider === "ollama" ? "selected" : ""}>Ollama Lokal</option>
+            <option value="deterministic" ${provider === "deterministic" ? "selected" : ""}>Mode Deterministik</option>
+          </select>
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-llm-role">Peran dalam Urutan Penyedia</label>
+          <select id="adm-llm-role" name="role">
+            <option value="primary" ${(prof?.role ?? "standby") === "primary" ? "selected" : ""}>Utama</option>
+            <option value="fallback" ${prof?.role === "fallback" ? "selected" : ""}>Cadangan</option>
+            <option value="standby" ${(prof?.role ?? "standby") === "standby" ? "selected" : ""}>Siaga</option>
+          </select>
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-llm-model">Nama Model</label>
+          <input id="adm-llm-model" name="model_name" type="text" ${isDefault ? "disabled" : ""} value="${esc(prof?.model_name ?? "gemini-2.5-flash-lite")}" placeholder="gemini-2.5-flash-lite" />
+        </div>
+        <div class="admin-form-field">
+          <label for="adm-llm-timeout">Batas Waktu (Detik)</label>
+          <input id="adm-llm-timeout" name="timeout_sec" type="number" min="3" max="120" value="${esc(String(prof?.timeout_sec ?? 15))}" />
+        </div>
+        <div class="admin-form-field is-full">
+          <label for="adm-llm-quota">Kuota Panggilan Harian</label>
+          <input id="adm-llm-quota" name="max_daily_calls" type="number" min="0" max="100000" value="${esc(String(prof?.max_daily_calls ?? 250))}" />
+        </div>
+        <div class="admin-form-field is-full" id="adm-llm-url-wrap" ${provider === "ollama" ? "" : 'style="display:none;"'}>
+          <label for="adm-llm-url">URL Dasar Ollama</label>
+          <input id="adm-llm-url" name="base_url" type="url" value="${esc(prof?.base_url ?? "http://127.0.0.1:11434")}" placeholder="http://127.0.0.1:11434" />
+        </div>
+        <div class="admin-form-field is-full" id="adm-llm-key-wrap" ${provider === "gemini" && !isDefault ? "" : 'style="display:none;"'}>
+          <label for="adm-llm-key">Kunci API (dienkripsi Fernet)</label>
+          <input id="adm-llm-key" name="api_key" type="password" autocomplete="new-password" placeholder="${prof?.has_api_key ? `Tersimpan (${prof.api_key_masked}). Kosongkan jika tidak diganti.` : "Masukkan kunci API baru"}" />
+          ${
+            isEdit && prof?.has_api_key
+              ? `<label class="admin-check-row" style="margin-top:4px;"><input type="checkbox" name="clear_api_key" /> <span>Hapus kunci API tersimpan dari database</span></label>`
+              : `<p class="admin-form-hint">Kunci API tidak pernah ditampilkan kembali secara utuh setelah disimpan.</p>`
+          }
+        </div>
+      </div>
+    `;
+  } else if (drawer.kind === "wa_bind") {
+    const user = state.adminUsers.find((u) => u.user_id === drawer.targetId) ?? null;
+    if (!user) return "";
+    const prefs = resolveFallbackWaPrefs(user);
+    title = user.wa_bound ? `Ubah Tautan WhatsApp: ${user.username}` : `Tautkan WhatsApp: ${user.username}`;
+    submitLabel = user.wa_bound ? "Simpan Tautan" : "Tautkan WhatsApp";
+    formId = "admin-wa-drawer-form";
+    body = `
+      <div class="admin-form-field">
+        <label for="adm-wa-phone">Nomor WhatsApp (Format E.164)</label>
+        <input id="adm-wa-phone" name="whatsapp_e164" type="tel" autocomplete="off" ${user.wa_bound ? "" : "required"} placeholder="${user.wa_bound ? `Tersimpan (${user.wa_masked_number}). Isi hanya jika ganti nomor.` : "+6281234567890"}" />
+        <p class="admin-form-hint">Nomor dienkripsi Fernet dan hanya ditampilkan tersamarkan pada daftar penerima.</p>
+      </div>
+      <div class="admin-form-field">
+        <label for="adm-wa-profile">Profil Peran Penerima</label>
+        <select id="adm-wa-profile" name="recipient_role_profile">
+          ${WA_PROFILE_OPTIONS.map(
+            (o) => `<option value="${o.value}" ${prefs.recipient_role_profile === o.value ? "selected" : ""}>${esc(o.label)}</option>`,
+          ).join("")}
+        </select>
+      </div>
+      <div class="admin-form-field">
+        <label>Pilihan Laporan Otomatis WhatsApp</label>
+        ${WA_DIGEST_ITEMS.map(
+          (item) => `
+            <label class="admin-clone-item">
+              <input type="checkbox" name="${item.field}" ${prefs[item.field] ? "checked" : ""} />
+              <span>${esc(item.label)}</span>
+            </label>
+          `,
+        ).join("")}
+      </div>
+    `;
   }
 
-  const companyId = state.session.company_id;
-  const entities = state.adminEntities;
-  const users = state.adminUsers;
-  const sortedEntities = sortEntitiesHierarchically(entities);
-  const entityNameMap = new Map<string, AdminEntityItem>(entities.map((e) => [e.entity_id, e]));
-  const firstActiveUnit =
-    sortedEntities.find((x) => !x.isBranch && x.item.is_active)?.item ??
-    sortedEntities.find((x) => !x.isBranch)?.item ??
-    entities[0];
-  const defaultCreateSelected = new Set<string>(firstActiveUnit ? [firstActiveUnit.entity_id] : [companyId]);
-
-  const usersSection = `
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Daftar Operator dan Hak Akses (RBAC)</h2>
-          <p class="subline">Kelola akun operator, cakupan multi-entitas (grup, unit, dan cabang), dan izin 5 tingkat secara terpusat.</p>
+  return `
+    <div class="admin-side-panel-backdrop" id="admin-side-panel-backdrop" role="presentation">
+      <aside class="admin-side-panel" role="dialog" aria-modal="true" aria-labelledby="admin-drawer-title">
+        <div class="admin-side-panel-head">
+          <h3 id="admin-drawer-title">${esc(title)}</h3>
+          <button class="btn btn-sm" type="button" id="btn-close-admin-drawer" aria-label="Tutup panel samping">Tutup</button>
         </div>
-        <button type="button" class="btn" id="btn-admin-reload" ${state.adminLoading ? "disabled" : ""}>Muat Ulang</button>
+        <form id="${formId}" class="admin-side-panel-body" data-target-id="${esc(drawer.targetId ?? "")}" style="margin:0;">
+          ${body}
+          <div class="admin-side-panel-foot" style="margin: auto -20px -18px -20px;">
+            <button class="btn" type="button" id="btn-cancel-admin-drawer">Batal</button>
+            <button class="btn btn-primary" type="submit">${esc(submitLabel)}</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  `;
+}
+
+function renderModal(state: AppState): string {
+  const modal = state.adminModal;
+  if (!modal) return "";
+
+  let description = "";
+  let confirmLabel = "Konfirmasi";
+  let danger = false;
+  let extraBody = "";
+
+  switch (modal.kind) {
+    case "user_deactivate":
+      description = `Operator ${modal.label} tidak dapat masuk ke veriFAT Web sampai diaktifkan kembali. Seluruh sesi aktif akan dicabut.`;
+      confirmLabel = "Nonaktifkan";
+      danger = true;
+      break;
+    case "user_reactivate":
+      description = `Aktifkan kembali akun operator ${modal.label} beserta cakupan akses terakhirnya?`;
+      confirmLabel = "Aktifkan";
+      break;
+    case "user_delete":
+      description = `Hapus permanen operator ${modal.label}? Tindakan ini hanya tersedia untuk akun tanpa riwayat audit atau transaksi.`;
+      confirmLabel = "Hapus Permanen";
+      danger = true;
+      break;
+    case "entity_archive":
+      description = `Entitas ${modal.label} akan diarsipkan dan disembunyikan dari daftar operasional aktif. Data historis tetap terjaga.`;
+      confirmLabel = "Arsipkan";
+      danger = true;
+      break;
+    case "entity_reactivate":
+      description = `Aktifkan kembali entitas ${modal.label} pada registri operasional dan konsolidasi grup?`;
+      confirmLabel = "Aktifkan";
+      break;
+    case "entity_delete":
+      description = `Hapus permanen entitas ${modal.label}? Tindakan ini akan menghapus konfigurasi disk serta baris dim_entity di DuckDB.`;
+      confirmLabel = "Hapus Permanen";
+      danger = true;
+      break;
+    case "llm_delete":
+      description = `Hapus profil LLM ${modal.label}? Tindakan ini tidak dapat dibatalkan.`;
+      confirmLabel = "Hapus Profil";
+      danger = true;
+      break;
+    case "llm_reset":
+      description = "Seluruh penyedia LLM eksternal akan dipindahkan ke status Siaga dan sistem kembali memakai Mode Deterministik.";
+      confirmLabel = "Reset ke Deterministik";
+      danger = true;
+      break;
+    case "alert_reset":
+      description = `Kembalikan 5 aturan pengingat entitas ${modal.label} ke pengaturan bawaan sistem?`;
+      confirmLabel = "Reset ke Bawaan";
+      danger = true;
+      break;
+    case "alert_clone": {
+      const targets = state.adminEntities.filter((e) => e.entity_id !== modal.targetId && e.is_active);
+      description = `Pilih entitas sasaran yang akan menerima salinan 5 aturan pengingat dari ${modal.label}.`;
+      confirmLabel = "Salin Aturan";
+      extraBody = targets.length
+        ? `<div class="admin-clone-list">${targets
+            .map(
+              (t) => `
+                <label class="admin-clone-item">
+                  <input type="checkbox" name="clone_target" value="${esc(t.entity_id)}" />
+                  <span>${esc(t.entity_name)} <span class="muted">(${esc(t.entity_id)})</span></span>
+                </label>
+              `,
+            )
+            .join("")}</div>`
+        : `<p class="admin-form-hint">Tidak ada entitas aktif lain untuk disalin.</p>`;
+      break;
+    }
+    case "wa_unbind":
+      description = `Cabut tautan nomor WhatsApp dari operator ${modal.label}? Operator tidak lagi menerima laporan otomatis atau mengakses bot lewat WhatsApp.`;
+      confirmLabel = "Cabut Tautan";
+      danger = true;
+      break;
+  }
+
+  return `
+    <div class="admin-modal-backdrop" id="admin-modal-backdrop" role="presentation">
+      <div class="admin-modal" role="alertdialog" aria-modal="true" aria-labelledby="admin-modal-title">
+        <div class="admin-modal-head">
+          <h3 id="admin-modal-title">${esc(modal.title)}</h3>
+          <button class="btn btn-sm" type="button" id="btn-close-admin-modal" aria-label="Tutup dialog">Tutup</button>
+        </div>
+        <div class="admin-modal-body">
+          <p style="margin:0;">${esc(description)}</p>
+          ${extraBody}
+        </div>
+        <div class="admin-modal-foot">
+          <button class="btn" type="button" id="btn-cancel-admin-modal">Batal</button>
+          <button class="btn ${danger ? "admin-btn-danger" : "btn-primary"}" type="button" id="btn-confirm-admin-modal">${esc(confirmLabel)}</button>
+        </div>
       </div>
-      <div class="table-wrap">
-        <table class="data-table">
+    </div>
+  `;
+}
+
+function renderUsersTab(state: AppState): string {
+  const q = state.adminUserSearch.trim().toLowerCase();
+  const filtered = state.adminUsers.filter((u) => {
+    if (state.adminUserStatusFilter === "active" && !u.is_active) return false;
+    if (state.adminUserStatusFilter === "inactive" && u.is_active) return false;
+    if (
+      state.adminUserEntityFilter !== "all" &&
+      !u.scopes.some((s) => s.entity_id === state.adminUserEntityFilter || s.entity_id === "*")
+    ) {
+      return false;
+    }
+    if (q && !`${u.username} ${u.full_name}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const rowsHtml = state.adminLoading
+    ? renderTableRowsSkeleton(5, 5)
+    : filtered.length === 0
+      ? `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">Tidak ada operator yang sesuai filter.</td></tr>`
+      : filtered
+          .map((u) => {
+            const isSelf = u.user_id === state.session?.user_id;
+            const canDelete = !u.is_demo && !u.has_audit_history && !isSelf;
+            const scopeSummary = u.scopes.length
+              ? u.scopes
+                  .slice(0, 3)
+                  .map(
+                    (s) =>
+                      `<span class="admin-pill-neutral" title="${esc(s.permissions.join(", "))}">${esc(
+                        s.is_group_scope ? "Grup" : s.entity_id,
+                      )}</span>`,
+                  )
+                  .join(" ") + (u.scopes.length > 3 ? ` <span class="muted">+${u.scopes.length - 3}</span>` : "")
+              : `<span class="muted">Belum ada</span>`;
+            const statusPill = u.is_demo
+              ? `<span class="admin-pill-warn">Demo Baca-Saja</span>`
+              : u.is_active
+                ? `<span class="admin-pill-ok">Aktif</span>`
+                : `<span class="admin-pill-neutral">Nonaktif</span>`;
+            const actionsHtml = u.is_demo
+              ? `<span class="muted" style="font-size:0.78rem;">Terkunci sistem</span>`
+              : `
+                <div class="admin-action-group">
+                  <button class="btn btn-sm" type="button" id="btn-edit-user-${esc(u.user_id)}" data-admin-user-edit="${esc(u.user_id)}">Ubah</button>
+                  ${
+                    !isSelf
+                      ? `<button class="btn btn-sm ${u.is_active ? "admin-btn-danger" : ""}" type="button" data-admin-user-toggle="${esc(u.user_id)}" data-next-active="${u.is_active ? "0" : "1"}" data-label="${esc(u.username)}">${u.is_active ? "Nonaktifkan" : "Aktifkan"}</button>`
+                      : ""
+                  }
+                  ${
+                    canDelete
+                      ? `<button class="btn btn-sm admin-btn-danger" type="button" data-admin-user-delete="${esc(u.user_id)}" data-label="${esc(u.username)}">Hapus</button>`
+                      : ""
+                  }
+                </div>
+              `;
+            return `
+              <tr>
+                <td>
+                  <strong>${esc(u.username)}</strong>
+                  <div class="muted" style="font-size:0.78rem;">${esc(u.full_name)}</div>
+                </td>
+                <td>${statusPill}</td>
+                <td><div class="admin-action-group">${scopeSummary}</div></td>
+                <td>${u.wa_bound ? `<span class="admin-pill-active">${esc(u.wa_masked_number ?? "Tertaut")}</span>` : `<span class="muted">Belum tertaut</span>`}</td>
+                <td>${actionsHtml}</td>
+              </tr>
+            `;
+          })
+          .join("");
+
+  return `
+    <div class="admin-section-card">
+      <div class="admin-toolbar">
+        <div class="admin-toolbar-filters">
+          <input id="admin-user-search" type="search" value="${esc(state.adminUserSearch)}" placeholder="Cari nama pengguna atau nama lengkap" aria-label="Cari operator" />
+          <select id="admin-user-status" aria-label="Filter status operator">
+            <option value="all" ${state.adminUserStatusFilter === "all" ? "selected" : ""}>Semua Status</option>
+            <option value="active" ${state.adminUserStatusFilter === "active" ? "selected" : ""}>Aktif</option>
+            <option value="inactive" ${state.adminUserStatusFilter === "inactive" ? "selected" : ""}>Nonaktif</option>
+          </select>
+          <select id="admin-user-entity" aria-label="Filter entitas operator">
+            <option value="all" ${state.adminUserEntityFilter === "all" ? "selected" : ""}>Semua Entitas</option>
+            <option value="${esc(state.companyId)}" ${state.adminUserEntityFilter === state.companyId ? "selected" : ""}>Konsolidasi Grup</option>
+            ${state.adminEntities
+              .map(
+                (e) =>
+                  `<option value="${esc(e.entity_id)}" ${state.adminUserEntityFilter === e.entity_id ? "selected" : ""}>${esc(e.entity_name)}</option>`,
+              )
+              .join("")}
+          </select>
+        </div>
+        <div class="admin-toolbar-actions">
+          <button class="btn btn-primary btn-sm" type="button" id="btn-open-create-user">+ Tambah Operator</button>
+        </div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
           <thead>
             <tr>
               <th>Operator</th>
-              <th>Cakupan &amp; Izin</th>
+              <th>Status</th>
+              <th>Cakupan RBAC</th>
+              <th>WhatsApp</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderEntitiesTab(state: AppState): string {
+  const q = state.adminEntitySearch.trim().toLowerCase();
+  const filtered = state.adminEntities.filter((e) => {
+    const level = e.entity_level ?? "unit";
+    if (state.adminEntityLevelFilter !== "all" && level !== state.adminEntityLevelFilter) return false;
+    if (state.adminEntityStatusFilter === "active" && !e.is_active) return false;
+    if (state.adminEntityStatusFilter === "archived" && e.is_active) return false;
+    if (q && !`${e.entity_id} ${e.entity_name} ${e.sector}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const ordered = sortEntitiesHierarchically(filtered);
+
+  const rowsHtml = state.adminLoading
+    ? renderTableRowsSkeleton(6, 5)
+    : ordered.length === 0
+      ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Tidak ada entitas bisnis yang sesuai filter.</td></tr>`
+      : ordered
+          .map(({ entity: e, depth }) => {
+            const levelLabel = (e.entity_level ?? "unit") === "branch" ? "Cabang" : "Unit Induk";
+            const sectorLabel = SECTOR_LABEL_MAP.get(e.sector) ?? e.sector;
+            const canDelete = !e.has_children && !e.has_financial_data;
+            const statusPill = e.is_active
+              ? `<span class="admin-pill-ok">Aktif</span>`
+              : `<span class="admin-pill-neutral">Arsip</span>`;
+            const indent = depth > 0 ? ' style="padding-left:24px;"' : "";
+            return `
+              <tr>
+                <td${indent}>
+                  <strong>${esc(e.entity_name)}</strong>
+                  <div class="muted" style="font-size:0.76rem;">${esc(e.entity_id)}${e.erp_branch_code ? ` | ERP: ${esc(e.erp_branch_code)}` : ""}</div>
+                </td>
+                <td><span class="admin-pill-neutral">${esc(levelLabel)}</span>${e.parent_entity_id ? `<div class="muted" style="font-size:0.72rem;margin-top:2px;">Induk: ${esc(e.parent_entity_id)}</div>` : ""}</td>
+                <td>${esc(sectorLabel)}</td>
+                <td class="tabular">${e.min_cash_floor_days} hari</td>
+                <td>${statusPill}</td>
+                <td>
+                  <div class="admin-action-group">
+                    <button class="btn btn-sm" type="button" id="btn-edit-entity-${esc(e.entity_id)}" data-admin-entity-edit="${esc(e.entity_id)}">Ubah</button>
+                    <button class="btn btn-sm ${e.is_active ? "admin-btn-danger" : ""}" type="button" data-admin-entity-toggle="${esc(e.entity_id)}" data-next-active="${e.is_active ? "0" : "1"}" data-label="${esc(e.entity_name)}">${e.is_active ? "Arsipkan" : "Aktifkan"}</button>
+                    ${
+                      canDelete
+                        ? `<button class="btn btn-sm admin-btn-danger" type="button" data-admin-entity-delete="${esc(e.entity_id)}" data-label="${esc(e.entity_name)}">Hapus</button>`
+                        : ""
+                    }
+                  </div>
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+
+  return `
+    <div class="admin-section-card">
+      <div class="admin-toolbar">
+        <div class="admin-toolbar-filters">
+          <input id="admin-entity-search" type="search" value="${esc(state.adminEntitySearch)}" placeholder="Cari kode, nama, atau sektor entitas" aria-label="Cari entitas" />
+          <select id="admin-entity-level" aria-label="Filter tingkat entitas">
+            <option value="all" ${state.adminEntityLevelFilter === "all" ? "selected" : ""}>Semua Tingkat</option>
+            <option value="unit" ${state.adminEntityLevelFilter === "unit" ? "selected" : ""}>Unit Induk</option>
+            <option value="branch" ${state.adminEntityLevelFilter === "branch" ? "selected" : ""}>Cabang</option>
+          </select>
+          <select id="admin-entity-status" aria-label="Filter status entitas">
+            <option value="all" ${state.adminEntityStatusFilter === "all" ? "selected" : ""}>Semua Status</option>
+            <option value="active" ${state.adminEntityStatusFilter === "active" ? "selected" : ""}>Aktif</option>
+            <option value="archived" ${state.adminEntityStatusFilter === "archived" ? "selected" : ""}>Arsip</option>
+          </select>
+        </div>
+        <div class="admin-toolbar-actions">
+          <button class="btn btn-primary btn-sm" type="button" id="btn-open-create-entity">+ Tambah Entitas</button>
+        </div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
+          <thead>
+            <tr>
+              <th>Entitas</th>
+              <th>Tingkat</th>
+              <th>Sektor</th>
+              <th>Kas Minimal</th>
               <th>Status</th>
               <th>Aksi</th>
             </tr>
           </thead>
-          <tbody>
-            ${users
-              .map((u) => {
-                const scopeChips = u.scopes.map((s) => {
-                  const entLabel = s.is_group_scope
-                    ? "Konsolidasi Grup"
-                    : entityNameMap.get(s.entity_id)?.entity_name || s.entity_id;
-                  return `<div class="adm-scope-line"><strong>${esc(entLabel)}</strong>: ${esc(s.permissions.join(", "))}</div>`;
-                });
-                const isSelf = u.user_id === state.session?.user_id;
-                const isEditing = !u.is_demo && state.adminEditingScopeUserId === u.user_id;
-                const savingUser = state.adminUserSavingId === u.user_id;
-                const badge = u.is_demo
-                  ? `<span class="badge">Akun Demo</span>`
-                  : u.is_active
-                    ? `<span class="badge is-ok">Aktif</span>`
-                    : `<span class="badge is-danger">Nonaktif</span>`;
-                const actionControls = u.is_demo
-                  ? `<span class="subline">Terkunci sistem</span>`
-                  : `<div class="adm-wa-row-actions">
-                      <button type="button" class="btn btn-soft" data-edit-user-scopes="${esc(u.user_id)}" aria-label="Atur cakupan untuk ${esc(u.full_name)}" ${savingUser ? "disabled" : ""}>${isEditing ? "Tutup Cakupan" : "Atur Cakupan"}</button>
-                      ${
-                        isSelf
-                          ? `<span class="subline">Akun aktif Anda</span>`
-                          : `<button type="button" class="btn" data-toggle-user="${esc(u.user_id)}" data-next-active="${String(!u.is_active)}" aria-label="${u.is_active ? "Nonaktifkan" : "Aktifkan"} operator ${esc(u.full_name)}" ${savingUser ? "disabled" : ""}>${u.is_active ? "Nonaktifkan" : "Aktifkan"}</button>`
-                      }
-                    </div>`;
-                const selectedScopes = new Set<string>(u.scopes.map((s) => s.entity_id));
-                const grantedPerms = new Set<Permission>(u.scopes.flatMap((s) => s.permissions));
-                grantedPerms.add("read");
-                const editorRow = isEditing
-                  ? `<tr class="adm-scope-editor-row" data-adm-scope-editor="${esc(u.user_id)}">
-                      <td colspan="4">
-                        <div class="adm-scope-editor-box">
-                          <div class="adm-scope-editor-head">
-                            <div>
-                              <strong>Atur Cakupan &amp; Hak Akses: ${esc(u.full_name)}</strong>
-                              <div class="subline">Pilih konsolidasi grup, unit bisnis, atau cabang yang diizinkan untuk operator ini.</div>
-                            </div>
-                          </div>
-                          ${renderScopeCheckboxes({
-                            companyId,
-                            sortedEntities,
-                            inputName: `adm-edit-scope-entity-${u.user_id}`,
-                            selectedIds: selectedScopes,
-                            extraAttr: `data-edit-scope-ent="${esc(u.user_id)}"`,
-                          })}
-                          <div class="adm-perm-row">
-                            <span class="field-label">Izin RBAC:</span>
-                            ${ALL_PERMS.map(
-                              (p) =>
-                                `<label class="adm-perm-item"><input type="checkbox" name="adm-edit-scope-perm-${esc(u.user_id)}" value="${p}" ${grantedPerms.has(p) ? "checked" : ""} ${p === "read" ? "disabled" : ""}> <span>${p}</span></label>`,
-                            ).join("")}
-                          </div>
-                          ${
-                            isSelf
-                              ? `<p class="subline" style="margin:6px 0 0;">Perlindungan diri: izin approve dan publish pada Konsolidasi Grup untuk akun Anda sendiri tetap dipertahankan.</p>`
-                              : ""
-                          }
-                          <div class="adm-wa-row-actions" style="margin-top:10px;">
-                            <button type="button" class="btn btn-primary" data-save-user-scopes="${esc(u.user_id)}" aria-label="Simpan cakupan untuk ${esc(u.full_name)}" ${savingUser ? "disabled" : ""}>${savingUser ? "Menyimpan..." : "Simpan Cakupan"}</button>
-                            <button type="button" class="btn" data-cancel-user-scopes="${esc(u.user_id)}" ${savingUser ? "disabled" : ""}>Batal</button>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>`
-                  : "";
-                return `
-                  <tr data-adm-user-row="${esc(u.user_id)}">
-                    <td>
-                      <strong>${esc(u.full_name)}</strong>
-                      <div class="subline">${esc(u.username)}</div>
-                    </td>
-                    <td style="font-size:0.82rem;">${scopeChips.length ? scopeChips.join("") : "-"}</td>
-                    <td>${badge}</td>
-                    <td>${actionControls}</td>
-                  </tr>
-                  ${editorRow}
-                `;
-              })
-              .join("")}
-          </tbody>
+          <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-    </article>
-
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Tambah Operator Baru</h2>
-          <p class="subline">Sandi minimal 6 karakter dan disimpan menggunakan hashing scrypt. Pilih prasetel tupoksi atau centang entitas secara manual.</p>
-        </div>
-      </div>
-      <form id="form-admin-create-user" class="adm-create-user-form">
-        <div class="adm-create-user-top">
-          <div class="field">
-            <label for="adm-username">Nama Pengguna</label>
-            <input id="adm-username" type="text" required minlength="2" maxlength="80" placeholder="contoh: analis_ritel">
-          </div>
-          <div class="field">
-            <label for="adm-fullname">Nama Lengkap</label>
-            <input id="adm-fullname" type="text" required minlength="2" maxlength="120" placeholder="Nama operator">
-          </div>
-          <div class="field">
-            <label for="adm-password">Kata Sandi</label>
-            <input id="adm-password" type="password" required minlength="6" maxlength="128" placeholder="Minimal 6 karakter">
-          </div>
-          <div class="field">
-            <label for="adm-role-preset">Prasetel Tupoksi</label>
-            <select id="adm-role-preset">
-              <option value="custom">Atur Manual</option>
-              <option value="direksi">Direktur / Eksekutif</option>
-              <option value="manajer_unit">Kepala / Manajer Unit</option>
-              <option value="kepala_cabang">Kepala Cabang</option>
-              <option value="analis">Analis Keuangan</option>
-            </select>
-          </div>
-        </div>
-        <div class="field" id="adm-scope-picker-wrap">
-          <span class="field-label">Cakupan Entitas &amp; Cabang (Multi-Pilih)</span>
-          ${renderScopeCheckboxes({
-            companyId,
-            sortedEntities,
-            inputName: "adm-scope-entity",
-            selectedIds: defaultCreateSelected,
-          })}
-        </div>
-        <div class="adm-create-user-foot">
-          <div class="field" style="min-width:240px;">
-            <span class="field-label">Izin RBAC</span>
-            <div class="adm-perm-row">
-              ${ALL_PERMS.map(
-                (p) =>
-                  `<label class="adm-perm-item"><input type="checkbox" name="adm-perm" value="${p}" ${p === "read" ? "checked disabled" : ""}> <span>${p}</span></label>`,
-              ).join("")}
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary">Simpan Operator</button>
-        </div>
-      </form>
-    </article>
+    </div>
   `;
+}
 
-  const unitParents = entities.filter((e) => (e.entity_level ?? "unit") !== "branch");
+function renderLlmTab(state: AppState): string {
+  const profiles: AdminLlmProfileItem[] = state.adminLlmProfiles;
+  const chainSteps = state.adminLlmChain;
+  const chainHtml = chainSteps.length
+    ? chainSteps
+        .map((step, idx) => {
+          const isPrimary = idx === 0;
+          const roleText =
+            step.role === "primary" ? "Utama" : step.role === "fallback" ? "Cadangan" : "Deterministik";
+          return `${idx > 0 ? `<span class="admin-llm-chain-arrow">&gt;</span>` : ""}<span class="admin-llm-chain-step ${isPrimary ? "is-primary" : ""}">${esc(roleText)}: ${esc(step.profile_name)} (${esc(step.model_name)})</span>`;
+        })
+        .join("")
+    : `<span class="admin-llm-chain-step is-primary">Deterministik: Mode Deterministik</span>`;
 
-  const entitiesSection = `
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Daftar Entitas Bisnis (Unit &amp; Cabang)</h2>
-          <p class="subline">Setiap perubahan entitas otomatis tersinkron ke berkas konfigurasi, PostgreSQL, dan tabel dim_entity DuckDB.</p>
-        </div>
-        <button type="button" class="btn" id="btn-admin-reload" ${state.adminLoading ? "disabled" : ""}>Muat Ulang</button>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Entitas &amp; Jenjang</th>
-              <th>Sektor &amp; Cakupan</th>
-              <th>Kode ERP &amp; Alias WA</th>
-              <th class="num">Lantai Kas (Hari)</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${sortedEntities
-              .map(({ item: e, isBranch }) => {
-                const scopeLabel =
-                  e.reporting_scope === "pnl_cash_only" ? "Laba Rugi & Kas" : "5 Laporan Penuh";
-                const aliases = (e.wa_aliases ?? []).join(", ");
-                return `
+  const rowsHtml = state.adminLlmProfilesLoading
+    ? renderTableRowsSkeleton(6, 3)
+    : profiles.length === 0
+      ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada profil LLM tersimpan.</td></tr>`
+      : profiles
+          .map((p) => {
+            const rolePill =
+              p.role === "primary"
+                ? `<span class="admin-pill-active">${LLM_ROLE_LABELS[p.role]}</span>`
+                : p.role === "fallback"
+                  ? `<span class="admin-pill-warn">${LLM_ROLE_LABELS[p.role]}</span>`
+                  : `<span class="admin-pill-neutral">${LLM_ROLE_LABELS[p.role]}</span>`;
+            const keyInfo =
+              p.provider === "gemini"
+                ? p.has_api_key
+                  ? `<span>${esc(p.api_key_masked)}</span><div class="muted" style="font-size:0.72rem;">Sumber: ${esc(p.api_key_source)}</div>`
+                  : `<span class="admin-pill-err">Belum diisi</span>`
+                : p.provider === "ollama"
+                  ? `<span class="muted">${esc(p.base_url || "http://127.0.0.1:11434")}</span>`
+                  : `<span class="muted">Tidak diperlukan</span>`;
+            const testInfo =
+              p.last_test_ok === true
+                ? `<span class="admin-pill-ok">Berhasil (${p.last_test_latency_ms ?? 0} ms)</span><div class="muted" style="font-size:0.71rem;">${esc(fmtIsoShort(p.last_test_at))}</div>`
+                : p.last_test_ok === false
+                  ? `<span class="admin-pill-err">Gagal</span><div class="muted" style="font-size:0.71rem;">${esc(fmtIsoShort(p.last_test_at))}</div>`
+                  : `<span class="muted">Belum diuji</span>`;
+            const canDelete = !p.is_system_default && p.role !== "primary";
+            const testing = state.adminLlmTestingProfileId === p.profile_id;
+            return `
               <tr>
-                <td style="${isBranch ? "padding-left:28px;" : ""}">
-                  <strong>${isBranch ? "- " : ""}${esc(e.entity_name)}</strong>
-                  <div class="subline">${esc(e.entity_id)} | ${isBranch ? `Cabang dari ${esc(e.parent_entity_id || "-")}` : "Unit Bisnis"}</div>
+                <td>
+                  <strong>${esc(p.profile_name)}</strong>
+                  ${p.is_system_default ? `<div class="muted" style="font-size:0.72rem;">Bawaan sistem</div>` : ""}
                 </td>
                 <td>
-                  <span>${esc(e.sector)}</span>
-                  <div class="subline">${esc(scopeLabel)}</div>
+                  <div>${esc(PROVIDER_LABELS[p.provider])}</div>
+                  <div class="muted" style="font-size:0.74rem;">${esc(p.model_name)}</div>
                 </td>
-                <td style="font-size:0.8rem;">
-                  <div>ERP: <strong>${esc(e.erp_branch_code || "-")}</strong></div>
-                  <div class="subline">${esc(aliases || "Belum ada alias WA")}</div>
+                <td>${rolePill}</td>
+                <td>${keyInfo}</td>
+                <td class="tabular">${p.max_daily_calls > 0 ? `${p.calls_today} / ${p.max_daily_calls}` : "Tanpa batas"}</td>
+                <td>${testInfo}</td>
+                <td>
+                  <div class="admin-action-group">
+                    <button class="btn btn-sm" type="button" data-admin-llm-test="${esc(p.profile_id)}" ${testing ? "disabled" : ""}>${testing ? "Menguji..." : "Uji"}</button>
+                    <button class="btn btn-sm" type="button" id="btn-edit-llm-${esc(p.profile_id)}" data-admin-llm-edit="${esc(p.profile_id)}">Ubah</button>
+                    ${
+                      canDelete
+                        ? `<button class="btn btn-sm admin-btn-danger" type="button" data-admin-llm-delete="${esc(p.profile_id)}" data-label="${esc(p.profile_name)}">Hapus</button>`
+                        : ""
+                    }
+                  </div>
                 </td>
-                <td class="num">${e.min_cash_floor_days} hari</td>
-                <td><span class="badge ${e.is_active ? "is-ok" : "is-warn"}">${e.is_active ? "Aktif" : "Nonaktif"}</span></td>
               </tr>
             `;
-              })
-              .join("")}
-          </tbody>
+          })
+          .join("");
+
+  return `
+    <div class="admin-section-card">
+      <div class="admin-llm-chain" aria-label="Urutan penyedia LLM aktif">
+        <span class="admin-llm-chain-label">Urutan Penyedia (Utama, Cadangan, Deterministik):</span>
+        ${chainHtml}
+      </div>
+      <div class="admin-toolbar">
+        <p class="admin-form-hint" style="margin:0;">Jika penyedia Utama gagal atau melewati batas waktu, veriFAT otomatis beralih ke Cadangan lalu Mode Deterministik tanpa mengubah angka.</p>
+        <div class="admin-toolbar-actions">
+          <button class="btn btn-sm admin-btn-danger" type="button" id="btn-reset-llm-deterministic">Reset ke Deterministik</button>
+          <button class="btn btn-primary btn-sm" type="button" id="btn-open-create-llm">+ Tambah Profil</button>
+        </div>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
+          <thead>
+            <tr>
+              <th>Nama Profil</th>
+              <th>Penyedia & Model</th>
+              <th>Peran</th>
+              <th>Kunci API & Sumber</th>
+              <th>Kuota Harian</th>
+              <th>Uji Terakhir</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-    </article>
-
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Tambah atau Perbarui Entitas Bisnis</h2>
-          <p class="subline">Kelola unit bisnis dan cabang (lengkap 5 Laporan atau Laba Rugi dan Kas) beserta alias Bot WhatsApp.</p>
-        </div>
-      </div>
-      <form id="form-admin-upsert-entity" class="filter-bar" style="align-items:flex-end;">
-        <div class="field">
-          <label for="adm-ent-id">ID Entitas (huruf kecil &amp; garis bawah)</label>
-          <input id="adm-ent-id" type="text" required pattern="[a-z0-9_]{3,64}" placeholder="contoh: bu_04_coffee_barat">
-        </div>
-        <div class="field">
-          <label for="adm-ent-name">Nama Lengkap Entitas</label>
-          <input id="adm-ent-name" type="text" required minlength="2" maxlength="120" placeholder="Kedai Kopi Cabang Barat">
-        </div>
-        <div class="field">
-          <label for="adm-ent-sector">Sektor Usaha</label>
-          <input id="adm-ent-sector" type="text" required minlength="2" maxlength="60" placeholder="fnb_hospitality / retail_trading">
-        </div>
-        <div class="field">
-          <label for="adm-ent-level">Jenjang</label>
-          <select id="adm-ent-level">
-            <option value="unit" selected>Unit Bisnis</option>
-            <option value="branch">Cabang (di bawah Unit)</option>
-          </select>
-        </div>
-        <div class="field" id="adm-ent-parent-wrap" style="display:none;">
-          <label for="adm-ent-parent">Unit Induk</label>
-          <select id="adm-ent-parent">
-            <option value="">Pilih Unit Induk...</option>
-            ${unitParents.map((u) => `<option value="${esc(u.entity_id)}">${esc(u.entity_name)} (${esc(u.entity_id)})</option>`).join("")}
-          </select>
-        </div>
-        <div class="field">
-          <label for="adm-ent-scope">Cakupan Laporan</label>
-          <select id="adm-ent-scope">
-            <option value="full_5_fat" selected>5 Laporan FAT Penuh</option>
-            <option value="pnl_cash_only">Laba Rugi &amp; Kas Saja</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="adm-ent-erp-code">Kode Cabang ERP (Opsional)</label>
-          <input id="adm-ent-erp-code" type="text" maxlength="64" placeholder="contoh: KOPI-BRT">
-        </div>
-        <div class="field" style="min-width:220px;">
-          <label for="adm-ent-wa-aliases">Alias Bot WA (pisahkan koma)</label>
-          <input id="adm-ent-wa-aliases" type="text" maxlength="240" placeholder="kopi barat, cabang barat">
-        </div>
-        <div class="field">
-          <label for="adm-ent-floor">Lantai Kas Aman (Hari)</label>
-          <input id="adm-ent-floor" type="number" min="14" max="180" value="14">
-        </div>
-        <button type="submit" class="btn btn-primary">Simpan Entitas</button>
-      </form>
-    </article>
+    </div>
   `;
+}
 
-  const llmCfg = state.adminLlmConfig;
-  const activeProv: LlmProviderKey = llmCfg?.provider ?? "gemini";
-  const modelVal =
-    llmCfg?.model_name ??
-    (activeProv === "gemini" ? "gemini-2.5-flash-lite" : activeProv === "ollama" ? "qwen2.5:7b" : "python-decimal-template");
-  const baseUrlVal = llmCfg?.base_url ?? "http://127.0.0.1:11434/v1";
-  const timeoutVal = llmCfg?.timeout_sec ?? 15;
-  const dailyCallsVal = llmCfg?.max_daily_calls ?? 250;
-  const hasKey = Boolean(llmCfg?.has_api_key);
-  const testRes = state.adminLlmTestResult;
+function renderAlertsSubTabRules(state: AppState): string {
+  const entId = state.adminAlertEntityId || state.adminEntities[0]?.entity_id || state.entityId || state.companyId;
+  const rules = normalizeAdminRules(state.alertRules);
+  const badge = state.alertRulesIsCustomized
+    ? `<span class="admin-pill-active">Kustom</span>`
+    : `<span class="admin-pill-neutral">Bawaan</span>`;
 
-  const llmSection = state.adminLlmLoading && !llmCfg
-    ? renderCardBlockSkeleton(5, "Memuat konfigurasi penyedia LLM...")
-    : `
-      <div class="llm-grid">
-        <article class="card">
-          <div class="card-head">
-            <div>
-              <h2>Konfigurasi Penyedia LLM Perusahaan</h2>
-              <p class="subline">Kunci API dienkripsi Fernet di PostgreSQL dan tidak pernah dikirim ulang dalam bentuk teks polos ke peramban.</p>
-            </div>
-            <button type="button" class="btn" id="btn-admin-reload" ${state.adminLoading || state.adminLlmLoading ? "disabled" : ""}>Muat Ulang</button>
-          </div>
-
-          <form id="form-admin-llm" style="display:flex; flex-direction:column; gap:14px;" novalidate>
-            <div class="provider-cards" role="radiogroup" aria-label="Pilih penyedia LLM">
-              <label class="provider-card ${activeProv === "gemini" ? "is-selected" : ""}">
-                <input type="radio" name="adm-llm-provider" value="gemini" ${activeProv === "gemini" ? "checked" : ""}>
-                <div class="provider-card-head">
-                  <strong>Gemini Google AI Studio</strong>
-                  <span class="badge is-ok">Utama</span>
-                </div>
-                <span class="subline" style="margin:0; font-size:0.75rem;">API resmi via header x-goog-api-key.</span>
-              </label>
-
-              <label class="provider-card ${activeProv === "ollama" ? "is-selected" : ""}">
-                <input type="radio" name="adm-llm-provider" value="ollama" ${activeProv === "ollama" ? "checked" : ""}>
-                <div class="provider-card-head">
-                  <strong>Ollama Lokal</strong>
-                  <span class="badge is-accent">Cadangan</span>
-                </div>
-                <span class="subline" style="margin:0; font-size:0.75rem;">Berjalan privat melalui /v1/chat/completions.</span>
-              </label>
-
-              <label class="provider-card ${activeProv === "deterministic" ? "is-selected" : ""}">
-                <input type="radio" name="adm-llm-provider" value="deterministic" ${activeProv === "deterministic" ? "checked" : ""}>
-                <div class="provider-card-head">
-                  <strong>Deterministik Saja</strong>
-                  <span class="badge">Tanpa LLM</span>
-                </div>
-                <span class="subline" style="margin:0; font-size:0.75rem;">Templat Python Decimal murni tanpa API luar.</span>
-              </label>
-            </div>
-
-            <div class="llm-form-grid">
-              <div class="field">
-                <label for="adm-llm-model">Nama Model</label>
-                <input id="adm-llm-model" type="text" value="${esc(modelVal)}" placeholder="gemini-2.5-flash-lite atau qwen2.5:7b" ${activeProv === "deterministic" ? "disabled" : ""}>
-              </div>
-
-              <div class="field">
-                <label for="adm-llm-baseurl">Base URL Ollama</label>
-                <input id="adm-llm-baseurl" type="url" value="${esc(baseUrlVal)}" placeholder="http://127.0.0.1:11434/v1" ${activeProv !== "ollama" ? "disabled" : ""}>
-              </div>
-            </div>
-
-            <div class="field">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <label for="adm-llm-apikey">Kunci API Penyedia (Opsional untuk mengganti)</label>
-                <span class="badge ${hasKey ? "is-ok" : "is-warn"}">${hasKey ? `Tersimpan (${esc(llmCfg?.api_key_masked || "Fernet")})` : "Belum Ada Kunci"}</span>
-              </div>
-              <input id="adm-llm-apikey" type="password" autocomplete="off" placeholder="${hasKey ? "Kosongkan bila tidak ingin mengubah kunci tersimpan" : "Masukkan kunci API Google AI Studio"}" ${activeProv !== "gemini" ? "disabled" : ""}>
-              ${
-                hasKey
-                  ? `<label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; margin-top:4px;">
-                      <input type="checkbox" id="adm-llm-clear-key">
-                      <span>Hapus kunci API tersimpan saat menyimpan konfigurasi</span>
-                    </label>`
-                  : ""
-              }
-            </div>
-
-            <div class="llm-form-grid">
-              <div class="field">
-                <label for="adm-llm-timeout">Batas Waktu (Detik)</label>
-                <input id="adm-llm-timeout" type="number" min="3" max="120" value="${timeoutVal}">
-              </div>
-              <div class="field">
-                <label for="adm-llm-quota">Batas Panggilan Harian</label>
-                <input id="adm-llm-quota" type="number" min="0" max="100000" value="${dailyCallsVal}">
-              </div>
-            </div>
-
-            <div style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding-top:4px;">
-              <button type="button" class="btn btn-soft" id="btn-admin-llm-test" ${state.adminLlmTesting || state.adminLlmSaving ? "disabled" : ""}>
-                ${state.adminLlmTesting ? "Menguji Koneksi..." : "Uji Koneksi LLM"}
-              </button>
-              <button type="submit" class="btn btn-primary" id="btn-admin-llm-save" ${state.adminLlmSaving ? "disabled" : ""}>
-                ${state.adminLlmSaving ? "Menyimpan..." : "Simpan Konfigurasi LLM"}
-              </button>
-            </div>
-          </form>
-        </article>
-
-        <aside class="llm-diag-panel" aria-labelledby="adm-llm-diag-title">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-            <h3 id="adm-llm-diag-title" style="margin:0; font-size:0.94rem;">Status Diagnostik &amp; Keamanan</h3>
-            <span class="badge ${testRes ? (testRes.ok ? "is-ok" : "is-danger") : "is-accent"}">
-              ${testRes ? (testRes.ok ? "Terhubung" : "Perlu Perhatian") : "Siap Diuji"}
-            </span>
-          </div>
-          <div class="llm-kv"><span>Penyedia Tersimpan</span><strong>${esc(activeProv)}</strong></div>
-          <div class="llm-kv"><span>Model Tersimpan</span><strong>${esc(modelVal)}</strong></div>
-          <div class="llm-kv"><span>Enkripsi Kunci API</span><strong>Fernet (PostgreSQL)</strong></div>
-          <div class="llm-kv"><span>Latensi Uji Terakhir</span><strong>${testRes ? `${testRes.latency_ms} ms` : "n.a."}</strong></div>
-          <div class="llm-kv" style="border-bottom:0;"><span>Fallback Deterministik</span><strong>Otomatis Siaga</strong></div>
-          <div class="llm-diag-msg" id="adm-llm-test-msg">
-            ${esc(testRes ? testRes.message : "Klik tombol Uji Koneksi LLM untuk memeriksa kesiapan penyedia aktif tanpa mengganggu fallback deterministik.")}
-          </div>
-        </aside>
-      </div>
-    `;
-
-  const selectedAlertEntity =
-    state.adminAlertEntityId || entities[0]?.entity_id || state.entityId || companyId;
-  const normalizedRules = normalizeAdminRules(state.alertRules);
-  const canEditRules = state.alertRulesCanEdit && !state.session.is_demo;
-  const nonDemoUsers = users.filter((u) => !u.is_demo);
-
-  const sched = state.adminScheduler;
-  const schedSet = sched?.settings;
-  const schedBusy = state.adminSchedulerSaving || Boolean(state.adminSchedulerRunningJob);
-  const schedLogs = (sched?.recent_logs ?? []).slice(0, 10);
-  const schedulerCard = `
-    <article class="card" style="margin-bottom:16px;">
-      <div class="card-head">
-        <div>
-          <h2>Status Penjadwal Otomatis (WIB)</h2>
-          <p class="subline">Kendalikan sinkronisasi transaksi harian serta pengiriman otomatis pengingat harian, mingguan, dan bulanan berbasis zona waktu Asia/Jakarta.</p>
-        </div>
-        <button type="button" class="btn" id="btn-admin-sched-reload" ${state.adminSchedulerLoading ? "disabled" : ""}>
-          ${state.adminSchedulerLoading ? "Memuat..." : "Segarkan Status"}
-        </button>
-      </div>
-
-      ${
-        state.adminSchedulerLoading && !sched
-          ? renderCardBlockSkeleton(4, "Memuat status penjadwal otomatis WIB...")
-          : sched && schedSet
-            ? `
-              <div class="adm-sched-status-strip">
-                <div class="adm-sched-pill">
-                  <span class="subline">Penjadwal WIB</span>
-                  <span class="badge ${sched.scheduler_running && schedSet.enabled ? "is-ok" : "is-warn"}">
-                    ${sched.scheduler_running && schedSet.enabled ? "Aktif Berjalan" : schedSet.enabled ? "Siap (Latar Nonaktif)" : "Nonaktif"}
-                  </span>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">Pekerja DuckDB</span>
-                  <span class="badge ${sched.sync_worker.last_status === "error" ? "is-danger" : "is-ok"}">
-                    ${esc(sched.sync_worker.running ? "Aktif" : "Siaga")} (${sched.sync_worker.interval_minutes} mnt)
-                  </span>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">Waktu Server WIB</span>
-                  <strong class="num" style="font-size:0.84rem;">${esc(fmtIsoShort(sched.now_wib))}</strong>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">WA Bulanan Direksi</span>
-                  <span class="badge ${sched.board_delivery_enabled ? "is-ok" : "is-warn"}">
-                    ${sched.board_delivery_enabled ? "Diizinkan" : "Ditahan Env"}
-                  </span>
-                </div>
-              </div>
-
-              <div class="adm-sched-summary-grid">
-                <div class="adm-sched-summary-item"><span>Sinkronisasi</span><strong>${esc(sched.schedule_summary.sync)}</strong></div>
-                <div class="adm-sched-summary-item"><span>Harian</span><strong>${esc(sched.schedule_summary.daily_alerts)}</strong></div>
-                <div class="adm-sched-summary-item"><span>Mingguan</span><strong>${esc(sched.schedule_summary.weekly_digest)}</strong></div>
-                <div class="adm-sched-summary-item"><span>Bulanan (Terbit)</span><strong>${esc(sched.schedule_summary.monthly_digest)}</strong></div>
-              </div>
-
-              <form id="form-admin-scheduler" class="adm-sched-form">
-                <div class="adm-sched-toggles">
-                  <label class="ch-check">
-                    <input type="checkbox" id="adm-sched-enabled" ${schedSet.enabled ? "checked" : ""} ${schedBusy ? "disabled" : ""}>
-                    <span>Aktifkan Penjadwal Otomatis WIB</span>
-                  </label>
-                  <label class="ch-check">
-                    <input type="checkbox" id="adm-sched-wa-live" ${schedSet.send_whatsapp_live ? "checked" : ""} ${schedBusy ? "disabled" : ""}>
-                    <span>Kirim WhatsApp Nyata saat Jadwal Terpenuhi</span>
-                  </label>
-                </div>
-
-                <div class="adm-sched-grid">
-                  <div class="field">
-                    <label for="adm-sched-sync-int">Interval Sinkronisasi (Menit)</label>
-                    <input id="adm-sched-sync-int" type="number" min="15" max="60" step="5" value="${schedSet.sync_interval_minutes}" ${schedBusy ? "disabled" : ""}>
-                  </div>
-
-                  <div class="field">
-                    <label for="adm-sched-weekly-day">Hari Ringkasan Mingguan</label>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                      <input type="checkbox" id="adm-sched-weekly-en" aria-label="Aktifkan Ringkasan Mingguan" ${schedSet.weekly_enabled ? "checked" : ""} ${schedBusy ? "disabled" : ""}>
-                      <select id="adm-sched-weekly-day" style="flex:1;" ${schedBusy ? "disabled" : ""}>
-                        ${WEEKDAY_LABELS.map((d) => `<option value="${d.value}" ${d.value === schedSet.weekly_day_of_week ? "selected" : ""}>${esc(d.label)}</option>`).join("")}
-                      </select>
-                      <input id="adm-sched-weekly-time" type="time" value="${esc(schedSet.weekly_time_wib || "08:00")}" style="width:118px;" ${schedBusy ? "disabled" : ""}>
-                    </div>
-                  </div>
-
-                  <div class="field">
-                    <label for="adm-sched-monthly-day">Tanggal Ringkasan Bulanan (1-28)</label>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                      <input type="checkbox" id="adm-sched-monthly-en" aria-label="Aktifkan Ringkasan Bulanan" ${schedSet.monthly_enabled ? "checked" : ""} ${schedBusy ? "disabled" : ""}>
-                      <input id="adm-sched-monthly-day" type="number" min="1" max="28" value="${schedSet.monthly_day_of_month}" style="width:88px;" ${schedBusy ? "disabled" : ""}>
-                      <input id="adm-sched-monthly-time" type="time" value="${esc(schedSet.monthly_time_wib || "08:30")}" style="width:118px;" ${schedBusy ? "disabled" : ""}>
-                    </div>
-                  </div>
-                </div>
-
-                <div style="margin-top:12px; display:flex; justify-content:flex-end;">
-                  <button type="submit" class="btn btn-primary" id="btn-save-scheduler" ${schedBusy ? "disabled" : ""}>
-                    ${state.adminSchedulerSaving ? "Menyimpan..." : "Simpan Jadwal"}
-                  </button>
-                </div>
-              </form>
-
-              <div class="adm-sched-run-bar">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
-                  <strong style="font-size:0.86rem;">Jalankan Sekarang</strong>
-                  <label class="ch-check">
-                    <input type="checkbox" id="adm-sched-dry-run" ${state.adminSchedulerDryRun ? "checked" : ""} ${schedBusy ? "disabled" : ""}>
-                    <span>Mode Uji (Dry-Run, tanpa kirim WhatsApp keluar)</span>
-                  </label>
-                </div>
-                <div class="adm-sched-run-actions">
-                  ${(["sync", "daily_alerts", "weekly_digest", "monthly_digest"] as SchedulerJobType[])
-                    .map((jt) => {
-                      const isRunningThis = state.adminSchedulerRunningJob === jt;
-                      return `<button type="button" class="btn btn-soft" data-adm-run-job="${jt}" ${schedBusy ? "disabled" : ""}>${isRunningThis ? "Menjalankan..." : esc(JOB_LABELS[jt])}</button>`;
-                    })
-                    .join("")}
-                </div>
-              </div>
-
-              <div style="margin-top:14px;">
-                <h3 style="font-size:0.88rem; margin:0 0 8px;">Riwayat Eksekusi Terakhir</h3>
-                <div class="table-wrap">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>Waktu (UTC)</th>
-                        <th>Pekerjaan</th>
-                        <th>Pemicu</th>
-                        <th>Status</th>
-                        <th>Ringkasan</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${
-                        schedLogs.length === 0
-                          ? `<tr><td colspan="5" class="subline">Belum ada riwayat eksekusi penjadwal otomatis.</td></tr>`
-                          : schedLogs
-                              .map((lg) => {
-                                const stMeta = LOG_STATUS_META[lg.status] ?? { label: lg.status, cls: "is-warn" };
-                                const trigLabel = lg.trigger_mode === "manual" ? "Manual" : "Terjadwal";
-                                return `
-                                  <tr>
-                                    <td class="num" style="white-space:nowrap;">${esc(fmtIsoShort(lg.finished_at || lg.started_at))}</td>
-                                    <td><strong>${esc(JOB_LABELS[lg.job_type] ?? lg.job_type)}</strong>${lg.entity_id ? `<div class="subline">${esc(lg.entity_id)}</div>` : ""}</td>
-                                    <td>${esc(trigLabel)}</td>
-                                    <td><span class="badge ${stMeta.cls}">${esc(stMeta.label)}</span></td>
-                                    <td>${esc(lg.summary)}</td>
-                                  </tr>
-                                `;
-                              })
-                              .join("")
-                      }
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            `
-            : `<div class="state-box"><p>Data penjadwal otomatis belum tersedia. Tekan Segarkan Status untuk memuat ulang.</p></div>`
-      }
-    </article>
-  `;
-
-  const bot = state.adminBotStatus;
-  const botMetaMap: Record<string, { label: string; cls: string }> = {
-    active: { label: "Aktif Terhubung", cls: "is-ok" },
-    disconnected: { label: "Perangkat Terputus", cls: "is-warn" },
-    misconfigured: { label: "Belum Dikonfigurasi", cls: "is-warn" },
-    unreachable: { label: "Tidak Terjangkau", cls: "is-danger" },
-    auth_error: { label: "Autentikasi Gagal", cls: "is-danger" },
-  };
-  const botStatusMeta = bot ? (botMetaMap[bot.status] ?? { label: bot.status, cls: "is-warn" }) : null;
-  const botDeviceLabel = bot
-    ? `${bot.device_name || bot.device_id || "n.a."} (${bot.masked_bot_phone || "belum tertaut"})`
-    : "n.a.";
-  const botGatewayCard = `
-    <article class="card" style="margin-bottom:16px;">
-      <div class="card-head">
-        <div>
-          <h2>Status Gateway WhatsApp (veriFAT-bot)</h2>
-          <p class="subline">Memastikan server veriFAT Web dan jembatan WhatsApp GoWA selalu aktif bersamaan.</p>
-        </div>
-        <button type="button" class="btn" id="btn-admin-bot-reload" ${state.adminBotStatusLoading ? "disabled" : ""}>
-          ${state.adminBotStatusLoading ? "Memeriksa..." : "Periksa Koneksi"}
-        </button>
-      </div>
-      ${
-        state.adminBotStatusLoading && !bot
-          ? renderCardBlockSkeleton(3, "Memeriksa koneksi gateway WhatsApp...")
-          : bot && botStatusMeta
-            ? `
-              <div class="adm-sched-status-strip">
-                <div class="adm-sched-pill">
-                  <span class="subline">Status Bot WA</span>
-                  <span class="badge ${botStatusMeta.cls}">${esc(botStatusMeta.label)}</span>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">Perangkat &amp; Nomor Bot</span>
-                  <strong style="font-size:0.84rem;">${esc(botDeviceLabel)}</strong>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">Keamanan Webhook</span>
-                  <span class="badge ${bot.webhook_secret_configured ? "is-ok" : "is-warn"}">
-                    ${bot.webhook_secret_configured ? "HMAC Aktif" : "Belum Diatur"}
-                  </span>
-                </div>
-                <div class="adm-sched-pill">
-                  <span class="subline">Alamat &amp; Latensi</span>
-                  <strong class="num" style="font-size:0.84rem;">${esc(bot.endpoint_host || "belum diatur")} (${bot.latency_ms} ms)</strong>
-                </div>
-              </div>
-              <div class="llm-diag-msg" style="margin-top:10px;">${esc(bot.message)}</div>
-            `
-            : `<div class="state-box"><p>Status gateway WhatsApp belum dimuat. Tekan Periksa Koneksi untuk memeriksa.</p></div>`
-      }
-    </article>
-  `;
-
-  const alertsSection = `
-    ${botGatewayCard}
-    ${schedulerCard}
-    <article class="card" style="margin-bottom:16px;">
-      <div class="card-head">
-        <div>
-          <h2>Bagian 1: Pengaturan 5 Aturan Pengingat per Unit</h2>
-          <p class="subline">Atur jadwal WIB, ambang hari atau persen, serta kanal Web dan WhatsApp untuk unit bisnis pilihan.</p>
-        </div>
-        <div class="field" style="min-width:240px;">
-          <label for="adm-alert-entity">Pilih Entitas Aturan</label>
-          <select id="adm-alert-entity">
-            ${entities
+  return `
+    <div class="admin-section-card">
+      <div class="admin-toolbar">
+        <div class="admin-toolbar-filters">
+          <select id="admin-alert-entity-select" aria-label="Pilih entitas aturan pengingat">
+            ${state.adminEntities
               .map(
                 (e) =>
-                  `<option value="${esc(e.entity_id)}" ${e.entity_id === selectedAlertEntity ? "selected" : ""}>${esc(e.entity_name)} (${esc(e.entity_id)})</option>`,
+                  `<option value="${esc(e.entity_id)}" ${entId === e.entity_id ? "selected" : ""}>${esc(e.entity_name)} (${esc(e.entity_id)})</option>`,
               )
               .join("")}
-            <option value="${esc(companyId)}" ${companyId === selectedAlertEntity ? "selected" : ""}>Konsolidasi Grup (${esc(companyId)})</option>
           </select>
+          ${badge}
+        </div>
+        <div class="admin-toolbar-actions">
+          <button class="btn btn-sm" type="button" id="btn-open-clone-alerts" data-source-entity="${esc(entId)}">Salin ke Unit Lain</button>
+          <button class="btn btn-sm admin-btn-danger" type="button" id="btn-open-reset-alerts" data-target-entity="${esc(entId)}">Reset ke Bawaan</button>
         </div>
       </div>
-
       ${
-        state.alertRulesLoading && state.alertRules.length === 0
-          ? renderTableRowsSkeleton(5, 4, "Memuat konfigurasi 5 aturan pengingat...")
+        state.alertRulesLoading
+          ? renderCardBlockSkeleton(3)
           : `
-            ${
-              !canEditRules
-                ? `<div class="feedback-banner is-warn" role="status" style="margin-bottom:12px;">
-                    <span>Mode Baca Saja: Perubahan aturan pengingat memerlukan izin Approve atau Publish pada entitas terkait.</span>
-                  </div>`
-                : ""
-            }
-            <form id="form-admin-alert-rules">
-              <div class="adm-rules-grid">
-                ${normalizedRules
-                  .map((r) => {
-                    const meta = RULE_META[r.rule_key];
-                    const hasWeb = r.channels.includes("web");
-                    const hasWa = r.channels.includes("whatsapp");
-                    const thrVal = meta.isPct
-                      ? String(parseNumeric(r.threshold_pct ?? "5") ?? 5)
-                      : String(r.threshold_days ?? 7);
-                    return `
-                      <div class="notif-rule-card" data-rule-row="${esc(r.rule_key)}">
-                        <div class="notif-rule-head">
-                          <div style="min-width:0;">
-                            <strong class="notif-rule-title">${esc(r.label || meta.title)}</strong>
-                            <div class="subline" style="margin:2px 0 0; font-size:0.76rem;">${esc(r.description || meta.desc)}</div>
-                          </div>
-                          <label class="notif-switch-label">
-                            <input type="checkbox" class="notif-rule-enabled" data-rkey="${esc(r.rule_key)}" ${r.enabled ? "checked" : ""} ${!canEditRules ? "disabled" : ""}>
+            <form id="admin-alert-rules-form" data-entity-id="${esc(entId)}">
+              <div class="admin-rules-grid">
+                ${rules
+                  .map(
+                    (rule) => `
+                      <div class="admin-rule-card" data-rule-key="${esc(rule.rule_key)}">
+                        <div class="admin-rule-card-head">
+                          <strong>${esc(rule.label)}</strong>
+                          <label class="admin-check-row" style="gap:6px;">
+                            <input type="checkbox" name="enabled_${esc(rule.rule_key)}" ${rule.enabled ? "checked" : ""} />
                             <span>Aktif</span>
                           </label>
                         </div>
-                        <div class="notif-rule-grid">
-                          <div class="field">
-                            <label for="adm-ar-time-${esc(r.rule_key)}">Jam Kirim (WIB)</label>
-                            <input id="adm-ar-time-${esc(r.rule_key)}" type="time" value="${esc(r.schedule_wib || "08:00")}" data-rtime="${esc(r.rule_key)}" ${!canEditRules ? "disabled" : ""}>
+                        <div class="admin-form-grid">
+                          <div class="admin-form-field">
+                            <label>Jadwal WIB</label>
+                            <input type="time" name="schedule_${esc(rule.rule_key)}" value="${esc(rule.schedule_wib)}" required />
                           </div>
-                          <div class="field">
-                            <label for="adm-ar-thr-${esc(r.rule_key)}">${esc(meta.thrLabel)}</label>
-                            <input id="adm-ar-thr-${esc(r.rule_key)}" type="number" min="1" max="${meta.isPct ? "100" : "90"}" step="${meta.isPct ? "0.5" : "1"}" value="${esc(thrVal)}" data-rthr="${esc(r.rule_key)}" data-ispct="${meta.isPct ? "1" : "0"}" ${!canEditRules ? "disabled" : ""}>
-                          </div>
+                          ${
+                            rule.threshold_days !== null && rule.threshold_days !== undefined
+                              ? `<div class="admin-form-field">
+                                  <label>Ambang (Hari)</label>
+                                  <input type="number" min="0" max="90" name="days_${esc(rule.rule_key)}" value="${esc(String(rule.threshold_days))}" />
+                                </div>`
+                              : rule.threshold_pct !== null && rule.threshold_pct !== undefined
+                                ? `<div class="admin-form-field">
+                                    <label>Ambang (%)</label>
+                                    <input type="number" min="0" max="100" step="0.5" name="pct_${esc(rule.rule_key)}" value="${esc(String(rule.threshold_pct))}" />
+                                  </div>`
+                                : `<div class="admin-form-field"><label>Ambang</label><input type="text" disabled value="Ringkasan rutin" /></div>`
+                          }
                         </div>
-                        <div class="notif-channel-row">
-                          <label class="ch-check">
-                            <input type="checkbox" data-rch="${esc(r.rule_key)}:web" ${hasWeb ? "checked" : ""} ${!canEditRules ? "disabled" : ""}>
-                            <span>Web</span>
-                          </label>
-                          <label class="ch-check">
-                            <input type="checkbox" data-rch="${esc(r.rule_key)}:whatsapp" ${hasWa ? "checked" : ""} ${!canEditRules ? "disabled" : ""}>
-                            <span>WhatsApp</span>
-                          </label>
+                        <div class="admin-check-row">
+                          <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="ch_web_${esc(rule.rule_key)}" ${rule.channels.includes("web") ? "checked" : ""} /> Web</label>
+                          <label style="display:flex;align-items:center;gap:5px;"><input type="checkbox" name="ch_wa_${esc(rule.rule_key)}" ${rule.channels.includes("whatsapp") ? "checked" : ""} /> WhatsApp</label>
                         </div>
                       </div>
-                    `;
-                  })
+                    `,
+                  )
                   .join("")}
               </div>
-              <div style="margin-top:14px; display:flex; justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary" id="btn-save-alert-rules" ${!canEditRules || state.alertRulesSaving ? "disabled" : ""}>
-                  ${state.alertRulesSaving ? "Menyimpan..." : "Simpan Pengaturan"}
-                </button>
+              <div style="display:flex;justify-content:flex-end;">
+                <button class="btn btn-primary" type="submit" ${state.alertRulesSaving ? "disabled" : ""}>${state.alertRulesSaving ? "Menyimpan..." : "Simpan Aturan"}</button>
               </div>
             </form>
           `
       }
-    </article>
+    </div>
+  `;
+}
 
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Bagian 2: Manajemen Tautan &amp; Tupoksi WhatsApp Otonom</h2>
-          <p class="subline">Tautkan nomor WhatsApp operator terenkripsi Fernet serta atur profil peran dan jenis pesan otonom yang dikirim oleh penjadwal.</p>
-        </div>
-        <button type="button" class="btn" id="btn-admin-reload" ${state.adminLoading ? "disabled" : ""}>Muat Ulang</button>
+function renderAlertsSubTabWaBindings(state: AppState): string {
+  const realUsers = state.adminUsers.filter((u) => !u.is_demo);
+  const rowsHtml = realUsers.length
+    ? realUsers
+        .map((u) => {
+          const prefs = resolveFallbackWaPrefs(u);
+          const activeDigests = WA_DIGEST_ITEMS.filter((item) => prefs[item.field])
+            .map((item) => item.shortLabel)
+            .join(", ");
+          const testing = state.adminWaTestingUserId === u.user_id;
+          return `
+            <tr>
+              <td>
+                <strong>${esc(u.username)}</strong>
+                <div class="muted" style="font-size:0.76rem;">${esc(u.full_name)}</div>
+              </td>
+              <td>${u.wa_bound ? `<span class="admin-pill-active">${esc(u.wa_masked_number ?? "Tertaut")}</span>` : `<span class="muted">Belum tertaut</span>`}</td>
+              <td>${esc(WA_PROFILE_SHORT[prefs.recipient_role_profile])}</td>
+              <td>${activeDigests ? esc(activeDigests) : `<span class="muted">Tidak ada</span>`}</td>
+              <td>
+                <div class="admin-action-group">
+                  <button class="btn btn-sm" type="button" id="btn-wa-bind-${esc(u.user_id)}" data-admin-wa-open="${esc(u.user_id)}">${u.wa_bound ? "Ubah" : "Tautkan"}</button>
+                  ${
+                    u.wa_bound
+                      ? `<button class="btn btn-sm" type="button" data-admin-wa-test="${esc(u.user_id)}" ${testing ? "disabled" : ""}>${testing ? "Mengirim..." : "Kirim Uji"}</button>
+                         <button class="btn btn-sm admin-btn-danger" type="button" data-admin-wa-unbind="${esc(u.user_id)}" data-label="${esc(u.username)}">Cabut</button>`
+                      : ""
+                  }
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join("")
+    : `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">Belum ada operator operasional.</td></tr>`;
+
+  return `
+    <div class="admin-section-card">
+      <div class="admin-toolbar">
+        <p class="admin-form-hint" style="margin:0;">Kelola nomor WhatsApp terenkripsi Fernet, profil peran penerima, dan 4 jenis laporan otomatis per operator.</p>
       </div>
-      <div class="table-wrap">
-        <table class="data-table adm-wa-table">
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
           <thead>
             <tr>
-              <th>Operator &amp; Cakupan</th>
-              <th>Tautan WhatsApp</th>
-              <th>Profil Tupoksi &amp; Pesan Otonom</th>
-              <th>Aksi Preferensi</th>
+              <th>Operator</th>
+              <th>Nomor Tersamarkan</th>
+              <th>Profil Peran</th>
+              <th>Jenis Pesan</th>
+              <th>Aksi</th>
             </tr>
           </thead>
-          <tbody>
-            ${
-              nonDemoUsers.length === 0
-                ? `<tr><td colspan="4" class="subline">Belum ada operator non-demo terdaftar.</td></tr>`
-                : nonDemoUsers
-                    .map((u) => {
-                      const bound = Boolean(u.wa_bound || u.wa_masked_number);
-                      const busy = state.adminWaSavingUserId === u.user_id;
-                      const prefs = resolveFallbackWaPrefs(u);
-                      const scopeNames = u.scopes.map((s) =>
-                        s.is_group_scope
-                          ? "Konsolidasi Grup"
-                          : entityNameMap.get(s.entity_id)?.entity_name || s.entity_id,
-                      );
-                      const modeText =
-                        prefs.effective_mode === "multi"
-                          ? "Multi-Unit / Direksi (Gaya 1)"
-                          : "Fokus Unit / Cabang (Pola A)";
-                      return `
-                        <tr data-adm-wa-row="${esc(u.user_id)}">
-                          <td>
-                            <strong>${esc(u.full_name)}</strong>
-                            <div class="subline">${esc(u.username)}</div>
-                            <div class="adm-wa-scope-chips">
-                              ${
-                                scopeNames.length
-                                  ? scopeNames.map((n) => `<span class="badge">${esc(n)}</span>`).join("")
-                                  : `<span class="subline">Tanpa cakupan entitas</span>`
-                              }
-                            </div>
-                            <div class="subline" style="margin-top:6px; font-size:0.75rem;" data-adm-wa-mode="${esc(u.user_id)}">
-                              Mode Efektif: <strong>${esc(modeText)}</strong> (${prefs.effective_entity_count} entitas)
-                            </div>
-                          </td>
-                          <td>
-                            <div style="margin-bottom:8px;">
-                              <span class="badge ${bound ? "is-ok" : "is-warn"}" data-adm-wa-status="${esc(u.user_id)}">
-                                ${bound ? `Tertaut: ${esc(u.wa_masked_number || "")}` : "Belum Tertaut"}
-                              </span>
-                            </div>
-                            <div class="field" style="min-width:170px; margin-bottom:8px;">
-                              <input
-                                type="tel"
-                                aria-label="Nomor WhatsApp untuk ${esc(u.full_name)}"
-                                data-adm-wa-inp="${esc(u.user_id)}"
-                                placeholder="+6281234567890"
-                                ${busy ? "disabled" : ""}
-                              >
-                            </div>
-                            <div class="adm-wa-row-actions">
-                              <button type="button" class="btn btn-soft" data-adm-wa-bind="${esc(u.user_id)}" aria-label="Tautkan WhatsApp untuk ${esc(u.full_name)}" ${busy ? "disabled" : ""}>
-                                ${busy ? "Memproses..." : "Tautkan WA"}
-                              </button>
-                              ${
-                                bound
-                                  ? `<button type="button" class="btn" data-adm-wa-unbind="${esc(u.user_id)}" aria-label="Cabut tautan WhatsApp untuk ${esc(u.full_name)}" ${busy ? "disabled" : ""}>Cabut</button>`
-                                  : ""
-                              }
-                            </div>
-                          </td>
-                          <td>
-                            <div class="adm-wa-prefs-box">
-                              <div class="field">
-                                <select
-                                  aria-label="Profil Tupoksi WA untuk ${esc(u.full_name)}"
-                                  data-adm-wa-profile="${esc(u.user_id)}"
-                                  ${busy ? "disabled" : ""}
-                                >
-                                  ${WA_PROFILE_OPTIONS.map(
-                                    (opt) =>
-                                      `<option value="${opt.value}" ${prefs.recipient_role_profile === opt.value ? "selected" : ""}>${esc(opt.label)}</option>`,
-                                  ).join("")}
-                                </select>
-                              </div>
-                              <div class="adm-wa-digest-grid">
-                                ${WA_DIGEST_ITEMS.map(
-                                  (item) => `
-                                    <label class="adm-wa-digest-item">
-                                      <input
-                                        type="checkbox"
-                                        data-adm-wa-digest="${esc(u.user_id)}"
-                                        data-digest-field="${item.field}"
-                                        aria-label="${esc(item.label)} untuk ${esc(u.full_name)}"
-                                        ${prefs[item.field] ? "checked" : ""}
-                                        ${busy ? "disabled" : ""}
-                                      >
-                                      <span>${esc(item.label)}</span>
-                                    </label>
-                                  `,
-                                ).join("")}
-                              </div>
-                            </div>
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              class="btn btn-primary"
-                              data-adm-wa-save-prefs="${esc(u.user_id)}"
-                              aria-label="Simpan Preferensi WA untuk ${esc(u.full_name)}"
-                              ${!bound || busy ? "disabled" : ""}
-                            >
-                              ${busy ? "Menyimpan..." : "Simpan Preferensi"}
-                            </button>
-                            ${
-                              !bound
-                                ? `<div class="subline" style="margin-top:6px; font-size:0.74rem;">Tautkan nomor terlebih dahulu</div>`
-                                : ""
-                            }
-                          </td>
-                        </tr>
-                      `;
-                    })
-                    .join("")
-            }
-          </tbody>
+          <tbody>${rowsHtml}</tbody>
         </table>
       </div>
-    </article>
+    </div>
   `;
+}
 
-  slot.innerHTML = `
-    <div class="seg-scroll-rail" style="margin-bottom:16px;">
-      <div class="seg-group" role="tablist" aria-label="Tab Pengaturan Admin">
-        <button type="button" role="tab" class="seg-btn" data-admin-tab="users" aria-selected="${state.adminTab === "users"}">Operator &amp; Hak Akses (${users.length})</button>
-        <button type="button" role="tab" class="seg-btn" data-admin-tab="entities" aria-selected="${state.adminTab === "entities"}">Entitas Bisnis (${entities.length})</button>
-        <button type="button" role="tab" class="seg-btn" data-admin-tab="llm" aria-selected="${state.adminTab === "llm"}">Konfigurasi LLM</button>
-        <button type="button" role="tab" class="seg-btn" data-admin-tab="alerts" aria-selected="${state.adminTab === "alerts"}">Pengingat &amp; WA</button>
+function renderAlertsSubTabGatewayScheduler(state: AppState): string {
+  const bot = state.adminBotStatus;
+  const botBadge =
+    bot?.status === "active"
+      ? `<span class="admin-pill-ok">Aktif</span>`
+      : bot?.status === "disconnected"
+        ? `<span class="admin-pill-warn">Perangkat Terputus</span>`
+        : `<span class="admin-pill-err">${esc(bot?.status ?? "Belum diperiksa")}</span>`;
+  const sched = state.adminScheduler;
+  const s = sched?.settings;
+
+  const logsHtml = sched?.recent_logs?.length
+    ? sched.recent_logs
+        .slice(0, 12)
+        .map(
+          (log) => `
+            <tr>
+              <td class="tabular" style="white-space:nowrap;">${esc(fmtIsoShort(log.started_at))}</td>
+              <td>${esc(SCHED_JOB_LABELS[log.job_type] ?? log.job_type)}</td>
+              <td><span class="${log.status === "ok" ? "admin-pill-ok" : log.status === "error" ? "admin-pill-err" : "admin-pill-neutral"}">${esc(log.status)}</span></td>
+              <td>${esc(log.summary)}</td>
+            </tr>
+          `,
+        )
+        .join("")
+    : `<tr><td colspan="4" class="muted" style="text-align:center;padding:16px;">Belum ada riwayat eksekusi penjadwal.</td></tr>`;
+
+  return `
+    <div class="admin-section-card">
+      <div class="admin-toolbar" style="margin-bottom:10px;">
+        <div>
+          <strong>Status Gateway WhatsApp (GoWA)</strong>
+          <div class="admin-form-hint">${esc(bot?.message ?? "Klik Muat Ulang Status untuk memeriksa koneksi gateway.")}</div>
+        </div>
+        <div class="admin-toolbar-actions">
+          ${botBadge}
+          <button class="btn btn-sm" type="button" id="btn-reload-bot-status" ${state.adminBotStatusLoading ? "disabled" : ""}>${state.adminBotStatusLoading ? "Memeriksa..." : "Muat Ulang Status"}</button>
+        </div>
+      </div>
+      ${
+        bot
+          ? `<div class="admin-action-group" style="font-size:0.8rem;">
+              <span class="admin-pill-neutral">Transport: ${esc(bot.transport)}</span>
+              <span class="admin-pill-neutral">Nomor Bot: ${esc(bot.masked_bot_phone || "Belum tertaut")}</span>
+              <span class="admin-pill-neutral">Latensi: ${bot.latency_ms} ms</span>
+            </div>`
+          : ""
+      }
+    </div>
+
+    <div class="admin-section-card">
+      <div class="admin-toolbar" style="margin-bottom:12px;">
+        <strong>Eksekusi Manual Penjadwal WIB</strong>
+        <label class="admin-check-row" style="gap:6px;">
+          <input type="checkbox" id="admin-sched-dry-run" ${state.adminSchedulerDryRun ? "checked" : ""} />
+          <span>Mode Uji (tanpa kirim WhatsApp)</span>
+        </label>
+      </div>
+      <div class="admin-action-group">
+        ${(["sync", "daily_alerts", "weekly_digest", "monthly_digest"] as SchedulerJobType[])
+          .map(
+            (job) => `
+              <button class="btn btn-sm" type="button" data-admin-sched-run="${job}" ${state.adminSchedulerRunningJob ? "disabled" : ""}>
+                ${state.adminSchedulerRunningJob === job ? "Menjalankan..." : `Jalankan ${SCHED_JOB_LABELS[job]}`}
+              </button>
+            `,
+          )
+          .join("")}
       </div>
     </div>
-    ${
-      state.adminTab === "users"
-        ? usersSection
-        : state.adminTab === "entities"
-          ? entitiesSection
-          : state.adminTab === "llm"
-            ? llmSection
-            : alertsSection
-    }
+
+    <div class="admin-section-card">
+      <div class="admin-toolbar" style="margin-bottom:12px;">
+        <strong>Pengaturan Jadwal Otomatis WIB</strong>
+        <button class="btn btn-sm" type="button" id="btn-reload-scheduler" ${state.adminSchedulerLoading ? "disabled" : ""}>Muat Ulang</button>
+      </div>
+      ${
+        s
+          ? `
+            <form id="admin-scheduler-form">
+              <div class="admin-form-grid">
+                <div class="admin-form-field">
+                  <label class="admin-check-row"><input type="checkbox" name="enabled" ${s.enabled ? "checked" : ""} /> <span>Penjadwal Otomatis Aktif</span></label>
+                </div>
+                <div class="admin-form-field">
+                  <label class="admin-check-row"><input type="checkbox" name="send_whatsapp_live" ${s.send_whatsapp_live ? "checked" : ""} /> <span>Kirim WhatsApp Langsung</span></label>
+                </div>
+                <div class="admin-form-field">
+                  <label for="adm-sch-interval">Interval Sinkronisasi (Menit)</label>
+                  <input id="adm-sch-interval" name="sync_interval_minutes" type="number" min="15" max="60" value="${esc(String(s.sync_interval_minutes))}" />
+                </div>
+                <div class="admin-form-field">
+                  <label for="adm-sch-wtime">Jam Ringkasan Mingguan (WIB)</label>
+                  <input id="adm-sch-wtime" name="weekly_time_wib" type="time" value="${esc(s.weekly_time_wib)}" />
+                </div>
+                <div class="admin-form-field">
+                  <label class="admin-check-row"><input type="checkbox" name="weekly_enabled" ${s.weekly_enabled ? "checked" : ""} /> <span>Ringkasan Mingguan Aktif</span></label>
+                </div>
+                <div class="admin-form-field">
+                  <label for="adm-sch-wday">Hari Mingguan</label>
+                  <select id="adm-sch-wday" name="weekly_day_of_week">
+                    ${SCHED_DAY_OPTIONS.map((d) => `<option value="${d.value}" ${s.weekly_day_of_week === d.value ? "selected" : ""}>${d.label}</option>`).join("")}
+                  </select>
+                </div>
+                <div class="admin-form-field">
+                  <label class="admin-check-row"><input type="checkbox" name="monthly_enabled" ${s.monthly_enabled ? "checked" : ""} /> <span>Ringkasan Bulanan Aktif</span></label>
+                </div>
+                <div class="admin-form-field">
+                  <label for="adm-sch-mday">Tanggal Bulanan (1-28)</label>
+                  <input id="adm-sch-mday" name="monthly_day_of_month" type="number" min="1" max="28" value="${esc(String(s.monthly_day_of_month))}" />
+                </div>
+                <div class="admin-form-field">
+                  <label for="adm-sch-mtime">Jam Ringkasan Bulanan (WIB)</label>
+                  <input id="adm-sch-mtime" name="monthly_time_wib" type="time" value="${esc(s.monthly_time_wib)}" />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+                <button class="btn btn-primary btn-sm" type="submit" ${state.adminSchedulerSaving ? "disabled" : ""}>${state.adminSchedulerSaving ? "Menyimpan..." : "Simpan Jadwal"}</button>
+              </div>
+            </form>
+          `
+          : renderCardBlockSkeleton(2)
+      }
+    </div>
+
+    <div class="admin-section-card">
+      <strong style="display:block;margin-bottom:10px;">Log Eksekusi Penjadwal Terbaru</strong>
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Pekerjaan</th>
+              <th>Status</th>
+              <th>Ringkasan</th>
+            </tr>
+          </thead>
+          <tbody>${logsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAlertsTab(state: AppState): string {
+  const sub = state.adminAlertsSubTab;
+  const subContent =
+    sub === "rules"
+      ? renderAlertsSubTabRules(state)
+      : sub === "wa_bindings"
+        ? renderAlertsSubTabWaBindings(state)
+        : renderAlertsSubTabGatewayScheduler(state);
+
+  return `
+    <div class="admin-subtabs" role="tablist" aria-label="Pengaturan Pengingat dan WhatsApp">
+      <button class="admin-subtab-btn ${sub === "rules" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "rules" ? "true" : "false"}" data-admin-alert-subtab="rules">Aturan Pengingat</button>
+      <button class="admin-subtab-btn ${sub === "wa_bindings" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "wa_bindings" ? "true" : "false"}" data-admin-alert-subtab="wa_bindings">Tautan WhatsApp</button>
+      <button class="admin-subtab-btn ${sub === "gateway_scheduler" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "gateway_scheduler" ? "true" : "false"}" data-admin-alert-subtab="gateway_scheduler">Gateway & Penjadwal</button>
+    </div>
+    ${subContent}
+  `;
+}
+
+export function renderAdminView(container: HTMLElement, state: AppState, handlers: AdminHandlers): void {
+  const activeTab = state.adminTab;
+  const contentHtml =
+    activeTab === "users"
+      ? renderUsersTab(state)
+      : activeTab === "entities"
+        ? renderEntitiesTab(state)
+        : activeTab === "llm"
+          ? renderLlmTab(state)
+          : renderAlertsTab(state);
+
+  container.innerHTML = `
+    <div class="admin-page">
+      <div class="admin-toolbar" style="margin-bottom:12px;">
+        <div>
+          <h2 style="margin:0;font-family:var(--font-display);font-weight:500;">Administrasi & Tata Kelola</h2>
+          <p class="admin-form-hint" style="margin-top:2px;">Kelola operator, cakupan RBAC per entitas, registri unit dan cabang, urutan penyedia LLM, pengingat, serta gateway WhatsApp.</p>
+        </div>
+        <button class="btn btn-sm" type="button" id="btn-reload-admin" ${state.adminLoading ? "disabled" : ""}>${state.adminLoading ? "Memuat..." : "Muat Ulang"}</button>
+      </div>
+      ${renderKpiStrip(state)}
+      <div class="tab-bar" role="tablist" aria-label="Bagian Administrasi" style="margin-bottom:14px;">
+        <button class="tab-btn ${activeTab === "users" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeTab === "users" ? "true" : "false"}" data-admin-tab="users">Operator & Hak Akses</button>
+        <button class="tab-btn ${activeTab === "entities" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeTab === "entities" ? "true" : "false"}" data-admin-tab="entities">Entitas Bisnis</button>
+        <button class="tab-btn ${activeTab === "llm" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeTab === "llm" ? "true" : "false"}" data-admin-tab="llm">Konfigurasi LLM</button>
+        <button class="tab-btn ${activeTab === "alerts" ? "is-active" : ""}" type="button" role="tab" aria-selected="${activeTab === "alerts" ? "true" : "false"}" data-admin-tab="alerts">Pengingat & WA</button>
+      </div>
+      ${contentHtml}
+      ${renderSidePanel(state)}
+      ${renderModal(state)}
+    </div>
   `;
 
-  slot.querySelectorAll<HTMLButtonElement>("[data-admin-tab]").forEach((btn) => {
+  // Navigasi tab utama & sub-tab
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const t = btn.dataset.adminTab as "users" | "entities" | "llm" | "alerts";
-      if (t) handlers.onSelectAdminTab(t);
+      const tab = btn.dataset.adminTab as "users" | "entities" | "llm" | "alerts";
+      handlers.onSelectAdminTab(tab);
     });
   });
-
-  slot.querySelector("#btn-admin-reload")?.addEventListener("click", () => {
-    void handlers.onReloadAdmin();
-  });
-
-  slot.querySelectorAll<HTMLButtonElement>("[data-toggle-user]").forEach((btn) => {
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-alert-subtab]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const uid = btn.dataset.toggleUser;
-      const next = btn.dataset.nextActive === "true";
-      if (uid) void handlers.onToggleUserActive(uid, next);
+      handlers.onSelectAdminAlertsSubTab(btn.dataset.adminAlertSubtab as AdminAlertsSubTab);
     });
   });
+  container.querySelector("#btn-reload-admin")?.addEventListener("click", () => void handlers.onReloadAdmin());
 
-  slot.querySelectorAll<HTMLButtonElement>("[data-edit-user-scopes]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const uid = btn.dataset.editUserScopes;
-      if (uid) handlers.onToggleEditUserScopes(uid);
-    });
-  });
+  // Filter Operator
+  const userSearch = container.querySelector<HTMLInputElement>("#admin-user-search");
+  userSearch?.addEventListener("input", () => handlers.onFilterUsers({ q: userSearch.value }));
+  const userStatus = container.querySelector<HTMLSelectElement>("#admin-user-status");
+  userStatus?.addEventListener("change", () =>
+    handlers.onFilterUsers({ status: userStatus.value as "all" | "active" | "inactive" }),
+  );
+  const userEntity = container.querySelector<HTMLSelectElement>("#admin-user-entity");
+  userEntity?.addEventListener("change", () => handlers.onFilterUsers({ entity_id: userEntity.value }));
 
-  slot.querySelectorAll<HTMLButtonElement>("[data-cancel-user-scopes]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      handlers.onToggleEditUserScopes(null);
-    });
-  });
+  // Filter Entitas
+  const entSearch = container.querySelector<HTMLInputElement>("#admin-entity-search");
+  entSearch?.addEventListener("input", () => handlers.onFilterEntities({ q: entSearch.value }));
+  const entLevel = container.querySelector<HTMLSelectElement>("#admin-entity-level");
+  entLevel?.addEventListener("change", () =>
+    handlers.onFilterEntities({ level: entLevel.value as "all" | "unit" | "branch" }),
+  );
+  const entStatus = container.querySelector<HTMLSelectElement>("#admin-entity-status");
+  entStatus?.addEventListener("change", () =>
+    handlers.onFilterEntities({ status: entStatus.value as "all" | "active" | "archived" }),
+  );
 
-  slot.querySelectorAll<HTMLButtonElement>("[data-save-user-scopes]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const uid = btn.dataset.saveUserScopes;
-      if (!uid) return;
-      const entChks = Array.from(
-        slot.querySelectorAll<HTMLInputElement>(`input[name="adm-edit-scope-entity-${CSS.escape(uid)}"]:checked`),
-      );
-      if (entChks.length === 0) return;
-      const perms: Permission[] = ["read"];
-      slot
-        .querySelectorAll<HTMLInputElement>(`input[name="adm-edit-scope-perm-${CSS.escape(uid)}"]:checked`)
-        .forEach((chk) => {
-          const val = chk.value as Permission;
-          if (!perms.includes(val)) perms.push(val);
-        });
-      const scopes: AdminScopeGrantInput[] = entChks.map((chk) => ({
-        entity_id: chk.value,
-        is_group_scope: chk.dataset.isGroup === "1" || chk.value === companyId,
-        permissions: [...perms],
-      }));
-      void handlers.onUpdateUserScopes(uid, scopes);
-    });
-  });
-
-  slot.querySelector<HTMLSelectElement>("#adm-role-preset")?.addEventListener("change", (e) => {
-    const preset = (e.currentTarget as HTMLSelectElement).value;
-    if (preset === "custom") return;
-    const entityChecks = Array.from(slot.querySelectorAll<HTMLInputElement>('input[name="adm-scope-entity"]'));
-    const permChecks = Array.from(slot.querySelectorAll<HTMLInputElement>('input[name="adm-perm"]'));
-    const firstUnit = entityChecks.find((c) => c.dataset.level === "unit")?.value ?? "";
-    const firstBranch = entityChecks.find((c) => c.dataset.level === "branch")?.value ?? "";
-
-    const desiredEntities = new Set<string>();
-    let desiredPerms = new Set<Permission>(["read"]);
-
-    if (preset === "direksi") {
-      entityChecks.forEach((c) => desiredEntities.add(c.value));
-      desiredPerms = new Set<Permission>(["read", "approve", "run", "publish"]);
-    } else if (preset === "manajer_unit") {
-      if (firstUnit) {
-        desiredEntities.add(firstUnit);
-        entityChecks
-          .filter((c) => c.dataset.level === "branch" && c.dataset.parent === firstUnit)
-          .forEach((c) => desiredEntities.add(c.value));
-      }
-      desiredPerms = new Set<Permission>(["read", "edit", "approve", "run"]);
-    } else if (preset === "kepala_cabang") {
-      const target = firstBranch || firstUnit;
-      if (target) desiredEntities.add(target);
-      desiredPerms = new Set<Permission>(["read", "edit"]);
-    } else if (preset === "analis") {
-      if (firstUnit) desiredEntities.add(firstUnit);
-      desiredPerms = new Set<Permission>(["read", "edit", "run"]);
-    }
-
-    entityChecks.forEach((c) => {
-      c.checked = desiredEntities.has(c.value);
-    });
-    permChecks.forEach((c) => {
-      if (c.value === "read") {
-        c.checked = true;
-      } else {
-        c.checked = desiredPerms.has(c.value as Permission);
-      }
-    });
-  });
-
-  slot.querySelector<HTMLFormElement>("#form-admin-create-user")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const username = slot.querySelector<HTMLInputElement>("#adm-username")?.value.trim() ?? "";
-    const fullName = slot.querySelector<HTMLInputElement>("#adm-fullname")?.value.trim() ?? "";
-    const password = slot.querySelector<HTMLInputElement>("#adm-password")?.value ?? "";
-    const checkedEntities = Array.from(
-      slot.querySelectorAll<HTMLInputElement>('input[name="adm-scope-entity"]:checked'),
+  // Tombol buka Panel Samping
+  container.querySelector("#btn-open-create-user")?.addEventListener("click", () =>
+    handlers.onOpenDrawer({ kind: "user_create", targetId: null }, "btn-open-create-user"),
+  );
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-user-edit]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      handlers.onOpenDrawer({ kind: "user_edit", targetId: btn.dataset.adminUserEdit ?? null }, btn.id),
     );
-    const perms: Permission[] = ["read"];
-    slot.querySelectorAll<HTMLInputElement>('input[name="adm-perm"]:checked').forEach((chk) => {
-      const val = chk.value as Permission;
-      if (!perms.includes(val)) perms.push(val);
-    });
-    if (!username || !fullName || password.length < 6 || checkedEntities.length === 0) return;
-    const scopes: AdminScopeGrantInput[] = checkedEntities.map((chk) => ({
-      entity_id: chk.value,
-      is_group_scope: chk.dataset.isGroup === "1" || chk.value === companyId,
-      permissions: [...perms],
-    }));
-    void handlers.onCreateUser({
-      username,
-      full_name: fullName,
-      password,
-      scopes,
-    });
+  });
+  container.querySelector("#btn-open-create-entity")?.addEventListener("click", () =>
+    handlers.onOpenDrawer({ kind: "entity_create", targetId: null }, "btn-open-create-entity"),
+  );
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-entity-edit]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      handlers.onOpenDrawer({ kind: "entity_edit", targetId: btn.dataset.adminEntityEdit ?? null }, btn.id),
+    );
+  });
+  container.querySelector("#btn-open-create-llm")?.addEventListener("click", () =>
+    handlers.onOpenDrawer({ kind: "llm_create", targetId: null }, "btn-open-create-llm"),
+  );
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-llm-edit]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      handlers.onOpenDrawer({ kind: "llm_edit", targetId: btn.dataset.adminLlmEdit ?? null }, btn.id),
+    );
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-wa-open]").forEach((btn) => {
+    btn.addEventListener("click", () =>
+      handlers.onOpenDrawer({ kind: "wa_bind", targetId: btn.dataset.adminWaOpen ?? null }, btn.id),
+    );
   });
 
-  const levelSelect = slot.querySelector<HTMLSelectElement>("#adm-ent-level");
-  const parentWrap = slot.querySelector<HTMLElement>("#adm-ent-parent-wrap");
-  const syncParentVisibility = (): void => {
-    if (parentWrap) {
-      parentWrap.style.display = levelSelect?.value === "branch" ? "" : "none";
-    }
-  };
-  syncParentVisibility();
-  levelSelect?.addEventListener("change", syncParentVisibility);
-
-  slot.querySelector<HTMLFormElement>("#form-admin-upsert-entity")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const entityId = slot.querySelector<HTMLInputElement>("#adm-ent-id")?.value.trim() ?? "";
-    const entityName = slot.querySelector<HTMLInputElement>("#adm-ent-name")?.value.trim() ?? "";
-    const sector = slot.querySelector<HTMLInputElement>("#adm-ent-sector")?.value.trim() ?? "";
-    const entityLevel = (slot.querySelector<HTMLSelectElement>("#adm-ent-level")?.value === "branch"
-      ? "branch"
-      : "unit") as "unit" | "branch";
-    const parentIdRaw = slot.querySelector<HTMLSelectElement>("#adm-ent-parent")?.value.trim() ?? "";
-    const reportingScope = (slot.querySelector<HTMLSelectElement>("#adm-ent-scope")?.value === "pnl_cash_only"
-      ? "pnl_cash_only"
-      : "full_5_fat") as ReportingScope;
-    const erpBranchCode = slot.querySelector<HTMLInputElement>("#adm-ent-erp-code")?.value.trim() || null;
-    const waAliases = (slot.querySelector<HTMLInputElement>("#adm-ent-wa-aliases")?.value ?? "")
-      .split(",")
-      .map((x) => x.trim().toLowerCase())
-      .filter(Boolean);
-    const floor = Number(slot.querySelector<HTMLInputElement>("#adm-ent-floor")?.value ?? 14);
-    if (!entityId || !entityName || !sector) return;
-    if (entityLevel === "branch" && !parentIdRaw) return;
-    void handlers.onUpsertEntity({
-      entity_id: entityId,
-      entity_name: entityName,
-      sector,
-      min_cash_floor_days: Math.max(14, Number.isFinite(floor) ? floor : 14),
-      entity_level: entityLevel,
-      parent_entity_id: entityLevel === "branch" ? parentIdRaw : null,
-      reporting_scope: reportingScope,
-      wa_aliases: waAliases,
-      erp_branch_code: erpBranchCode,
-      is_active: true,
-    });
-  });
-
-  const readLlmFormValues = (): AdminLlmConfigRequest => {
-    const provider = (slot.querySelector<HTMLInputElement>('input[name="adm-llm-provider"]:checked')?.value ??
-      "gemini") as LlmProviderKey;
-    const modelName = slot.querySelector<HTMLInputElement>("#adm-llm-model")?.value.trim() ?? "";
-    const baseUrl = slot.querySelector<HTMLInputElement>("#adm-llm-baseurl")?.value.trim() ?? "";
-    const apiKeyRaw = slot.querySelector<HTMLInputElement>("#adm-llm-apikey")?.value.trim() ?? "";
-    const clearKey = slot.querySelector<HTMLInputElement>("#adm-llm-clear-key")?.checked ?? false;
-    const timeoutSec = Number(slot.querySelector<HTMLInputElement>("#adm-llm-timeout")?.value ?? 15);
-    const maxDailyCalls = Number(slot.querySelector<HTMLInputElement>("#adm-llm-quota")?.value ?? 250);
-    return {
-      provider,
-      model_name: modelName || null,
-      api_key: apiKeyRaw || null,
-      clear_api_key: clearKey,
-      base_url: baseUrl,
-      timeout_sec: Math.max(3, Math.min(120, Number.isFinite(timeoutSec) ? Math.round(timeoutSec) : 15)),
-      max_daily_calls: Math.max(0, Math.min(100000, Number.isFinite(maxDailyCalls) ? Math.round(maxDailyCalls) : 250)),
-    };
-  };
-
-  slot.querySelectorAll<HTMLInputElement>('input[name="adm-llm-provider"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      const p = radio.value as LlmProviderKey;
-      slot.querySelectorAll<HTMLLabelElement>(".provider-card").forEach((lbl) => {
-        lbl.classList.toggle("is-selected", lbl.contains(radio));
+  // Tombol buka Modal Konfirmasi
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-user-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextActive = btn.dataset.nextActive === "1";
+      handlers.onOpenModal({
+        kind: nextActive ? "user_reactivate" : "user_deactivate",
+        targetId: btn.dataset.adminUserToggle ?? "",
+        title: nextActive ? "Aktifkan Operator" : "Nonaktifkan Operator",
+        label: btn.dataset.label ?? "",
       });
-      const modelInp = slot.querySelector<HTMLInputElement>("#adm-llm-model");
-      const urlInp = slot.querySelector<HTMLInputElement>("#adm-llm-baseurl");
-      const keyInp = slot.querySelector<HTMLInputElement>("#adm-llm-apikey");
-      if (modelInp) {
-        modelInp.disabled = p === "deterministic";
-        if (p === "gemini" && (!modelInp.value || modelInp.value === "qwen2.5:7b" || modelInp.value === "python-decimal-template")) {
-          modelInp.value = "gemini-2.5-flash-lite";
-        } else if (p === "ollama" && (!modelInp.value || modelInp.value === "gemini-2.5-flash-lite" || modelInp.value === "python-decimal-template")) {
-          modelInp.value = "qwen2.5:7b";
-        } else if (p === "deterministic") {
-          modelInp.value = "python-decimal-template";
-        }
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-user-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onOpenModal({
+        kind: "user_delete",
+        targetId: btn.dataset.adminUserDelete ?? "",
+        title: "Hapus Operator",
+        label: btn.dataset.label ?? "",
+      });
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-entity-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextActive = btn.dataset.nextActive === "1";
+      handlers.onOpenModal({
+        kind: nextActive ? "entity_reactivate" : "entity_archive",
+        targetId: btn.dataset.adminEntityToggle ?? "",
+        title: nextActive ? "Aktifkan Entitas" : "Arsipkan Entitas",
+        label: btn.dataset.label ?? "",
+      });
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-entity-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onOpenModal({
+        kind: "entity_delete",
+        targetId: btn.dataset.adminEntityDelete ?? "",
+        title: "Hapus Entitas",
+        label: btn.dataset.label ?? "",
+      });
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-llm-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onOpenModal({
+        kind: "llm_delete",
+        targetId: btn.dataset.adminLlmDelete ?? "",
+        title: "Hapus Profil LLM",
+        label: btn.dataset.label ?? "",
+      });
+    });
+  });
+  container.querySelector("#btn-reset-llm-deterministic")?.addEventListener("click", () => {
+    handlers.onOpenModal({
+      kind: "llm_reset",
+      targetId: "deterministic",
+      title: "Reset ke Deterministik",
+      label: "Mode Deterministik",
+    });
+  });
+  container.querySelector("#btn-open-clone-alerts")?.addEventListener("click", (ev) => {
+    const src = (ev.currentTarget as HTMLButtonElement).dataset.sourceEntity ?? "";
+    handlers.onOpenModal({
+      kind: "alert_clone",
+      targetId: src,
+      title: "Salin Aturan ke Unit Lain",
+      label: src,
+    });
+  });
+  container.querySelector("#btn-open-reset-alerts")?.addEventListener("click", (ev) => {
+    const tgt = (ev.currentTarget as HTMLButtonElement).dataset.targetEntity ?? "";
+    handlers.onOpenModal({
+      kind: "alert_reset",
+      targetId: tgt,
+      title: "Reset Aturan ke Bawaan",
+      label: tgt,
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-wa-unbind]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onOpenModal({
+        kind: "wa_unbind",
+        targetId: btn.dataset.adminWaUnbind ?? "",
+        title: "Cabut Tautan WhatsApp",
+        label: btn.dataset.label ?? "",
+      });
+    });
+  });
+
+  // Aksi langsung non-destruktif
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-llm-test]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.adminLlmTest ?? "";
+      if (pid) void handlers.onTestLlmProfile(pid);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-wa-test]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const uid = btn.dataset.adminWaTest ?? "";
+      if (uid) void handlers.onTestAdminUserWa(uid);
+    });
+  });
+
+  // Tutup Panel Samping & Modal
+  const drawerBackdrop = container.querySelector<HTMLElement>("#admin-side-panel-backdrop");
+  drawerBackdrop?.addEventListener("click", (ev) => {
+    if (ev.target === drawerBackdrop) handlers.onCloseDrawer();
+  });
+  container.querySelector("#btn-close-admin-drawer")?.addEventListener("click", () => handlers.onCloseDrawer());
+  container.querySelector("#btn-cancel-admin-drawer")?.addEventListener("click", () => handlers.onCloseDrawer());
+
+  const modalBackdrop = container.querySelector<HTMLElement>("#admin-modal-backdrop");
+  modalBackdrop?.addEventListener("click", (ev) => {
+    if (ev.target === modalBackdrop) handlers.onCloseModal();
+  });
+  container.querySelector("#btn-close-admin-modal")?.addEventListener("click", () => handlers.onCloseModal());
+  container.querySelector("#btn-cancel-admin-modal")?.addEventListener("click", () => handlers.onCloseModal());
+  container.querySelector("#btn-confirm-admin-modal")?.addEventListener("click", () => {
+    const m = state.adminModal;
+    if (!m) return;
+    if (m.kind === "user_deactivate") void handlers.onUpdateUser(m.targetId, { is_active: false });
+    else if (m.kind === "user_reactivate") void handlers.onUpdateUser(m.targetId, { is_active: true });
+    else if (m.kind === "user_delete") void handlers.onDeleteUser(m.targetId);
+    else if (m.kind === "entity_archive") void handlers.onUpdateEntity(m.targetId, { is_active: false });
+    else if (m.kind === "entity_reactivate") void handlers.onUpdateEntity(m.targetId, { is_active: true });
+    else if (m.kind === "entity_delete") void handlers.onDeleteEntity(m.targetId);
+    else if (m.kind === "llm_delete") void handlers.onDeleteLlmProfile(m.targetId);
+    else if (m.kind === "llm_reset") void handlers.onResetLlmDeterministic();
+    else if (m.kind === "alert_reset") void handlers.onResetAlertRules(m.targetId);
+    else if (m.kind === "alert_clone") {
+      const targets = Array.from(
+        container.querySelectorAll<HTMLInputElement>('input[name="clone_target"]:checked'),
+      ).map((el) => el.value);
+      if (targets.length > 0) void handlers.onCloneAlertRules(m.targetId, targets);
+    } else if (m.kind === "wa_unbind") void handlers.onUnbindAdminUserWa(m.targetId);
+  });
+
+  // Form Panel Samping: Operator
+  const userForm = container.querySelector<HTMLFormElement>("#admin-user-drawer-form");
+  if (userForm) {
+    userForm.querySelectorAll<HTMLButtonElement>("[data-role-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.rolePreset;
+        userForm.querySelectorAll<HTMLInputElement>("input[data-matrix-ent]").forEach((cb) => {
+          const isGroup = cb.dataset.matrixGroup === "1";
+          const perm = cb.dataset.matrixPerm as Permission;
+          if (preset === "admin_group") cb.checked = true;
+          else if (preset === "analyst_unit") cb.checked = !isGroup && (perm === "read" || perm === "edit" || perm === "run");
+          else if (preset === "viewer") cb.checked = perm === "read";
+          else cb.checked = false;
+        });
+      });
+    });
+    userForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(userForm);
+      const scopes = readScopeMatrixFromForm(userForm);
+      if (scopes.length === 0) return;
+      const targetId = userForm.dataset.targetId ?? "";
+      const fullName = String(fd.get("full_name") ?? "").trim();
+      const password = String(fd.get("password") ?? "");
+      if (targetId) {
+        const payload: { full_name?: string; password?: string; scopes: AdminScopeGrantInput[] } = {
+          full_name: fullName,
+          scopes,
+        };
+        if (password.trim()) payload.password = password;
+        void handlers.onUpdateUser(targetId, payload);
+      } else {
+        void handlers.onCreateUser({
+          username: String(fd.get("username") ?? "").trim(),
+          full_name: fullName,
+          password,
+          scopes,
+        });
       }
-      if (urlInp) urlInp.disabled = p !== "ollama";
-      if (keyInp) keyInp.disabled = p !== "gemini";
     });
-  });
+  }
 
-  slot.querySelector<HTMLFormElement>("#form-admin-llm")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    void handlers.onSaveLlmConfig(readLlmFormValues());
-  });
-
-  slot.querySelector("#btn-admin-llm-test")?.addEventListener("click", () => {
-    const vals = readLlmFormValues();
-    void handlers.onTestLlmConfig({
-      provider: vals.provider,
-      model_name: vals.model_name,
-      api_key: vals.api_key,
-      base_url: vals.base_url || null,
-      timeout_sec: vals.timeout_sec,
+  // Form Panel Samping: Entitas
+  const entForm = container.querySelector<HTMLFormElement>("#admin-entity-drawer-form");
+  if (entForm) {
+    const levelSel = entForm.querySelector<HTMLSelectElement>("#adm-ent-level");
+    const parentWrap = entForm.querySelector<HTMLElement>("#adm-ent-parent-wrap");
+    levelSel?.addEventListener("change", () => {
+      if (parentWrap) parentWrap.style.display = levelSel.value === "branch" ? "" : "none";
     });
-  });
+    entForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(entForm);
+      const targetId = entForm.dataset.targetId ?? "";
+      const level = (String(fd.get("entity_level") ?? "unit") === "branch" ? "branch" : "unit") as "unit" | "branch";
+      const aliases = String(fd.get("wa_aliases") ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const erpRaw = String(fd.get("erp_branch_code") ?? "").trim();
+      const parentRaw = String(fd.get("parent_entity_id") ?? "").trim();
+      const floor = Math.max(14, Number(fd.get("min_cash_floor_days") ?? 14));
+      if (targetId) {
+        void handlers.onUpdateEntity(targetId, {
+          entity_name: String(fd.get("entity_name") ?? "").trim(),
+          sector: String(fd.get("sector") ?? "other_sector") as AdminEntitySector,
+          min_cash_floor_days: floor,
+          entity_level: level,
+          parent_entity_id: level === "branch" ? parentRaw || null : null,
+          reporting_scope: String(fd.get("reporting_scope") ?? "full_5_fat") as ReportingScope,
+          wa_aliases: aliases,
+          erp_branch_code: erpRaw || null,
+        });
+      } else {
+        void handlers.onCreateEntity({
+          entity_id: String(fd.get("entity_id") ?? "").trim(),
+          entity_name: String(fd.get("entity_name") ?? "").trim(),
+          sector: String(fd.get("sector") ?? "other_sector") as AdminEntitySector,
+          min_cash_floor_days: floor,
+          entity_level: level,
+          parent_entity_id: level === "branch" ? parentRaw || null : null,
+          reporting_scope: String(fd.get("reporting_scope") ?? "full_5_fat") as ReportingScope,
+          wa_aliases: aliases,
+          erp_branch_code: erpRaw || null,
+          is_active: true,
+        });
+      }
+    });
+  }
 
-  slot.querySelector<HTMLSelectElement>("#adm-alert-entity")?.addEventListener("change", (e) => {
-    const entId = (e.target as HTMLSelectElement).value;
-    if (entId) void handlers.onSelectAdminAlertEntity(entId);
-  });
+  // Form Panel Samping: LLM
+  const llmForm = container.querySelector<HTMLFormElement>("#admin-llm-drawer-form");
+  if (llmForm) {
+    const provSel = llmForm.querySelector<HTMLSelectElement>("#adm-llm-provider");
+    const urlWrap = llmForm.querySelector<HTMLElement>("#adm-llm-url-wrap");
+    const keyWrap = llmForm.querySelector<HTMLElement>("#adm-llm-key-wrap");
+    const modelInput = llmForm.querySelector<HTMLInputElement>("#adm-llm-model");
+    provSel?.addEventListener("change", () => {
+      const val = provSel.value as LlmProviderKey;
+      if (urlWrap) urlWrap.style.display = val === "ollama" ? "" : "none";
+      if (keyWrap) keyWrap.style.display = val === "gemini" ? "" : "none";
+      if (modelInput && !modelInput.disabled) {
+        if (val === "ollama") modelInput.value = "qwen2.5:7b";
+        else if (val === "gemini") modelInput.value = "gemini-2.5-flash-lite";
+        else modelInput.value = "deterministic";
+      }
+    });
+    llmForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(llmForm);
+      const targetId = llmForm.dataset.targetId ?? "";
+      const existingProf = targetId
+        ? state.adminLlmProfiles.find((p) => p.profile_id === targetId) ?? null
+        : null;
+      const provider = (existingProf?.is_system_default
+        ? "deterministic"
+        : String(fd.get("provider") ?? existingProf?.provider ?? "gemini")) as LlmProviderKey;
+      const apiKeyRaw = String(fd.get("api_key") ?? "").trim();
+      const clearKey = fd.get("clear_api_key") === "on";
+      const timeoutSec = Math.max(3, Math.min(120, Number(fd.get("timeout_sec") ?? 15)));
+      const maxDaily = Math.max(0, Number(fd.get("max_daily_calls") ?? 250));
+      if (targetId) {
+        const payload: AdminUpdateLlmProfileRequest = {
+          profile_name: String(fd.get("profile_name") ?? "").trim(),
+          role: String(fd.get("role") ?? "standby") as LlmProfileRole,
+          timeout_sec: timeoutSec,
+          max_daily_calls: maxDaily,
+          clear_api_key: clearKey,
+        };
+        if (!existingProf?.is_system_default) {
+          payload.provider = provider;
+          payload.model_name = String(fd.get("model_name") ?? "").trim() || undefined;
+          payload.base_url = String(fd.get("base_url") ?? "").trim();
+        }
+        if (apiKeyRaw) payload.api_key = apiKeyRaw;
+        void handlers.onUpdateLlmProfile(targetId, payload);
+      } else {
+        void handlers.onCreateLlmProfile({
+          profile_name: String(fd.get("profile_name") ?? "").trim(),
+          provider,
+          model_name: String(fd.get("model_name") ?? "").trim() || null,
+          base_url: String(fd.get("base_url") ?? "").trim(),
+          api_key: apiKeyRaw || null,
+          timeout_sec: timeoutSec,
+          max_daily_calls: maxDaily,
+          role: String(fd.get("role") ?? "standby") as LlmProfileRole,
+        });
+      }
+    });
+  }
 
-  slot.querySelector<HTMLFormElement>("#form-admin-alert-rules")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const form = e.currentTarget as HTMLFormElement;
-    const payloadRules: AlertRuleItemInput[] = DEFAULT_RULE_ORDER.map((rk) => {
-      const en = form.querySelector<HTMLInputElement>(`.notif-rule-enabled[data-rkey="${rk}"]`)?.checked ?? true;
-      const sched = form.querySelector<HTMLInputElement>(`[data-rtime="${rk}"]`)?.value || "08:00";
-      const thrInp = form.querySelector<HTMLInputElement>(`[data-rthr="${rk}"]`);
-      const isPct = thrInp?.dataset.ispct === "1";
-      const rawThr = Number(thrInp?.value ?? (isPct ? 5 : 7));
-      const chWeb = form.querySelector<HTMLInputElement>(`[data-rch="${rk}:web"]`)?.checked ?? true;
-      const chWa = form.querySelector<HTMLInputElement>(`[data-rch="${rk}:whatsapp"]`)?.checked ?? false;
+  // Form Panel Samping: Tautan WhatsApp
+  const waForm = container.querySelector<HTMLFormElement>("#admin-wa-drawer-form");
+  if (waForm) {
+    const profSel = waForm.querySelector<HTMLSelectElement>("#adm-wa-profile");
+    profSel?.addEventListener("change", () => {
+      const defaults = presetDigestDefaults(profSel.value as WaRecipientRoleProfile);
+      for (const item of WA_DIGEST_ITEMS) {
+        const cb = waForm.querySelector<HTMLInputElement>(`input[name="${item.field}"]`);
+        if (cb) cb.checked = defaults[item.field];
+      }
+    });
+    waForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const userId = waForm.dataset.targetId ?? "";
+      if (!userId) return;
+      const fd = new FormData(waForm);
+      const phone = String(fd.get("whatsapp_e164") ?? "").trim();
+      const prefs: AdminWhatsappPreferencesRequest = {
+        recipient_role_profile: String(fd.get("recipient_role_profile") ?? "auto") as WaRecipientRoleProfile,
+        digest_daily_cash: fd.get("digest_daily_cash") === "on",
+        digest_urgent_bills: fd.get("digest_urgent_bills") === "on",
+        digest_weekly_cash: fd.get("digest_weekly_cash") === "on",
+        digest_monthly_report: fd.get("digest_monthly_report") === "on",
+      };
+      if (phone) {
+        void handlers.onBindAdminUserWa(userId, phone, prefs);
+      } else {
+        void handlers.onUpdateAdminUserWaPrefs(userId, prefs);
+      }
+    });
+  }
+
+  // Sub-tab Aturan Pengingat
+  const alertEntSel = container.querySelector<HTMLSelectElement>("#admin-alert-entity-select");
+  alertEntSel?.addEventListener("change", () => void handlers.onSelectAdminAlertEntity(alertEntSel.value));
+  const alertForm = container.querySelector<HTMLFormElement>("#admin-alert-rules-form");
+  alertForm?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const entityId = alertForm.dataset.entityId ?? "";
+    if (!entityId) return;
+    const fd = new FormData(alertForm);
+    const items: AlertRuleItemInput[] = DEFAULT_ADMIN_RULES.map((def) => {
+      const key = def.rule_key as AlertRuleKey;
       const channels: AlertChannel[] = [];
-      if (chWeb) channels.push("web");
-      if (chWa) channels.push("whatsapp");
+      if (fd.get(`ch_web_${key}`) === "on") channels.push("web");
+      if (fd.get(`ch_wa_${key}`) === "on") channels.push("whatsapp");
       if (channels.length === 0) channels.push("web");
+      const rawDays = fd.get(`days_${key}`);
+      const rawPct = fd.get(`pct_${key}`);
       return {
-        rule_key: rk,
-        enabled: en,
-        schedule_wib: sched,
-        threshold_days: isPct ? null : Math.max(1, Math.round(Number.isFinite(rawThr) ? rawThr : 7)),
-        threshold_pct: isPct ? Math.max(0.5, Number.isFinite(rawThr) ? rawThr : 5).toFixed(2) : null,
+        rule_key: key,
+        enabled: fd.get(`enabled_${key}`) === "on",
+        schedule_wib: String(fd.get(`schedule_${key}`) ?? def.schedule_wib),
+        threshold_days: rawDays !== null ? Math.max(0, Number(rawDays)) : null,
+        threshold_pct: rawPct !== null ? (parseNumeric(String(rawPct)) ?? 0).toFixed(2) : null,
         channels,
       };
     });
-    void handlers.onSaveAlertRules(selectedAlertEntity, payloadRules);
+    void handlers.onSaveAlertRules(entityId, items);
   });
 
-  const readRowWaPrefs = (uid: string): AdminWhatsappPreferencesRequest => {
-    const sel = slot.querySelector<HTMLSelectElement>(`[data-adm-wa-profile="${CSS.escape(uid)}"]`);
-    const profile = (sel?.value || "auto") as WaRecipientRoleProfile;
-    const prefs: AdminWhatsappPreferencesRequest = {
-      recipient_role_profile: profile,
-    };
-    slot.querySelectorAll<HTMLInputElement>(`[data-adm-wa-digest="${CSS.escape(uid)}"]`).forEach((chk) => {
-      const field = chk.dataset.digestField as WaDigestField | undefined;
-      if (field) {
-        prefs[field] = chk.checked;
-      }
-    });
-    return prefs;
-  };
-
-  slot.querySelectorAll<HTMLSelectElement>("[data-adm-wa-profile]").forEach((sel) => {
-    sel.addEventListener("change", () => {
-      const uid = sel.dataset.admWaProfile;
-      if (!uid) return;
-      const profile = sel.value as WaRecipientRoleProfile;
-      const defaults = presetDigestDefaults(profile);
-      slot.querySelectorAll<HTMLInputElement>(`[data-adm-wa-digest="${CSS.escape(uid)}"]`).forEach((chk) => {
-        const field = chk.dataset.digestField as WaDigestField | undefined;
-        if (field) {
-          chk.checked = defaults[field];
-        }
-      });
-    });
-  });
-
-  slot.querySelectorAll<HTMLButtonElement>("[data-adm-wa-bind]").forEach((btn) => {
+  // Sub-tab Gateway & Penjadwal
+  container.querySelector("#btn-reload-bot-status")?.addEventListener("click", () => void handlers.onReloadBotStatus());
+  container.querySelector("#btn-reload-scheduler")?.addEventListener("click", () => void handlers.onReloadScheduler());
+  const dryRunCb = container.querySelector<HTMLInputElement>("#admin-sched-dry-run");
+  dryRunCb?.addEventListener("change", () => handlers.onToggleSchedulerDryRun(dryRunCb.checked));
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-sched-run]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const uid = btn.dataset.admWaBind;
-      if (!uid) return;
-      const inp = slot.querySelector<HTMLInputElement>(`[data-adm-wa-inp="${CSS.escape(uid)}"]`);
-      const val = inp?.value.trim() ?? "";
-      if (!val) {
-        inp?.focus();
-        return;
-      }
-      void handlers.onBindAdminUserWa(uid, val, readRowWaPrefs(uid));
+      const job = btn.dataset.adminSchedRun as SchedulerJobType;
+      void handlers.onRunSchedulerNow(job, state.adminSchedulerDryRun);
     });
   });
-
-  slot.querySelectorAll<HTMLButtonElement>("[data-adm-wa-save-prefs]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const uid = btn.dataset.admWaSavePrefs;
-      if (!uid) return;
-      void handlers.onUpdateAdminUserWaPrefs(uid, readRowWaPrefs(uid));
-    });
-  });
-
-  slot.querySelectorAll<HTMLButtonElement>("[data-adm-wa-unbind]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const uid = btn.dataset.admWaUnbind;
-      if (uid) void handlers.onUnbindAdminUserWa(uid);
-    });
-  });
-
-  slot.querySelector("#btn-admin-bot-reload")?.addEventListener("click", () => {
-    void handlers.onReloadBotStatus();
-  });
-
-  slot.querySelector("#btn-admin-sched-reload")?.addEventListener("click", () => {
-    void handlers.onReloadScheduler();
-  });
-
-  slot.querySelector<HTMLInputElement>("#adm-sched-dry-run")?.addEventListener("change", (e) => {
-    handlers.onToggleSchedulerDryRun((e.currentTarget as HTMLInputElement).checked);
-  });
-
-  slot.querySelector<HTMLFormElement>("#form-admin-scheduler")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const enabled = slot.querySelector<HTMLInputElement>("#adm-sched-enabled")?.checked ?? true;
-    const sendWa = slot.querySelector<HTMLInputElement>("#adm-sched-wa-live")?.checked ?? true;
-    const syncInt = Number(slot.querySelector<HTMLInputElement>("#adm-sched-sync-int")?.value ?? 30);
-    const weeklyEn = slot.querySelector<HTMLInputElement>("#adm-sched-weekly-en")?.checked ?? true;
-    const weeklyDay = Number(slot.querySelector<HTMLSelectElement>("#adm-sched-weekly-day")?.value ?? 1);
-    const weeklyTime = slot.querySelector<HTMLInputElement>("#adm-sched-weekly-time")?.value || "08:00";
-    const monthlyEn = slot.querySelector<HTMLInputElement>("#adm-sched-monthly-en")?.checked ?? true;
-    const monthlyDay = Number(slot.querySelector<HTMLInputElement>("#adm-sched-monthly-day")?.value ?? 1);
-    const monthlyTime = slot.querySelector<HTMLInputElement>("#adm-sched-monthly-time")?.value || "08:30";
+  const schedForm = container.querySelector<HTMLFormElement>("#admin-scheduler-form");
+  schedForm?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(schedForm);
     void handlers.onSaveScheduler({
-      enabled,
-      send_whatsapp_live: sendWa,
-      sync_interval_minutes: Math.max(15, Math.min(60, Number.isFinite(syncInt) ? Math.round(syncInt) : 30)),
-      weekly_enabled: weeklyEn,
-      weekly_day_of_week: Math.max(1, Math.min(7, Number.isFinite(weeklyDay) ? Math.round(weeklyDay) : 1)),
-      weekly_time_wib: weeklyTime,
-      monthly_enabled: monthlyEn,
-      monthly_day_of_month: Math.max(1, Math.min(28, Number.isFinite(monthlyDay) ? Math.round(monthlyDay) : 1)),
-      monthly_time_wib: monthlyTime,
-    });
-  });
-
-  slot.querySelectorAll<HTMLButtonElement>("[data-adm-run-job]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const jt = btn.dataset.admRunJob as SchedulerJobType | undefined;
-      if (!jt) return;
-      const dryRun = slot.querySelector<HTMLInputElement>("#adm-sched-dry-run")?.checked ?? state.adminSchedulerDryRun;
-      void handlers.onRunSchedulerNow(jt, dryRun, null);
+      enabled: fd.get("enabled") === "on",
+      send_whatsapp_live: fd.get("send_whatsapp_live") === "on",
+      sync_interval_minutes: Math.max(15, Math.min(60, Number(fd.get("sync_interval_minutes") ?? 30))),
+      weekly_enabled: fd.get("weekly_enabled") === "on",
+      weekly_day_of_week: Math.max(1, Math.min(7, Number(fd.get("weekly_day_of_week") ?? 1))),
+      weekly_time_wib: String(fd.get("weekly_time_wib") ?? "08:00"),
+      monthly_enabled: fd.get("monthly_enabled") === "on",
+      monthly_day_of_month: Math.max(1, Math.min(28, Number(fd.get("monthly_day_of_month") ?? 1))),
+      monthly_time_wib: String(fd.get("monthly_time_wib") ?? "08:30"),
     });
   });
 }

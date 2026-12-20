@@ -706,19 +706,45 @@ class _OAuthErpConnector(ActualsConnector):
     default_api_base: str
     provider_label: str
 
-    def __init__(self, http_client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        http_client: httpx.Client | None = None,
+        *,
+        token_override: dict[str, Any] | None = None,
+    ) -> None:
         self._http_client = http_client
+        self._token_override = token_override
+
+    def _resolved_access_token(self) -> str:
+        if self._token_override:
+            tok = str(self._token_override.get("access_token") or "").strip()
+            if tok:
+                return tok
+        return os.getenv(f"{self.env_prefix}_ACCESS_TOKEN", "").strip()
+
+    def _resolved_session_id(self) -> str:
+        if self._token_override:
+            sid = str(self._token_override.get("session_id") or "").strip()
+            if sid:
+                return sid
+        return os.getenv(f"{self.env_prefix}_SESSION_ID", "").strip()
 
     def _missing_env(self) -> list[str]:
+        if self._token_override and str(self._token_override.get("access_token") or "").strip():
+            return []
         return [var for var in self.required_vars if not os.getenv(var, "").strip()]
 
     def _api_base(self) -> str:
+        if self._token_override:
+            override_base = str(self._token_override.get("api_base_url") or "").strip().rstrip("/")
+            if override_base and not override_base.startswith("sandbox://"):
+                return override_base
         return os.getenv(f"{self.env_prefix}_API_BASE", self.default_api_base).rstrip("/")
 
     def _headers(self) -> dict[str, str]:
-        token = os.getenv(f"{self.env_prefix}_ACCESS_TOKEN", "").strip()
+        token = self._resolved_access_token()
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-        session_id = os.getenv(f"{self.env_prefix}_SESSION_ID", "").strip()
+        session_id = self._resolved_session_id()
         if session_id:
             headers["X-Session-ID"] = session_id
         return headers
@@ -976,9 +1002,33 @@ def get_source_status(
         row["last_sync_at"].isoformat() if (row and row["last_sync_at"] and hasattr(row["last_sync_at"], "isoformat")) else None
     )
 
+    from web.backend.services.erp_oauth import get_decrypted_oauth_token
+
     dummy_info = DummySeededConnector(db_path, entity_id, members).check_connection()
-    accurate_info = AccurateOnlineConnector().check_connection()
-    jurnal_info = MekariJurnalConnector().check_connection()
+    acc_tok = None if is_group else get_decrypted_oauth_token(conn, company_id=company_id, entity_id=entity_id, provider="accurate_online")
+    jur_tok = None if is_group else get_decrypted_oauth_token(conn, company_id=company_id, entity_id=entity_id, provider="mekari_jurnal")
+    if acc_tok and acc_tok.get("mode") == "live" and acc_tok.get("access_token"):
+        accurate_info = {
+            "source_type": "accurate_online",
+            "connection_status": "active",
+            "synced": True,
+            "provider": "Accurate Online",
+            "mode": "live",
+            "message": "Koneksi OAuth 2.0 produksi Accurate Online aktif dari penyimpanan terenkripsi.",
+        }
+    else:
+        accurate_info = AccurateOnlineConnector().check_connection()
+    if jur_tok and jur_tok.get("mode") == "live" and jur_tok.get("access_token"):
+        jurnal_info = {
+            "source_type": "mekari_jurnal",
+            "connection_status": "active",
+            "synced": True,
+            "provider": "Mekari Jurnal",
+            "mode": "live",
+            "message": "Koneksi OAuth 2.0 produksi Mekari Jurnal aktif dari penyimpanan terenkripsi.",
+        }
+    else:
+        jurnal_info = MekariJurnalConnector().check_connection()
     gsheets_info = GoogleSheetsLiveConnector().check_connection(
         conn,
         company_id=company_id,
@@ -1560,14 +1610,6 @@ def run_erp_sync(
     if source_type not in ("accurate_online", "mekari_jurnal"):
         raise ValueError("Pilih konektor accurate_online atau mekari_jurnal untuk sinkronisasi ERP.")
 
-    connector: _OAuthErpConnector = (
-        AccurateOnlineConnector(http_client=http_client)
-        if source_type == "accurate_online"
-        else MekariJurnalConnector(http_client=http_client)
-    )
-    action = str(payload.get("action", "check_connection"))
-    period_id = str(payload.get("period_id", "2026-09"))
-
     from web.backend.services.erp_oauth import (
         ERP_OAUTH_PROVIDERS,
         get_decrypted_oauth_token,
@@ -1576,6 +1618,18 @@ def run_erp_sync(
     )
 
     stored_tok = get_decrypted_oauth_token(conn, company_id=company_id, entity_id=entity_id, provider=source_type)
+    live_override = (
+        stored_tok
+        if (stored_tok is not None and stored_tok["mode"] == "live" and stored_tok.get("access_token"))
+        else None
+    )
+    connector: _OAuthErpConnector = (
+        AccurateOnlineConnector(http_client=http_client, token_override=live_override)
+        if source_type == "accurate_online"
+        else MekariJurnalConnector(http_client=http_client, token_override=live_override)
+    )
+    action = str(payload.get("action", "check_connection"))
+    period_id = str(payload.get("period_id", "2026-09"))
     if stored_tok is not None and stored_tok["mode"] == "sandbox":
         label = ERP_OAUTH_PROVIDERS[source_type]["label"]
         if action == "check_connection":

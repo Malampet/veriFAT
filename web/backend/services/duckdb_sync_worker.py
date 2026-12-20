@@ -364,16 +364,28 @@ def trigger_manual_sync(
                         {"entity_id": s_ent, "source_type": s_type, "ok": False, "status": "error", "message": str(exc)}
                     )
             elif s_type in ("accurate_online", "mekari_jurnal") and s_status == "active":
+                current_period = datetime.now(WIB_TZ).strftime("%Y-%m")
                 try:
                     res = run_erp_sync(
                         pg_conn,
                         root,
                         company_id,
                         s_ent,
-                        {"source_type": s_type, "action": "check_connection", "period_id": "2026-12"},
+                        {"source_type": s_type, "action": "fetch_trial_balance", "period_id": current_period},
                         actor,
+                        http_client=http_client,
                     )
-                    live_sync_results.append({"entity_id": s_ent, "source_type": s_type, "ok": True, "status": res.get("status", "ok")})
+                    live_sync_results.append(
+                        {
+                            "entity_id": s_ent,
+                            "source_type": s_type,
+                            "period_id": current_period,
+                            "ok": bool(res.get("synced", False)),
+                            "status": res.get("connection_status", "ok"),
+                            "batch_id": res.get("batch_id"),
+                            "valid_row_count": res.get("valid_row_count"),
+                        }
+                    )
                 except ValueError as exc:
                     live_sync_results.append(
                         {"entity_id": s_ent, "source_type": s_type, "ok": False, "status": "error", "message": str(exc)}

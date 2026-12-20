@@ -485,7 +485,7 @@ def test_admin_wa_preferences_and_self_lockout_guard(api_env: dict[str, Any]):
     assert admin.patch(
         f"/api/v1/admin/users/{demo_id}/whatsapp-preferences",
         json={"recipient_role_profile": "executive"},
-    ).status_code == 422
+    ).status_code == 400
     assert admin.patch(
         f"/api/v1/admin/users/{analis_id}/whatsapp-preferences",
         json={"recipient_role_profile": "executive"},
@@ -552,7 +552,7 @@ def test_admin_wa_preferences_and_self_lockout_guard(api_env: dict[str, Any]):
         f"/api/v1/admin/users/{admin_id}",
         json={"scopes": [{"entity_id": "bu_01_fnb", "is_group_scope": False, "permissions": ["read", "edit"]}]},
     )
-    assert lockout_resp.status_code == 422
+    assert lockout_resp.status_code == 409
 
     # Pembaruan sah yang mempertahankan approve & publish Konsolidasi Grup berhasil 200.
     safe_update = admin.patch(

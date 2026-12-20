@@ -44,7 +44,7 @@ def test_all_contracts_valid_draft_2020_12() -> None:
 
 def test_all_seven_skills_and_zero_dummy_or_secret_files() -> None:
     skills = sorted((KIT_ROOT / "agent" / "skills").glob("*/SKILL.md"))
-    assert len(skills) == 7
+    assert len(skills) == 14
     assert (KIT_ROOT / "AGENTS.md").exists()
     assert (KIT_ROOT / "README.md").exists()
     assert (KIT_ROOT / "db" / "schema_verifat_history.sql").exists()
@@ -165,7 +165,7 @@ def test_sot_four_documents_complete_synced_and_valid_links() -> None:
     migration_count = len(list((KIT_ROOT / "web" / "backend" / "db" / "migrations").glob("*.sql")))
     schema_count = len(list((KIT_ROOT / "contracts").glob("*.schema.json")))
     assert engine_count == 11 and "11" in arch_text
-    assert migration_count == 11 and "011" in arch_text
+    assert migration_count == 12 and "012" in arch_text
     assert schema_count == 12 and "12" in arch_text
 
     def h2_headings(path: Path) -> list[str]:

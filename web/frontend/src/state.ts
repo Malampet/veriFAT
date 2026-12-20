@@ -3,11 +3,14 @@ import type {
   AccountDrilldownResponse,
   AdminBotStatusResponse,
   AdminEntityItem,
+  AdminLlmChainStep,
   AdminLlmConfigResponse,
+  AdminLlmProfileItem,
   AdminLlmTestResponse,
   AdminSchedulerResponse,
   AdminUserItem,
   AlertRuleItem,
+  BotChatEntry,
   CloseChecklistResponse,
   ContextSummaryResponse,
   Cycle,
@@ -45,6 +48,38 @@ import type {
   WhatsappBindingResponse,
   WorkspaceResponse,
 } from "./api/types";
+
+export type AdminAlertsSubTab = "rules" | "wa_bindings" | "gateway_scheduler";
+
+export interface AdminDrawerState {
+  kind:
+    | "user_create"
+    | "user_edit"
+    | "entity_create"
+    | "entity_edit"
+    | "llm_create"
+    | "llm_edit"
+    | "wa_bind";
+  targetId: string | null;
+}
+
+export interface AdminModalState {
+  kind:
+    | "user_deactivate"
+    | "user_reactivate"
+    | "user_delete"
+    | "entity_archive"
+    | "entity_reactivate"
+    | "entity_delete"
+    | "llm_delete"
+    | "llm_reset"
+    | "alert_reset"
+    | "alert_clone"
+    | "wa_unbind";
+  targetId: string;
+  title: string;
+  label: string;
+}
 
 export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "reporting" | "admin";
 export type PlanningDockTab = "drivers" | "sources";
@@ -173,18 +208,32 @@ export interface AppState {
   onboardingStatus: OnboardingStatusResponse | null;
   onboardingSubmitting: boolean;
   adminTab: "users" | "entities" | "llm" | "alerts";
+  adminAlertsSubTab: AdminAlertsSubTab;
   adminUsers: AdminUserItem[];
   adminEntities: AdminEntityItem[];
   adminLoading: boolean;
+  adminUserSearch: string;
+  adminUserStatusFilter: "all" | "active" | "inactive";
+  adminUserEntityFilter: string;
+  adminEntitySearch: string;
+  adminEntityLevelFilter: "all" | "unit" | "branch";
+  adminEntityStatusFilter: "all" | "active" | "archived";
   adminLlmConfig: AdminLlmConfigResponse | null;
+  adminLlmProfiles: AdminLlmProfileItem[];
+  adminLlmChain: AdminLlmChainStep[];
+  adminLlmProfilesLoading: boolean;
+  adminLlmTestingProfileId: string | null;
   adminLlmLoading: boolean;
   adminLlmSaving: boolean;
   adminLlmTesting: boolean;
   adminLlmTestResult: AdminLlmTestResponse | null;
   adminAlertEntityId: string;
   adminWaSavingUserId: string | null;
+  adminWaTestingUserId: string | null;
   adminUserSavingId: string | null;
   adminEditingScopeUserId: string | null;
+  adminDrawer: AdminDrawerState | null;
+  adminModal: AdminModalState | null;
   adminScheduler: AdminSchedulerResponse | null;
   adminSchedulerLoading: boolean;
   adminSchedulerSaving: boolean;
@@ -202,10 +251,16 @@ export interface AppState {
   notifLoading: boolean;
   notifEvaluating: boolean;
   alertRulesCanEdit: boolean;
+  alertRulesIsCustomized: boolean;
   alertRules: AlertRuleItem[];
   alertRulesLoading: boolean;
   alertRulesSaving: boolean;
   waBinding: WhatsappBindingResponse | null;
+
+  // Asisten Bot Terpandu (Web Command)
+  botDrawerOpen: boolean;
+  botSending: boolean;
+  botHistory: BotChatEntry[];
 
   // Kartu Ringkasan Konteks Ruang Analis
   contextSummary: ContextSummaryResponse | null;
@@ -313,18 +368,32 @@ export function createInitialState(): AppState {
     onboardingStatus: null,
     onboardingSubmitting: false,
     adminTab: "users",
+    adminAlertsSubTab: "rules",
     adminUsers: [],
     adminEntities: [],
     adminLoading: false,
+    adminUserSearch: "",
+    adminUserStatusFilter: "all",
+    adminUserEntityFilter: "all",
+    adminEntitySearch: "",
+    adminEntityLevelFilter: "all",
+    adminEntityStatusFilter: "all",
     adminLlmConfig: null,
+    adminLlmProfiles: [],
+    adminLlmChain: [],
+    adminLlmProfilesLoading: false,
+    adminLlmTestingProfileId: null,
     adminLlmLoading: false,
     adminLlmSaving: false,
     adminLlmTesting: false,
     adminLlmTestResult: null,
     adminAlertEntityId: "",
     adminWaSavingUserId: null,
+    adminWaTestingUserId: null,
     adminUserSavingId: null,
     adminEditingScopeUserId: null,
+    adminDrawer: null,
+    adminModal: null,
     adminScheduler: null,
     adminSchedulerLoading: false,
     adminSchedulerSaving: false,
@@ -341,10 +410,15 @@ export function createInitialState(): AppState {
     notifLoading: false,
     notifEvaluating: false,
     alertRulesCanEdit: false,
+    alertRulesIsCustomized: false,
     alertRules: [],
     alertRulesLoading: false,
     alertRulesSaving: false,
     waBinding: null,
+
+    botDrawerOpen: false,
+    botSending: false,
+    botHistory: [],
 
     contextSummary: null,
     contextSummaryLoading: false,

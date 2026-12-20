@@ -1,7 +1,8 @@
 param(
     [int]$Port = 8770,
     [string]$HostBind = "0.0.0.0",
-    [switch]$Background
+    [switch]$Background,
+    [switch]$AutoBuildFrontend
 )
 
 $ErrorActionPreference = "Stop"
@@ -154,6 +155,27 @@ if (-not (Test-Path $pythonExe)) {
 
 Push-Location $RepoRoot
 try {
+    Write-Host "[veriFAT] Memastikan migrasi PostgreSQL mutakhir..."
+    & $pythonExe -c "from web.backend.db import apply_migrations; print('[veriFAT] Migrasi:', apply_migrations())"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "[veriFAT] Pemeriksaan migrasi PostgreSQL gagal. Periksa koneksi basis data dan VERIFAT_PG_DSN di web/infra/.env."
+    }
+
+    $distIndex = Join-Path $RepoRoot "web\frontend\dist\index.html"
+    if ($AutoBuildFrontend -or -not (Test-Path $distIndex)) {
+        $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
+        if (-not $npmCmd) { $npmCmd = Get-Command npm -ErrorAction SilentlyContinue }
+        if ($npmCmd) {
+            Write-Host "[veriFAT] Membangun antarmuka frontend (web/frontend/dist)..."
+            & $npmCmd.Source --prefix web/frontend run build
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "[veriFAT] Build frontend gagal. Pastikan dependensi web/frontend sudah terpasang."
+            }
+        } else {
+            Write-Warning "[veriFAT] Perintah npm tidak ditemukan sehingga build frontend dilewati."
+        }
+    }
+
     if ($Background) {
         if (-not (Test-Path $StateDir)) {
             New-Item -ItemType Directory -Path $StateDir -Force | Out-Null

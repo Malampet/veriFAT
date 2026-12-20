@@ -57,7 +57,7 @@
 ### Inti Produksi Aktif (`SOT_veriFAT_2`)
 - Autentikasi `scrypt`, inisialisasi mandiri perusahaan baru pada paket produksi bersih (`config/` terpisah dari `fixtures/demo/config/`), RBAC 5 tingkat dengan pewarisan `Unit -> Cabang`, dan Mode Demo Baca-Saja.
 - 4 ruang kerja utama, 1 Ruang Admin 4 sub-tab, dan Lonceng Notifikasi bergaya Mercury.
-- DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (11 migrasi, pemicu arsip permanen).
+- DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (12 migrasi, pemicu arsip permanen dan log audit Admin).
 - Mesin 5 FAT (`11` modul `engine/`), 9 metode perencanaan, konsolidasi grup, cetak PDF A4 6 halaman, dan ekspor Excel 6 lembar.
 - Runtime `verifat-bot` 3 agen (`agent-orchestra`, `agent-finance`, `verifat-bot Core`), Dual-LLM (Gemini/Ollama/Deterministik), OWASP `llm-security`, antrean suara `faster-whisper`, dan transport `GoWA` / `Meta Cloud API`.
 

@@ -419,10 +419,24 @@ class AdminUpdateUserRequest(StrictModel):
     scopes: list[AdminScopeGrantInput] | None = Field(default=None, min_length=1, max_length=20)
 
 
+AdminEntitySector = Literal[
+    "fnb_hospitality",
+    "retail_trading",
+    "services_b2b",
+    "logistics_distribution",
+    "property_leasing",
+    "manufacturing_light",
+    "agriculture_processing",
+    "digital_commerce",
+    "healthcare_clinic",
+    "other_sector",
+]
+
+
 class AdminUpsertEntityRequest(StrictModel):
     entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")]
     entity_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
-    sector: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+    sector: AdminEntitySector
     min_cash_floor_days: int = Field(14, ge=14, le=180)
     entity_level: Literal["unit", "branch"] = "unit"
     parent_entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")] | None = None
@@ -432,6 +446,53 @@ class AdminUpsertEntityRequest(StrictModel):
     )
     erp_branch_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
     is_active: bool = True
+
+
+class AdminUpdateEntityRequest(StrictModel):
+    entity_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    sector: AdminEntitySector | None = None
+    min_cash_floor_days: int | None = Field(default=None, ge=14, le=180)
+    entity_level: Literal["unit", "branch"] | None = None
+    parent_entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")] | None = None
+    reporting_scope: Literal["full_5_fat", "pnl_cash_only"] | None = None
+    wa_aliases: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=64)]] | None = Field(
+        default=None, max_length=20
+    )
+    erp_branch_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+    is_active: bool | None = None
+
+
+class AdminWhatsappTestRequest(StrictModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)] | None = None
+
+
+class AdminCreateLlmProfileRequest(StrictModel):
+    profile_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    provider: Literal["gemini", "ollama", "deterministic"]
+    model_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
+    api_key: str | None = Field(default=None, max_length=256)
+    base_url: str = Field("", max_length=256)
+    timeout_sec: int = Field(15, ge=3, le=120)
+    max_daily_calls: int = Field(250, ge=0, le=100000)
+    role: Literal["primary", "fallback", "standby"] = "standby"
+
+
+class AdminUpdateLlmProfileRequest(StrictModel):
+    profile_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)] | None = None
+    provider: Literal["gemini", "ollama", "deterministic"] | None = None
+    model_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)] | None = None
+    api_key: str | None = Field(default=None, max_length=256)
+    clear_api_key: bool = False
+    base_url: str | None = Field(default=None, max_length=256)
+    timeout_sec: int | None = Field(default=None, ge=3, le=120)
+    max_daily_calls: int | None = Field(default=None, ge=0, le=100000)
+    role: Literal["primary", "fallback", "standby"] | None = None
+
+
+class AlertRulesCloneRequest(StrictModel):
+    target_entity_ids: list[Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{2,63}$")]] = Field(
+        min_length=1, max_length=30
+    )
 
 
 class OnboardingEntityInput(StrictModel):
@@ -559,6 +620,12 @@ class AdminWhatsappPreferencesRequest(StrictModel):
         ):
             raise ValueError("Sertakan minimal satu preferensi WhatsApp untuk diperbarui.")
         return self
+
+
+class BotCommandRequest(StrictModel):
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    entity_id: str | None = Field(default=None, max_length=96)
+    period_id: PeriodId | None = None
 
 
 class WhatsappIncomingRequest(StrictModel):

@@ -134,6 +134,8 @@ def test_whatsapp_rbac_three_tier_branch_and_unit_managers(
         conn.execute(
             """
             TRUNCATE TABLE
+                admin_audit_logs,
+                llm_provider_profiles,
                 company_profiles,
                 alert_dispatch_logs,
                 llm_provider_configs,

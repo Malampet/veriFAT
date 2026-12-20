@@ -5,10 +5,10 @@ import "./styles/print.css";
 
 import { ApiError, api, setAuthToken } from "./api/client";
 import type {
-  AdminLlmConfigRequest,
-  AdminLlmTestRequest,
+  AdminCreateLlmProfileRequest,
   AdminSchedulerSettingsRequest,
-  AdminScopeGrantInput,
+  AdminUpdateEntityRequest,
+  AdminUpdateLlmProfileRequest,
   AdminWhatsappPreferencesRequest,
   AlertRuleItemInput,
   AutoFillStrategy,
@@ -40,6 +40,7 @@ import type {
   UploadSourceFormat,
   WorkspaceResponse,
 } from "./api/types";
+import { syncBotDrawerDom } from "./components/bot_drawer";
 import { syncContextSummaryCollapseDom } from "./components/context_summary_card";
 import { saveKpiSlots } from "./components/kpi_picker";
 import { syncNotificationDrawerDom } from "./components/notification_bell";
@@ -85,6 +86,7 @@ let pubReqSeq = 0;
 let notifReqSeq = 0;
 let ctxSumReqSeq = 0;
 let lastRenderedTab: WorkspaceTab | null = null;
+let lastAdminFocusId: string | null = null;
 
 function setFeedback(tone: "info" | "ok" | "warn" | "error", text: string): void {
   state.feedback = { tone, text };
@@ -732,6 +734,7 @@ async function loadAlertRules(targetEntityId?: string): Promise<void> {
   try {
     const res = await api.getAlertRules(state.companyId, ent);
     state.alertRulesCanEdit = res.can_edit;
+    state.alertRulesIsCustomized = Boolean(res.is_customized);
     state.alertRules = res.rules;
     state.waBinding = res.wa_binding;
   } catch (err) {
@@ -785,17 +788,23 @@ async function loadContextSummary(sectionKey: SectionKey): Promise<void> {
   }
 }
 
-async function loadAdminLlmConfig(): Promise<void> {
+async function loadAdminLlmProfiles(): Promise<void> {
   if (!state.session?.is_admin) return;
-  state.adminLlmLoading = true;
+  state.adminLlmProfilesLoading = true;
   render();
   try {
-    state.adminLlmConfig = await api.getAdminLlmConfig();
+    const [profRes, cfgRes] = await Promise.all([
+      api.getAdminLlmProfiles(),
+      api.getAdminLlmConfig().catch(() => null),
+    ]);
+    state.adminLlmProfiles = profRes.profiles;
+    state.adminLlmChain = profRes.chain;
+    if (cfgRes) state.adminLlmConfig = cfgRes;
   } catch (err) {
     if (handleAuthFailure(err)) return;
-    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat konfigurasi LLM.");
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat profil penyedia LLM.");
   } finally {
-    state.adminLlmLoading = false;
+    state.adminLlmProfilesLoading = false;
     render();
   }
 }
@@ -835,15 +844,20 @@ async function loadAdmin(): Promise<void> {
   state.adminLoading = true;
   render();
   try {
-    const [uRes, eRes, llmRes, schedRes, botRes] = await Promise.all([
+    const [uRes, eRes, llmProfRes, llmRes, schedRes, botRes] = await Promise.all([
       api.getAdminUsers(),
       api.getAdminEntities(),
+      api.getAdminLlmProfiles().catch(() => null),
       api.getAdminLlmConfig().catch(() => null),
       api.getAdminScheduler().catch(() => null),
       api.getAdminBotStatus().catch(() => null),
     ]);
     state.adminUsers = uRes.users;
     state.adminEntities = eRes.entities;
+    if (llmProfRes) {
+      state.adminLlmProfiles = llmProfRes.profiles;
+      state.adminLlmChain = llmProfRes.chain;
+    }
     if (llmRes) state.adminLlmConfig = llmRes;
     if (schedRes) state.adminScheduler = schedRes;
     if (botRes) state.adminBotStatus = botRes;
@@ -1126,6 +1140,10 @@ const shellHandlers: ShellHandlers = {
     if (open) {
       state.unitPopoverOpen = false;
       state.mobileSheetOpen = false;
+      if (state.botDrawerOpen) {
+        state.botDrawerOpen = false;
+        syncBotDrawerDom(false);
+      }
     }
     syncNotificationDrawerDom(open);
     if (open) {
@@ -1133,6 +1151,67 @@ const shellHandlers: ShellHandlers = {
       document.getElementById("btn-close-notif")?.focus();
     } else {
       document.getElementById("btn-notif-bell")?.focus();
+    }
+  },
+
+  onToggleBotDrawer(open: boolean) {
+    state.botDrawerOpen = open;
+    if (open) {
+      state.unitPopoverOpen = false;
+      state.mobileSheetOpen = false;
+      if (state.notifDrawerOpen) {
+        state.notifDrawerOpen = false;
+        syncNotificationDrawerDom(false);
+      }
+    }
+    syncBotDrawerDom(open);
+    if (open) {
+      document.getElementById("bot-command-input")?.focus();
+    } else {
+      document.getElementById("btn-bot-drawer")?.focus();
+    }
+  },
+
+  async onSendBotCommand(message: string) {
+    const clean = message.trim();
+    if (!clean || state.botSending) return;
+    const nowIso = new Date().toISOString();
+    state.botHistory.push({
+      id: `u_${Date.now()}_${state.botHistory.length}`,
+      role: "user",
+      text: clean,
+      timestamp: nowIso,
+    });
+    state.botSending = true;
+    render();
+    try {
+      const periodHint = /^\d{4}-\d{2}$/.test(state.period) ? state.period : null;
+      const res = await api.sendBotCommand({
+        message: clean,
+        entity_id: state.entityId || null,
+        period_id: periodHint,
+      });
+      state.botHistory.push({
+        id: `b_${Date.now()}_${state.botHistory.length}`,
+        role: "bot",
+        text: res.reply_text || "Tidak ada balasan dari Asisten Bot.",
+        intent: res.canonical_intent?.intent ?? null,
+        blocked: Boolean(res.blocked),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Gagal menghubungi Asisten Bot.";
+      state.botHistory.push({
+        id: `b_err_${Date.now()}_${state.botHistory.length}`,
+        role: "bot",
+        text: msg,
+        blocked: true,
+        timestamp: new Date().toISOString(),
+      });
+    } finally {
+      state.botSending = false;
+      render();
+      document.getElementById("bot-command-input")?.focus();
     }
   },
 
@@ -1654,12 +1733,21 @@ function renderWorkspace(slot: HTMLElement): void {
   }
 
   if (state.activeTab === "admin") {
+    const restoreAdminFocus = () => {
+      if (lastAdminFocusId) {
+        const el = document.getElementById(lastAdminFocusId);
+        lastAdminFocusId = null;
+        el?.focus();
+      }
+    };
     renderAdminView(slot, state, {
       onSelectAdminTab(tab) {
         state.adminTab = tab;
+        state.adminDrawer = null;
+        state.adminModal = null;
         render();
-        if (tab === "llm" && !state.adminLlmConfig) {
-          void loadAdminLlmConfig();
+        if (tab === "llm" && state.adminLlmProfiles.length === 0) {
+          void loadAdminLlmProfiles();
         } else if (tab === "alerts") {
           const targetEnt =
             state.adminAlertEntityId || state.adminEntities[0]?.entity_id || state.entityId || state.companyId;
@@ -1668,11 +1756,76 @@ function renderWorkspace(slot: HTMLElement): void {
           void loadAdminBotStatus();
         }
       },
+      onSelectAdminAlertsSubTab(subTab) {
+        state.adminAlertsSubTab = subTab;
+        render();
+        if (subTab === "rules") {
+          const targetEnt =
+            state.adminAlertEntityId || state.adminEntities[0]?.entity_id || state.entityId || state.companyId;
+          if (state.alertRules.length === 0) void loadAlertRules(targetEnt);
+        } else if (subTab === "gateway_scheduler") {
+          if (!state.adminScheduler) void loadAdminScheduler();
+          if (!state.adminBotStatus) void loadAdminBotStatus();
+        }
+      },
       onReloadAdmin: loadAdmin,
       onReloadBotStatus: loadAdminBotStatus,
+      onFilterUsers(patch) {
+        const activeEl = document.activeElement as HTMLInputElement | null;
+        const focusId = activeEl?.id;
+        const selStart = activeEl?.selectionStart ?? null;
+        if (patch.q !== undefined) state.adminUserSearch = patch.q;
+        if (patch.status !== undefined) state.adminUserStatusFilter = patch.status;
+        if (patch.entity_id !== undefined) state.adminUserEntityFilter = patch.entity_id;
+        render();
+        if (focusId) {
+          const next = document.getElementById(focusId) as HTMLInputElement | null;
+          next?.focus();
+          if (next && selStart !== null && next.type === "search") {
+            next.setSelectionRange(selStart, selStart);
+          }
+        }
+      },
+      onFilterEntities(patch) {
+        const activeEl = document.activeElement as HTMLInputElement | null;
+        const focusId = activeEl?.id;
+        const selStart = activeEl?.selectionStart ?? null;
+        if (patch.q !== undefined) state.adminEntitySearch = patch.q;
+        if (patch.level !== undefined) state.adminEntityLevelFilter = patch.level;
+        if (patch.status !== undefined) state.adminEntityStatusFilter = patch.status;
+        render();
+        if (focusId) {
+          const next = document.getElementById(focusId) as HTMLInputElement | null;
+          next?.focus();
+          if (next && selStart !== null && next.type === "search") {
+            next.setSelectionRange(selStart, selStart);
+          }
+        }
+      },
+      onOpenDrawer(drawer, triggerId) {
+        if (triggerId) lastAdminFocusId = triggerId;
+        state.adminDrawer = drawer;
+        render();
+      },
+      onCloseDrawer() {
+        state.adminDrawer = null;
+        render();
+        restoreAdminFocus();
+      },
+      onOpenModal(modal, triggerId) {
+        if (triggerId) lastAdminFocusId = triggerId;
+        state.adminModal = modal;
+        render();
+      },
+      onCloseModal() {
+        state.adminModal = null;
+        render();
+        restoreAdminFocus();
+      },
       async onCreateUser(payload) {
         try {
           await api.createAdminUser(payload);
+          state.adminDrawer = null;
           setFeedback("ok", `Operator ${payload.username} berhasil ditambahkan.`);
           await loadAdmin();
         } catch (err) {
@@ -1681,78 +1834,157 @@ function renderWorkspace(slot: HTMLElement): void {
           render();
         }
       },
-      async onToggleUserActive(userId, nextActive) {
-        try {
-          await api.updateAdminUser(userId, { is_active: nextActive });
-          setFeedback("ok", nextActive ? "Akun operator diaktifkan kembali." : "Akun operator dinonaktifkan.");
-          await loadAdmin();
-        } catch (err) {
-          if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui status operator.");
-          render();
-        }
-      },
-      onToggleEditUserScopes(userId: string | null) {
-        state.adminEditingScopeUserId = userId && state.adminEditingScopeUserId === userId ? null : userId;
-        render();
-      },
-      async onUpdateUserScopes(userId: string, scopes: AdminScopeGrantInput[]) {
+      async onUpdateUser(userId, payload) {
         state.adminUserSavingId = userId;
         render();
         try {
-          const res = await api.updateAdminUser(userId, { scopes });
+          const res = await api.updateAdminUser(userId, payload);
           state.adminUsers = state.adminUsers.map((u) => (u.user_id === userId ? res.user : u));
-          state.adminEditingScopeUserId = null;
-          setFeedback("ok", "Cakupan unit, cabang, dan hak akses operator berhasil diperbarui.");
+          state.adminDrawer = null;
+          state.adminModal = null;
+          setFeedback("ok", `Data operator ${res.user.username} berhasil diperbarui.`);
         } catch (err) {
           if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui cakupan operator.");
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui operator.");
         } finally {
           state.adminUserSavingId = null;
           render();
         }
       },
-      async onUpsertEntity(payload) {
+      async onDeleteUser(userId) {
         try {
-          await api.upsertAdminEntity(payload);
-          clearWorkspaceCache();
-          const freshSession = await api.getSession().catch(() => null);
-          if (freshSession) state.session = freshSession;
-          setFeedback("ok", `Entitas ${payload.entity_name} berhasil disimpan.`);
-          await loadAdmin();
+          const res = await api.deleteAdminUser(userId);
+          state.adminUsers = state.adminUsers.filter((u) => u.user_id !== userId);
+          state.adminModal = null;
+          setFeedback("ok", `Operator ${res.username} berhasil dihapus permanen.`);
         } catch (err) {
           if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan entitas.");
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menghapus operator.");
+        } finally {
           render();
         }
       },
-      async onSaveLlmConfig(payload: AdminLlmConfigRequest) {
+      async onCreateEntity(payload) {
+        try {
+          await api.upsertAdminEntity(payload);
+          state.adminDrawer = null;
+          clearWorkspaceCache();
+          const freshSession = await api.getSession().catch(() => null);
+          if (freshSession) state.session = freshSession;
+          setFeedback("ok", `Entitas ${payload.entity_name} berhasil ditambahkan.`);
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menambahkan entitas.");
+          render();
+        }
+      },
+      async onUpdateEntity(entityId, payload: AdminUpdateEntityRequest) {
+        try {
+          await api.updateAdminEntity(entityId, payload);
+          state.adminDrawer = null;
+          state.adminModal = null;
+          clearWorkspaceCache();
+          const freshSession = await api.getSession().catch(() => null);
+          if (freshSession) state.session = freshSession;
+          setFeedback("ok", `Entitas ${entityId} berhasil diperbarui.`);
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui entitas.");
+          render();
+        }
+      },
+      async onDeleteEntity(entityId) {
+        try {
+          const res = await api.deleteAdminEntity(entityId);
+          state.adminModal = null;
+          clearWorkspaceCache();
+          const freshSession = await api.getSession().catch(() => null);
+          if (freshSession) state.session = freshSession;
+          setFeedback("ok", `Entitas ${res.entity_name} berhasil dihapus permanen.`);
+          await loadAdmin();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menghapus entitas.");
+          render();
+        }
+      },
+      async onCreateLlmProfile(payload: AdminCreateLlmProfileRequest) {
         state.adminLlmSaving = true;
         render();
         try {
-          const res = await api.updateAdminLlmConfig(payload);
-          state.adminLlmConfig = res;
-          setFeedback("ok", `Konfigurasi LLM (${res.provider} | ${res.model_name}) berhasil disimpan.`);
+          const res = await api.createAdminLlmProfile(payload);
+          state.adminDrawer = null;
+          setFeedback("ok", `Profil LLM ${res.profile.profile_name} berhasil ditambahkan.`);
+          await loadAdminLlmProfiles();
         } catch (err) {
           if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan konfigurasi LLM.");
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menambahkan profil LLM.");
         } finally {
           state.adminLlmSaving = false;
           render();
         }
       },
-      async onTestLlmConfig(payload: AdminLlmTestRequest) {
-        state.adminLlmTesting = true;
+      async onUpdateLlmProfile(profileId: string, payload: AdminUpdateLlmProfileRequest) {
+        state.adminLlmSaving = true;
         render();
         try {
-          const res = await api.testAdminLlmConfig(payload);
-          state.adminLlmTestResult = res;
-          setFeedback(res.ok ? "ok" : "warn", res.message);
+          const res = await api.updateAdminLlmProfile(profileId, payload);
+          state.adminDrawer = null;
+          setFeedback("ok", `Profil LLM ${res.profile.profile_name} berhasil diperbarui.`);
+          await loadAdminLlmProfiles();
         } catch (err) {
           if (handleAuthFailure(err)) return;
-          setFeedback("error", err instanceof Error ? err.message : "Gagal menjalankan uji koneksi LLM.");
+          setFeedback("error", err instanceof Error ? err.message : "Gagal memperbarui profil LLM.");
         } finally {
-          state.adminLlmTesting = false;
+          state.adminLlmSaving = false;
+          render();
+        }
+      },
+      async onDeleteLlmProfile(profileId: string) {
+        try {
+          await api.deleteAdminLlmProfile(profileId);
+          state.adminModal = null;
+          setFeedback("ok", "Profil LLM berhasil dihapus.");
+          await loadAdminLlmProfiles();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menghapus profil LLM.");
+          render();
+        }
+      },
+      async onTestLlmProfile(profileId: string) {
+        state.adminLlmTestingProfileId = profileId;
+        render();
+        try {
+          const res = await api.testAdminLlmProfile(profileId);
+          setFeedback(res.ok ? "ok" : "warn", res.message);
+          await loadAdminLlmProfiles();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menguji koneksi profil LLM.");
+        } finally {
+          state.adminLlmTestingProfileId = null;
+          render();
+        }
+      },
+      async onResetLlmDeterministic() {
+        try {
+          const res = await api.resetAdminLlmProfilesDeterministic();
+          state.adminLlmProfiles = res.profiles;
+          state.adminLlmChain = res.chain;
+          state.adminModal = null;
+          setFeedback("ok", "Penyedia LLM aktif dikembalikan ke Mode Deterministik.");
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mereset penyedia LLM.");
+        } finally {
           render();
         }
       },
@@ -1765,15 +1997,44 @@ function renderWorkspace(slot: HTMLElement): void {
         render();
         try {
           const res = await api.updateAlertRules(state.companyId, entityId, { rules });
-          state.alertRulesCanEdit = res.can_edit;
+          state.alertRulesCanEdit = res.can_edit ?? state.alertRulesCanEdit;
+          state.alertRulesIsCustomized = Boolean(res.is_customized ?? true);
           state.alertRules = res.rules;
-          state.waBinding = res.wa_binding;
+          if (res.wa_binding) state.waBinding = res.wa_binding;
           setFeedback("ok", `Pengaturan 5 aturan pengingat untuk ${entityId} berhasil disimpan.`);
         } catch (err) {
           if (handleAuthFailure(err)) return;
           setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan pengaturan pengingat.");
         } finally {
           state.alertRulesSaving = false;
+          render();
+        }
+      },
+      async onResetAlertRules(entityId: string) {
+        try {
+          const res = await api.resetAlertRules(state.companyId, entityId);
+          state.alertRulesIsCustomized = Boolean(res.is_customized ?? false);
+          state.alertRules = res.rules;
+          state.adminModal = null;
+          setFeedback("ok", `Aturan pengingat ${entityId} dikembalikan ke bawaan sistem.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mereset aturan pengingat.");
+        } finally {
+          render();
+        }
+      },
+      async onCloneAlertRules(sourceEntityId: string, targetEntityIds: string[]) {
+        try {
+          const res = await api.cloneAlertRules(state.companyId, sourceEntityId, targetEntityIds);
+          state.adminModal = null;
+          setFeedback("ok", `Aturan pengingat berhasil disalin ke ${res.count} entitas.`);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminModal = null;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal menyalin aturan pengingat.");
+        } finally {
           render();
         }
       },
@@ -1795,6 +2056,7 @@ function renderWorkspace(slot: HTMLElement): void {
                 }
               : u,
           );
+          state.adminDrawer = null;
           setFeedback("ok", `Nomor WhatsApp ${res.masked_number ?? ""} berhasil ditautkan untuk operator.`);
         } catch (err) {
           if (handleAuthFailure(err)) return;
@@ -1819,6 +2081,7 @@ function renderWorkspace(slot: HTMLElement): void {
                 }
               : u,
           );
+          state.adminDrawer = null;
           setFeedback("ok", "Preferensi tupoksi dan pesan otonom WhatsApp berhasil disimpan.");
         } catch (err) {
           if (handleAuthFailure(err)) return;
@@ -1836,12 +2099,28 @@ function renderWorkspace(slot: HTMLElement): void {
           state.adminUsers = state.adminUsers.map((u) =>
             u.user_id === userId ? { ...u, wa_bound: false, wa_masked_number: null } : u,
           );
+          state.adminModal = null;
           setFeedback("info", "Tautan nomor WhatsApp operator telah dicabut.");
         } catch (err) {
           if (handleAuthFailure(err)) return;
+          state.adminModal = null;
           setFeedback("error", err instanceof Error ? err.message : "Gagal mencabut tautan WhatsApp operator.");
         } finally {
           state.adminWaSavingUserId = null;
+          render();
+        }
+      },
+      async onTestAdminUserWa(userId: string) {
+        state.adminWaTestingUserId = userId;
+        render();
+        try {
+          const res = await api.testAdminUserWhatsapp(userId);
+          setFeedback(res.ok ? "ok" : "warn", res.message);
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          setFeedback("error", err instanceof Error ? err.message : "Gagal mengirim pesan uji WhatsApp.");
+        } finally {
+          state.adminWaTestingUserId = null;
           render();
         }
       },
@@ -2401,6 +2680,30 @@ document.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (state.adminModal) {
+    state.adminModal = null;
+    render();
+    if (lastAdminFocusId) {
+      const el = document.getElementById(lastAdminFocusId);
+      lastAdminFocusId = null;
+      el?.focus();
+    }
+    return;
+  }
+  if (state.adminDrawer) {
+    state.adminDrawer = null;
+    render();
+    if (lastAdminFocusId) {
+      const el = document.getElementById(lastAdminFocusId);
+      lastAdminFocusId = null;
+      el?.focus();
+    }
+    return;
+  }
+  if (state.botDrawerOpen) {
+    shellHandlers.onToggleBotDrawer(false);
+    return;
+  }
   if (state.notifDrawerOpen) {
     shellHandlers.onToggleNotifDrawer(false);
     return;

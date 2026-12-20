@@ -15,6 +15,10 @@ from web.backend.services.bot_ai.autonomous_formatter import (
     VALID_RECIPIENT_ROLE_PROFILES,
     build_wa_preferences_payload,
 )
+from web.backend.services.bot_ai.control_plane import (
+    GOVERNED_CONTROL_INTENTS,
+    execute_governed_command,
+)
 from web.backend.services.bot_ai.core_analyzer import (
     answer_canonical_intent,
     short_unit_label,
@@ -965,6 +969,34 @@ def _detect_intent_key(lower_text: str) -> str:
         return "detail"
     if re.search(r"\b(?:kenapa|mengapa|kok|penyebab(?:nya)?)\b.*\b(?:saldo|kas|turun|naik|berkurang|bertambah)\b", clean):
         return "cash_explain"
+    if re.search(
+        r"\b(?:terbitkan|publish|sahkan|approve|commit|hapus\s+operator|hapus\s+entitas|ubah\s+rbac|ganti\s+api\s+key|reset\s+llm)\b",
+        clean,
+    ):
+        return "guarded_mutation_notice"
+    if re.search(
+        r"\b(?:sinkronisasi|sinkronkan|sinkron|sync|tarik\s+data|tarik\s+neraca|tarik\s+erp|tarik\s+spreadsheet)\b",
+        clean,
+    ):
+        return "trigger_sync"
+    if any(
+        k in clean
+        for k in (
+            "status sumber",
+            "sumber data",
+            "koneksi erp",
+            "status erp",
+            "status spreadsheet",
+            "batch preview",
+            "antrean pratinjau",
+        )
+    ):
+        return "source_status"
+    if any(
+        k in clean
+        for k in ("tutup buku", "checklist", "daftar periksa", "status closing", "progres closing")
+    ):
+        return "close_status"
     explicit_section = _detect_report_section(clean)
     if explicit_section in ("Neraca", "Arus_Kas", "Proyeksi_Kas", "Kontribusi", "Pajak", "Laba_Rugi"):
         return "profit_loss"
@@ -1463,6 +1495,28 @@ def handle_incoming_message(
         next_sub_filter = last_sub_filter
         next_report_section = last_report_section
         next_has_detail = last_has_detail
+    elif resolved_intent in GOVERNED_CONTROL_INTENTS:
+        gov_res = execute_governed_command(
+            conn,
+            root,
+            db_path,
+            operator=operator,
+            intent_key=resolved_intent,
+            entity_id=resolved_entity,
+            entity_label=unit_labels[resolved_entity],
+            period_id=resolved_period,
+            channel=channel,
+            http_client=http_client,
+        )
+        reply_text = sanitize_llm_output(gov_res["answer_text"], channel=channel)
+        metrics = gov_res.get("metrics") or {}
+        source_sha256 = None
+        llm_mode = "deterministic"
+        next_data_intent = last_data_intent
+        next_cycle = last_cycle
+        next_sub_filter = last_sub_filter
+        next_report_section = last_report_section
+        next_has_detail = False
     else:
         # 4. verifat-bot Core: eksekusi Decimal teraudit & penyimpanan memori terisolasi 3-5 giliran.
         result = answer_canonical_intent(

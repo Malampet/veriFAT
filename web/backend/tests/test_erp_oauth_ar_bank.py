@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
+import httpx
 from fastapi.testclient import TestClient
 
 from web.backend.db import transaction
-from web.backend.tests.conftest import COMPANY_ID
+from web.backend.services.actuals_ingestion import run_erp_sync
+from web.backend.services.duckdb_sync_worker import WIB_TZ, trigger_manual_sync
+from web.backend.services.erp_oauth import encrypt_secret
+from web.backend.tests.conftest import COMPANY_ID, ROOT
 
 
 def test_erp_oauth_sandbox_encrypted_storage_and_sync(api_env: dict[str, Any]) -> None:
@@ -122,3 +127,98 @@ def test_ar_aging_and_bank_reconciliation_csv_mt940_idempotent(api_env: dict[str
     )
     assert conf_res.status_code == 200
     assert conf_res.json()["status"] == "confirmed"
+
+
+def test_erp_oauth_live_token_used_without_env_and_scheduler_fetches_current_period(
+    api_env: dict[str, Any],
+    monkeypatch: Any,
+) -> None:
+    for var in (
+        "VERIFAT_ACCURATE_CLIENT_ID",
+        "VERIFAT_ACCURATE_CLIENT_SECRET",
+        "VERIFAT_ACCURATE_ACCESS_TOKEN",
+        "VERIFAT_ACCURATE_SESSION_ID",
+        "VERIFAT_ACCURATE_API_BASE",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    expected_period = datetime.now(WIB_TZ).strftime("%Y-%m")
+    seen_requests: list[tuple[str, str, str, dict[str, str]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(
+            (
+                str(request.url),
+                request.headers.get("Authorization", ""),
+                request.headers.get("X-Session-ID", ""),
+                dict(request.url.params),
+            )
+        )
+        return httpx.Response(
+            200,
+            json={"d": [{"no": "FNB-4100", "name": "Pendapatan Usaha", "balance": "500000000.00"}]},
+        )
+
+    with transaction(api_env["pg_dsn"]) as conn:
+        conn.execute(
+            """
+            INSERT INTO erp_oauth_tokens (
+                company_id, entity_id, provider, mode, access_token_enc,
+                refresh_token_enc, session_id_enc, api_base_url, connected_by
+            )
+            VALUES (%s, 'bu_01_fnb', 'accurate_online', 'live', %s, '', %s, 'https://custom.accurate.example/api', 'admin_keuangan')
+            ON CONFLICT (company_id, entity_id, provider) DO UPDATE SET
+                mode = 'live',
+                access_token_enc = EXCLUDED.access_token_enc,
+                session_id_enc = EXCLUDED.session_id_enc,
+                api_base_url = EXCLUDED.api_base_url
+            """,
+            (COMPANY_ID, encrypt_secret("db-live-token-xyz"), encrypt_secret("db-session-99")),
+        )
+        conn.execute(
+            """
+            INSERT INTO actuals_data_sources (id, company_id, entity_id, source_type, profile_name, connection_status, updated_by)
+            VALUES ('src_live_acc_test', %s, 'bu_01_fnb', 'accurate_online', 'Accurate Live DB', 'active', 'admin_keuangan')
+            ON CONFLICT (company_id, entity_id) DO UPDATE SET
+                source_type = 'accurate_online',
+                connection_status = 'active'
+            """,
+            (COMPANY_ID,),
+        )
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        with transaction(api_env["pg_dsn"]) as conn:
+            res = run_erp_sync(
+                conn,
+                ROOT,
+                COMPANY_ID,
+                "bu_01_fnb",
+                {"source_type": "accurate_online", "action": "fetch_trial_balance", "period_id": "2026-10"},
+                "admin_keuangan",
+                http_client=mock_client,
+            )
+            assert res["synced"] is True
+            assert res["valid_row_count"] == 1
+            assert res["batch_id"]
+            assert seen_requests[0][0].startswith("https://custom.accurate.example/api/glaccount/trial-balance.do")
+            assert seen_requests[0][1] == "Bearer db-live-token-xyz"
+            assert seen_requests[0][2] == "db-session-99"
+
+            seen_requests.clear()
+            sync_out = trigger_manual_sync(
+                ROOT,
+                api_env["db"],
+                company_id=COMPANY_ID,
+                entity_id="bu_01_fnb",
+                actor="scheduler",
+                pg_conn=conn,
+                http_client=mock_client,
+            )
+            live_items = sync_out["details"]["live_sources"]
+            assert len(live_items) == 1
+            assert live_items[0]["period_id"] == expected_period
+            assert live_items[0]["batch_id"]
+            assert seen_requests[0][3]["start_date"] == f"{expected_period}-01"
+    finally:
+        mock_client.close()

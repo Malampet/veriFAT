@@ -16,7 +16,7 @@
 
 | Agen *Runtime* | Peran | *Skill* Wajib |
 | :--- | :--- | :--- |
-| **`agent-orchestra`** | Mengelola percakapan WA dan permintaan ringkasan Web agar maksud, memori 3 sampai 5 giliran per `user_id`, keamanan OWASP, dan keluaran seragam antar-pengguna. | `verifat-orchestra-router`, `verifat-output-standardizer`, `verifat-session-memory-guard`, `verifat-consistency-eval`, `llm-security`, `chief-of-staff` |
+| **`agent-orchestra`** | Otomatis menjadi nahkoda percakapan WA dan perintah Web (`/api/v1/bot/command`): klasifikasi maksud 2 lapis, memori 3 sampai 5 giliran per `(user_id, company_id)`, keamanan OWASP, kendali terpandu sumber data/tutup buku, dan keluaran seragam antar-pengguna. | `verifat-orchestra-router`, `verifat-output-standardizer`, `verifat-session-memory-guard`, `verifat-consistency-eval`, `llm-security`, `chief-of-staff` |
 | **`agent-finance`** | Memeriksa angka, RBAC per unit/perusahaan, PII (*fail-closed*), isolasi proses & pengingat per `entity_id`, cek kesehatan data, eliminasi grup, dan Gerbang Promosi. | `finance-supervisor-core`, `group-consolidation-core`, `verifat-continuous-learning`, `verifat-strategic-compact` |
 | **`verifat-bot Core` / `fpa-reporting-agent`** | Menjalankan analitik `Decimal`, Kartu Ringkasan Konteks Web, Laporan Resmi 6 bab terkunci permanen, 5 aturan pengingat AP/AR/Kas/Lonjakan, dan audit angka terhadap JSON sumber. | `fpa-analytical-forecasting-core`, `fpa-reporting-core`, `verifat-iterative-retrieval`, `humanizer-indonesia` |
 | ***Ephemeral Worker* (per `entity_id`)** | Pekerja terisolasi sekali pakai per unit bisnis saat memproses multi-entitas agar parameter sektor, profil pendorong, dan data buku besar tidak bercampur lintas entitas. | Mengikuti *skill* yang didelegasikan `agent-finance` secara asiklik (DAG) |
@@ -35,8 +35,9 @@
 
 1. **[docs/sot/PRD.md](docs/sot/PRD.md):** Ringkasan produk, pengguna, 6 fitur inti, ruang lingkup, dan kriteria selesai.
 2. **[docs/sot/DESIGN_SYSTEM.md](docs/sot/DESIGN_SYSTEM.md) / [DESIGN.md](DESIGN.md):** Palet Mercury, tipografi `Sora` + `Public Sans`, spasi, radius, komponen, *states*, responsif, dan cetak A4.
-3. **[docs/sot/ARCHITECTURE.md](docs/sot/ARCHITECTURE.md) / [verifat_architecture_blueprint.html](verifat_architecture_blueprint.html):** Alur 4 tahap, *stack*, 11 migrasi PG16, 9 tabel DuckDB, 11 `engine/`, keamanan, dan *failure handling*.
-4. **[web/contracts/openapi.yaml](web/contracts/openapi.yaml) & [agent/skills/INDEX.md](agent/skills/INDEX.md):** Kontrak API 1:1 dan 7 *skill* inti FAT.
+3. **[docs/sot/ARCHITECTURE.md](docs/sot/ARCHITECTURE.md) / [verifat_architecture_blueprint.html](verifat_architecture_blueprint.html):** Alur 4 tahap, *stack*, 12 migrasi PG16, 9 tabel DuckDB, 11 `engine/`, keamanan, dan *failure handling*.
+4. **[web/contracts/openapi.yaml](web/contracts/openapi.yaml) & [agent/skills/INDEX.md](agent/skills/INDEX.md):** Kontrak API 1:1 dan 14 *skill* mandiri lokal untuk 3 agen utama.
+5. **[README.md](README.md) & [docs/sot/PANDUAN_SUMBER_DATA_LIVE.md](docs/sot/PANDUAN_SUMBER_DATA_LIVE.md):** Tata cara pengaturan dari nol, SOP unggah manual/spreadsheet daring privat/OAuth ERP, serta ringkasan *Do & Don't* tiap agen.
 
 ---
 
@@ -61,10 +62,10 @@
 8. `GOVERNANCE_AND_LEARNING_REVIEW`: Tinjauan *instinct* per `company_id` dan Gerbang Promosi Perubahan.
 
 ### Prosedur Aktivasi bagi Agen Baru pada Perusahaan Baru
-1. Baca [docs/sot/README.md](docs/sot/README.md), berkas ini, dan [agent/skills/INDEX.md](agent/skills/INDEX.md), lalu jalankan `pytest tests -v`.
+1. Baca [README.md](README.md), [docs/sot/README.md](docs/sot/README.md), berkas ini, dan [agent/skills/INDEX.md](agent/skills/INDEX.md), lalu jalankan `pytest tests/test_package_integrity.py -v`.
 2. Jalankan inisialisasi mandiri perusahaan baru melalui `POST /api/v1/onboarding/bootstrap` (atau salin templat dari `config/templates/` ke `config/entities/<entity_id>/` dan `config/group/`); data demo terisolasi pada `fixtures/demo/config/`.
 3. Validasi seluruh konfigurasi menggunakan `python tools/validate_phase1_contracts.py`.
-4. Inisialisasi DuckDB dari `db/schema_verifat_history.sql` dan muat data aktual lewat `engine/duckdb_loader.py` atau unggah `CSV`/Excel pada veriFAT Web.
+4. Inisialisasi DuckDB dari `db/schema_verifat_history.sql`, lalu pasok data aktual melalui unggah `CSV`/`.xlsx`, spreadsheet daring privat (`google_sheets_live`), folder sinkronisasi lokal (`local_folder_sync`), atau OAuth 2.0 ERP (`Accurate Online`/`Mekari Jurnal`) sesuai [docs/sot/PANDUAN_SUMBER_DATA_LIVE.md](docs/sot/PANDUAN_SUMBER_DATA_LIVE.md) dan [web/README.md](web/README.md).
 5. Jalankan PostgreSQL 16, veriFAT Web, dan gateway WhatsApp sesuai `web/README.md` dan `web/infra/docker-compose.yml`.
 
 ---

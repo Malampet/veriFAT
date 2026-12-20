@@ -16,9 +16,9 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
-from web.backend.api.deps import AppContext, get_context
-from web.backend.api.schemas import WhatsappIncomingRequest
-from web.backend.services.auth import resolve_operator
+from web.backend.api.deps import AppContext, get_context, require_operator
+from web.backend.api.schemas import BotCommandRequest, WhatsappIncomingRequest
+from web.backend.services.auth import Operator, resolve_operator
 from web.backend.services.bot_ai.orchestra import (
     handle_incoming_message,
     resolve_operator_by_whatsapp,
@@ -76,6 +76,26 @@ def _extract_gowa_message_text(payload: dict[str, Any]) -> str:
         elif isinstance(block, str) and block.strip():
             return block.strip()
     return ""
+
+
+@router.post("/command")
+def bot_command(
+    body: BotCommandRequest,
+    operator: Annotated[Operator, Depends(require_operator)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    """Pintu komando Web terpandu melalui agent-orchestra -> agent-finance -> layanan deterministik."""
+    with ctx.pool.transaction() as conn:
+        return handle_incoming_message(
+            conn,
+            ctx.root,
+            ctx.db_path,
+            operator=operator,
+            message=body.message,
+            channel="web",
+            entity_hint=body.entity_id,
+            period_hint=body.period_id,
+        )
 
 
 @router.post("/whatsapp/incoming")

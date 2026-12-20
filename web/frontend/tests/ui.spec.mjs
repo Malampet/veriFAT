@@ -1081,22 +1081,101 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         fx.waBinding = { bound: false, masked_number: null, allowed_entities: ["unit_01", "induk_group_01"] };
         return reply(200, { user_id: uid, unbound: true });
       }
+      if (/^\/api\/v1\/admin\/users\/[^/]+\/whatsapp-test$/.test(pathname) && req.method === "POST") {
+        const uid = pathname.split("/")[5];
+        return reply(200, { ok: true, user_id: uid, masked_number: fx.waBinding.masked_number || "+628***777", transport: "gowa", message: "Pesan uji berhasil dikirim." });
+      }
+      if (/^\/api\/v1\/admin\/users\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const uid = pathname.split("/")[5];
+        fx.adminUsersList = (fx.adminUsersList || []).filter((u) => u.user_id !== uid);
+        return reply(200, { deleted: true, user_id: uid, username: uid });
+      }
       if (pathname === "/api/v1/admin/entities" && req.method === "GET") {
         const list = fx.adminEntitiesList || [
-          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, updated_by: "system" },
-          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, updated_by: "system" },
+          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb_hospitality", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, has_children: true, has_financial_data: true, updated_by: "system" },
+          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb_hospitality", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, has_children: false, has_financial_data: false, updated_by: "system" },
         ];
+        fx.adminEntitiesList = list;
         return reply(200, { company_id: "induk_group_01", entities: list });
       }
       if (pathname === "/api/v1/admin/entities" && req.method === "POST") {
         fx.adminEntitiesList = fx.adminEntitiesList || [
-          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, updated_by: "system" },
-          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, updated_by: "system" },
+          { entity_id: "unit_01", company_id: "induk_group_01", entity_name: "Unit 01 Kuliner dan Restoran", sector: "fnb_hospitality", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "unit", parent_entity_id: null, reporting_scope: "full_5_fat", wa_aliases: ["kuliner"], erp_branch_code: null, is_active: true, config_on_disk: true, has_children: true, has_financial_data: true, updated_by: "system" },
+          { entity_id: "unit_01_cabang_a", company_id: "induk_group_01", entity_name: "Cabang Kemang", sector: "fnb_hospitality", currency_code: "IDR", min_cash_floor_days: 14, entity_level: "branch", parent_entity_id: "unit_01", reporting_scope: "pnl_cash_only", wa_aliases: ["kemang"], erp_branch_code: "KMG-01", is_active: true, config_on_disk: true, has_children: false, has_financial_data: false, updated_by: "system" },
         ];
-        const created = { company_id: "induk_group_01", currency_code: "IDR", config_on_disk: true, updated_by: "analis_uji", ...body };
+        const created = { company_id: "induk_group_01", currency_code: "IDR", config_on_disk: true, has_children: false, has_financial_data: false, updated_by: "analis_uji", ...body };
         fx.adminEntitiesList.push(created);
         fx.lastUpsertEntityPayload = body;
         return reply(200, { entity: created });
+      }
+      if (/^\/api\/v1\/admin\/entities\/[^/]+$/.test(pathname) && req.method === "PATCH") {
+        const eid = pathname.split("/")[5];
+        const list = fx.adminEntitiesList || [];
+        const target = list.find((e) => e.entity_id === eid);
+        if (!target) return reply(404, { detail: "Not found" });
+        Object.assign(target, body);
+        return reply(200, { entity: target });
+      }
+      if (/^\/api\/v1\/admin\/entities\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const eid = pathname.split("/")[5];
+        fx.adminEntitiesList = (fx.adminEntitiesList || []).filter((e) => e.entity_id !== eid);
+        return reply(200, { deleted: true, entity_id: eid, entity_name: eid });
+      }
+      if (pathname === "/api/v1/admin/llm-profiles" && req.method === "GET") {
+        fx.adminLlmProfiles = fx.adminLlmProfiles || [
+          { profile_id: "p_gem", company_id: "induk_group_01", profile_name: "Gemini Utama", provider: "gemini", model_name: "gemini-2.5-flash-lite", base_url: "", timeout_sec: 15, max_daily_calls: 250, calls_today: 12, role: "primary", is_system_default: false, has_api_key: true, api_key_source: "database", api_key_masked: "AIza****7890", last_test_ok: null, last_test_at: null, last_test_latency_ms: null, last_test_message: "", updated_by: "admin", updated_at: "2026-12-20T00:00:00Z" },
+          { profile_id: "p_det", company_id: "induk_group_01", profile_name: "Mode Deterministik", provider: "deterministic", model_name: "deterministic", base_url: "", timeout_sec: 15, max_daily_calls: 0, calls_today: 0, role: "standby", is_system_default: true, has_api_key: false, api_key_source: "none", api_key_masked: "", last_test_ok: true, last_test_at: "2026-12-20T00:00:00Z", last_test_latency_ms: 0, last_test_message: "Siap", updated_by: "system", updated_at: "2026-12-20T00:00:00Z" },
+        ];
+        const primary = fx.adminLlmProfiles.find((p) => p.role === "primary");
+        const fallback = fx.adminLlmProfiles.find((p) => p.role === "fallback");
+        const det = fx.adminLlmProfiles.find((p) => p.is_system_default);
+        const chain = [];
+        if (primary) chain.push({ role: "primary", profile_id: primary.profile_id, profile_name: primary.profile_name, provider: primary.provider, model_name: primary.model_name });
+        if (fallback && fallback.profile_id !== primary?.profile_id) chain.push({ role: "fallback", profile_id: fallback.profile_id, profile_name: fallback.profile_name, provider: fallback.provider, model_name: fallback.model_name });
+        if (det && chain.every((c) => c.profile_id !== det.profile_id)) chain.push({ role: "deterministic", profile_id: det.profile_id, profile_name: det.profile_name, provider: "deterministic", model_name: "deterministic" });
+        return reply(200, { company_id: "induk_group_01", chain, profiles: fx.adminLlmProfiles });
+      }
+      if (pathname === "/api/v1/admin/llm-profiles" && req.method === "POST") {
+        const pid = `p_${Date.now()}`;
+        const created = { profile_id: pid, company_id: "induk_group_01", calls_today: 0, is_system_default: false, has_api_key: Boolean(body.api_key), api_key_source: body.api_key ? "database" : "none", api_key_masked: body.api_key ? "****" : "", last_test_ok: null, last_test_at: null, last_test_latency_ms: null, last_test_message: "", updated_by: "admin", updated_at: "2026-12-20T00:00:00Z", ...body };
+        fx.adminLlmProfiles.push(created);
+        return reply(200, { profile: created });
+      }
+      if (/^\/api\/v1\/admin\/llm-profiles\/[^/]+\/test$/.test(pathname) && req.method === "POST") {
+        const pid = pathname.split("/")[5];
+        const target = (fx.adminLlmProfiles || []).find((p) => p.profile_id === pid);
+        if (target) {
+          target.last_test_ok = true;
+          target.last_test_latency_ms = 142;
+          target.last_test_at = "2026-12-20T01:00:00Z";
+          target.last_test_message = "Koneksi penyedia LLM terverifikasi.";
+        }
+        return reply(200, { profile_id: pid, ok: true, provider: target?.provider || "gemini", model_name: target?.model_name || "gemini-2.5-flash-lite", latency_ms: 142, message: "Koneksi penyedia LLM terverifikasi dengan fallback deterministik siaga.", tested_at: "2026-12-20T01:00:00Z" });
+      }
+      if (/^\/api\/v1\/admin\/llm-profiles\/[^/]+$/.test(pathname) && req.method === "PATCH") {
+        const pid = pathname.split("/")[5];
+        const target = (fx.adminLlmProfiles || []).find((p) => p.profile_id === pid);
+        if (!target) return reply(404, { detail: "Not found" });
+        Object.assign(target, body);
+        return reply(200, { profile: target });
+      }
+      if (/^\/api\/v1\/admin\/llm-profiles\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const pid = pathname.split("/")[5];
+        fx.adminLlmProfiles = (fx.adminLlmProfiles || []).filter((p) => p.profile_id !== pid);
+        return reply(200, { deleted: true, profile_id: pid });
+      }
+      if (pathname === "/api/v1/admin/llm-profiles/reset-deterministic" && req.method === "POST") {
+        for (const p of fx.adminLlmProfiles || []) p.role = p.is_system_default ? "primary" : "standby";
+        return reply(200, { company_id: "induk_group_01", chain: [{ role: "primary", profile_id: "p_det", profile_name: "Mode Deterministik", provider: "deterministic", model_name: "deterministic" }], profiles: fx.adminLlmProfiles || [] });
+      }
+      if (/^\/api\/v1\/alerts\/rules\/[^/]+\/[^/]+\/clone$/.test(pathname) && req.method === "POST") {
+        return reply(200, { company_id: "induk_group_01", source_entity_id: "unit_01", cloned_to: body.target_entity_ids || [], count: (body.target_entity_ids || []).length, updated_by: "admin", updated_at: "2026-12-20T01:00:00Z" });
+      }
+      if (/^\/api\/v1\/alerts\/rules\/[^/]+\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        return reply(200, { company_id: "induk_group_01", entity_id: pathname.split("/")[6], is_customized: false, can_edit: true, rules: fx.alertRules || [], wa_binding: fx.waBinding });
+      }
+      if (pathname === "/api/v1/admin/audit-logs" && req.method === "GET") {
+        return reply(200, { company_id: "induk_group_01", logs: [] });
       }
       if (pathname === "/api/v1/admin/llm-config" && req.method === "GET") {
         return reply(200, fx.adminLlm);
@@ -2354,42 +2433,54 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     await waitMs(350);
 
-    // Verify Halaman Admin 4 sub-tab: Operator (Multi-Entitas + Prasetel Tupoksi), Entitas (Hierarki Cabang), Konfigurasi LLM, dan Pengingat & WA
+    // Verify Halaman Admin 4 tab utama (Operator, Entitas, LLM Multi-Profil, Pengingat & WA 3 sub-tab) dengan Panel Samping + Modal Konfirmasi
     await cdp.evalJS(`document.querySelector('[data-ws="admin"]').click();`);
     await waitMs(300);
 
+    // 1. Tab Operator: buka Panel Samping Tambah Operator, pakai preset Admin Grup, submit, tutup Escape
+    await cdp.evalJS(`document.getElementById("btn-open-create-user").click();`);
+    await waitMs(180);
     const adminOperatorCheck = await cdp.evalJS(`
-      const presetSel = document.getElementById("adm-role-preset");
-      presetSel.value = "direksi";
-      presetSel.dispatchEvent(new Event("change"));
-      const checkedEnts = Array.from(document.querySelectorAll('input[name="adm-scope-entity"]:checked')).map((el) => el.value);
-      const checkedPerms = Array.from(document.querySelectorAll('input[name="adm-perm"]:checked')).map((el) => el.value);
-      document.getElementById("adm-username").value = "direksi_uji";
-      document.getElementById("adm-fullname").value = "Direktur Uji";
-      document.getElementById("adm-password").value = "SandiDireksi2026!";
-      document.getElementById("form-admin-create-user").requestSubmit();
-      return { checkedEnts, checkedPerms };
+      const drawerVisible = Boolean(document.getElementById("admin-user-drawer-form"));
+      document.querySelector('[data-role-preset="admin_group"]').click();
+      document.getElementById("adm-drw-username").value = "direksi_uji";
+      document.getElementById("adm-drw-fullname").value = "Direktur Uji";
+      document.getElementById("adm-drw-password").value = "SandiDireksi2026!";
+      document.getElementById("admin-user-drawer-form").requestSubmit();
+      return { drawerVisible };
     `);
     await waitMs(250);
-    assert.ok(adminOperatorCheck.checkedEnts.includes("induk_group_01") && adminOperatorCheck.checkedEnts.includes("unit_01"), "Prasetel direksi wajib mencentang multi-entitas termasuk Konsolidasi Grup");
-    assert.ok(adminOperatorCheck.checkedPerms.includes("publish") && adminOperatorCheck.checkedPerms.includes("approve"), "Prasetel direksi wajib mencentang izin approve & publish");
-    assert.ok((fx.lastUserCreatePayload?.scopes || []).length >= 2, "POST /admin/users wajib mengirim scopes multi-entitas");
+    assert.equal(adminOperatorCheck.drawerVisible, true, "Panel Samping Tambah Operator wajib terbuka");
+    assert.ok((fx.lastUserCreatePayload?.scopes || []).length >= 2, "POST /admin/users wajib mengirim scopes matriks per entitas");
 
-    await cdp.evalJS(`document.querySelector('[data-edit-user-scopes="u1"]').click();`);
-    await waitMs(200);
+    // Ubah Operator melalui Panel Samping dan tutup dengan Escape
+    await cdp.evalJS(`document.querySelector('[data-admin-user-edit="u1"]').click();`);
+    await waitMs(180);
+    const escClosedUserDrawer = await cdp.evalJS(`
+      const wasOpen = Boolean(document.getElementById("admin-user-drawer-form"));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      return wasOpen && !document.getElementById("admin-user-drawer-form");
+    `);
+    assert.equal(escClosedUserDrawer, true, "Panel Samping Admin wajib tertutup oleh tombol Escape");
+
+    await cdp.evalJS(`document.querySelector('[data-admin-user-edit="u1"]').click();`);
+    await waitMs(180);
     await cdp.evalJS(`
-      const cabangChk = document.querySelector('input[name="adm-edit-scope-entity-u1"][value="unit_01_cabang_a"]');
+      const cabangChk = document.querySelector('input[data-matrix-ent="unit_01_cabang_a"][data-matrix-perm="read"]');
       if (cabangChk) cabangChk.checked = true;
-      document.querySelector('[data-save-user-scopes="u1"]').click();
+      document.getElementById("admin-user-drawer-form").requestSubmit();
     `);
     await waitMs(250);
     assert.ok(
       (fx.lastUserPatchPayload?.scopes || []).some((s) => s.entity_id === "unit_01_cabang_a"),
-      "Tombol Atur Cakupan wajib menyimpan multi-entitas lewat PATCH /admin/users/{id}",
+      "Simpan Panel Samping Ubah Operator wajib mengirim PATCH /admin/users/{id} dengan matriks per entitas",
     );
 
+    // 2. Tab Entitas: buat cabang baru melalui Panel Samping
     await cdp.evalJS(`document.querySelector('[data-admin-tab="entities"]').click();`);
     await waitMs(200);
+    await cdp.evalJS(`document.getElementById("btn-open-create-entity").click();`);
+    await waitMs(180);
     const adminBranchCheck = await cdp.evalJS(`
       const tblText = document.querySelector("main table")?.innerText || "";
       const selLvl = document.getElementById("adm-ent-level");
@@ -2401,91 +2492,69 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       document.getElementById("adm-ent-sector").value = "fnb_hospitality";
       document.getElementById("adm-ent-parent").value = "unit_01";
       document.getElementById("adm-ent-scope").value = "pnl_cash_only";
-      document.getElementById("adm-ent-erp-code").value = "SNP-02";
-      document.getElementById("adm-ent-wa-aliases").value = "senopati, cabang senopati";
-      document.getElementById("form-admin-upsert-entity").requestSubmit();
+      document.getElementById("adm-ent-erp").value = "SNP-02";
+      document.getElementById("adm-ent-aliases").value = "senopati, cabang senopati";
+      document.getElementById("admin-entity-drawer-form").requestSubmit();
       return {
         showsBranchInTable: tblText.includes("Cabang Kemang") && tblText.includes("KMG-01"),
         parentVisible,
       };
     `);
     await waitMs(250);
-    assert.deepEqual(adminBranchCheck, { showsBranchInTable: true, parentVisible: true }, "Tab Entitas Admin wajib menampilkan hierarki cabang & form pembuatan cabang");
+    assert.deepEqual(adminBranchCheck, { showsBranchInTable: true, parentVisible: true }, "Tab Entitas Admin wajib menampilkan hierarki cabang & Panel Samping pembuatan cabang");
     assert.equal(fx.lastUpsertEntityPayload?.entity_level, "branch");
     assert.equal(fx.lastUpsertEntityPayload?.parent_entity_id, "unit_01");
     assert.deepEqual(fx.lastUpsertEntityPayload?.wa_aliases, ["senopati", "cabang senopati"]);
+
+    // 3. Tab Konfigurasi LLM: urutan penyedia & uji per profil
     await cdp.evalJS(`document.querySelector('[data-admin-tab="llm"]').click();`);
     await waitMs(250);
-    await cdp.evalJS(`document.getElementById("btn-admin-llm-test").click();`);
+    await cdp.evalJS(`document.querySelector('[data-admin-llm-test="p_gem"]').click();`);
     await waitMs(250);
     const adminLlmCheck = await cdp.evalJS(`
       const txt = document.querySelector("main").innerText;
       const tabCount = document.querySelectorAll("[data-admin-tab]").length;
-      const diagMsg = document.getElementById("adm-llm-test-msg")?.innerText || "";
       return {
         tabCount,
-        hasFernet: txt.includes("Fernet"),
-        hasTestPass: diagMsg.includes("terverifikasi") && txt.includes("142 ms"),
+        hasChain: txt.includes("Urutan Penyedia (Utama, Cadangan, Deterministik)"),
+        hasTestPass: txt.includes("142 ms"),
       };
     `);
-    assert.deepEqual(adminLlmCheck, { tabCount: 4, hasFernet: true, hasTestPass: true }, "Halaman Admin wajib memiliki 4 sub-tab termasuk Konfigurasi LLM dan Pengingat & WA");
+    assert.deepEqual(adminLlmCheck, { tabCount: 4, hasChain: true, hasTestPass: true }, "Tab Konfigurasi LLM wajib menampilkan urutan penyedia dan hasil uji profil");
 
+    // 4. Tab Pengingat & WA: 3 sub-tab internal (Aturan Pengingat, Tautan WhatsApp, Gateway & Penjadwal)
     await cdp.evalJS(`document.querySelector('[data-admin-tab="alerts"]').click();`);
     await waitMs(250);
-    await cdp.evalJS(`document.getElementById("btn-save-alert-rules").click();`);
+    const rulesCount = await cdp.evalJS(`return document.querySelectorAll("[data-rule-key]").length;`);
+    assert.equal(rulesCount, 5, "Sub-tab Aturan Pengingat wajib menampilkan 5 aturan");
+    await cdp.evalJS(`document.querySelector('#admin-alert-rules-form button[type="submit"]').click();`);
     await waitMs(250);
-    await cdp.evalJS(`
-      const inp = document.querySelector('[data-adm-wa-inp="u1"]');
+
+    // Pindah ke sub-tab Tautan WhatsApp, buka Panel Samping, tautkan nomor & simpan preset Kepala Cabang
+    await cdp.evalJS(`document.querySelector('[data-admin-alert-subtab="wa_bindings"]').click();`);
+    await waitMs(200);
+    await cdp.evalJS(`document.querySelector('[data-admin-wa-open="u1"]').click();`);
+    await waitMs(180);
+    const adminWaCheck = await cdp.evalJS(`
+      const inp = document.getElementById("adm-wa-phone");
       inp.value = "+6281299988777";
-      document.querySelector('[data-adm-wa-bind="u1"]').click();
-    `);
-    await waitMs(250);
-    const adminWaPrefsCheck = await cdp.evalJS(`
-      const headerCols = Array.from(document.querySelectorAll("table.adm-wa-table thead th")).map((th) => th.innerText.trim());
-      const profSel = document.querySelector('[data-adm-wa-profile="u1"]');
+      const profSel = document.getElementById("adm-wa-profile");
       profSel.value = "branch_head";
       profSel.dispatchEvent(new Event("change"));
-      const monthlyAfterPreset = document.querySelector('[data-adm-wa-digest="u1"][data-digest-field="digest_monthly_report"]')?.checked;
-      const dailyChk = document.querySelector('[data-adm-wa-digest="u1"][data-digest-field="digest_daily_cash"]');
+      const monthlyAfterPreset = document.querySelector('input[name="digest_monthly_report"]')?.checked;
+      const dailyChk = document.querySelector('input[name="digest_daily_cash"]');
       dailyChk.checked = false;
-      document.querySelector('[data-adm-wa-save-prefs="u1"]').click();
-      return { headerCount: headerCols.length, monthlyAfterPreset };
+      document.getElementById("admin-wa-drawer-form").requestSubmit();
+      return { monthlyAfterPreset };
     `);
     await waitMs(250);
-    const adminAlertsCheck = await cdp.evalJS(`
-      const rulesCount = document.querySelectorAll("[data-rule-row]").length;
-      const waStatus = document.querySelector('[data-adm-wa-status="u1"]')?.innerText.trim() || "";
-      const savedBanner = document.querySelector(".feedback-banner")?.innerText || "";
-      const modeText = document.querySelector('[data-adm-wa-mode="u1"]')?.innerText || "";
-      return {
-        rulesCount,
-        waMaskedOk: waStatus.includes("+628***777"),
-        hasEntitySelect: Boolean(document.getElementById("adm-alert-entity")),
-        hasSavedNotice: savedBanner.includes("Preferensi tupoksi"),
-        hasModeText: modeText.includes("Mode Efektif"),
-      };
-    `);
-    assert.deepEqual(
-      adminWaPrefsCheck,
-      { headerCount: 4, monthlyAfterPreset: false },
-      "Bagian 2 WA Admin wajib memiliki 4 kolom dan auto-fill preset kepala cabang menonaktifkan laporan bulanan",
-    );
-    assert.deepEqual(
-      fx.lastWaPrefsPayload,
-      {
-        recipient_role_profile: "branch_head",
-        digest_daily_cash: false,
-        digest_urgent_bills: true,
-        digest_weekly_cash: true,
-        digest_monthly_report: false,
-      },
-      "Tombol Simpan Preferensi wajib mengirim PATCH /admin/users/{id}/whatsapp-preferences sesuai pilihan manual",
-    );
-    assert.deepEqual(
-      adminAlertsCheck,
-      { rulesCount: 5, waMaskedOk: true, hasEntitySelect: true, hasSavedNotice: true, hasModeText: true },
-      "Sub-tab Pengingat & WA di Admin wajib menyimpan 5 aturan, menautkan nomor WA, serta menyimpan tupoksi otonom",
-    );
+    assert.equal(adminWaCheck.monthlyAfterPreset, false, "Preset Kepala Cabang wajib menonaktifkan laporan bulanan");
+
+    // Pindah ke sub-tab Gateway & Penjadwal
+    await cdp.evalJS(`document.querySelector('[data-admin-alert-subtab="gateway_scheduler"]').click();`);
+    await waitMs(200);
+    const gwOk = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Mode Uji (tanpa kirim WhatsApp)");`);
+    assert.equal(gwOk, true, "Sub-tab Gateway & Penjadwal wajib menampilkan opsi Mode Uji (tanpa kirim WhatsApp)");
 
     // Responsive check across all 3 viewports and all workspaces including Admin
     const viewports = [

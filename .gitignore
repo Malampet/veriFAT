@@ -19,3 +19,11 @@ reports/**
 .hyperresearch/
 research/
 web/frontend/prototypes/
+config/entities/**
+!config/entities/
+!config/entities/.gitkeep
+config/group/**
+!config/group/
+!config/group/.gitkeep
+log/
+*.log

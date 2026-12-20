@@ -14,6 +14,7 @@ import duckdb
 from engine import ZERO_DECIMAL, format_money, quantize_money
 from engine.whatsapp_outbound import MONTH_NAMES_ID
 from engine.whatsapp_outbound import _format_idr as _engine_format_idr
+from web.backend.services.admin_audit import record_admin_audit
 from web.backend.services.auth import Operator
 from web.backend.services.bot_ai.llm_provider import generate_audited_text
 from web.backend.services.bot_ai.report_formatter import build_report_reply
@@ -328,6 +329,7 @@ def save_alert_rules(
     rules: list[dict[str, Any]],
     *,
     actor: str,
+    actor_user_id: str | None = None,
 ) -> dict[str, Any]:
     valid_keys = {item["rule_key"] for item in DEFAULT_ALERT_RULES}
     for rule in rules:
@@ -368,10 +370,108 @@ def save_alert_rules(
                 actor,
             ),
         )
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="alert_rule",
+        resource_id=entity_id,
+        action="update",
+        summary=f"Menyimpan {len(rules)} aturan pengingat untuk entitas {entity_id}.",
+        metadata={"rule_count": len(rules)},
+    )
     return {
         "company_id": company_id,
         "entity_id": entity_id,
+        "is_customized": True,
         "rules": get_alert_rules(conn, company_id, entity_id),
+        "updated_by": actor,
+        "updated_at": utc_now_iso(),
+    }
+
+
+def has_custom_alert_rules(conn: Any, company_id: str, entity_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM alert_rule_configs WHERE company_id = %s AND entity_id = %s LIMIT 1",
+        (company_id, entity_id),
+    ).fetchone()
+    return bool(row)
+
+
+def reset_alert_rules(
+    conn: Any,
+    company_id: str,
+    entity_id: str,
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    conn.execute(
+        "DELETE FROM alert_rule_configs WHERE company_id = %s AND entity_id = %s",
+        (company_id, entity_id),
+    )
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="alert_rule",
+        resource_id=entity_id,
+        action="reset",
+        summary=f"Mengembalikan aturan pengingat entitas {entity_id} ke bawaan sistem.",
+        metadata={},
+    )
+    return {
+        "company_id": company_id,
+        "entity_id": entity_id,
+        "is_customized": False,
+        "rules": get_alert_rules(conn, company_id, entity_id),
+        "updated_by": actor,
+        "updated_at": utc_now_iso(),
+    }
+
+
+def clone_alert_rules(
+    conn: Any,
+    company_id: str,
+    source_entity_id: str,
+    target_entity_ids: list[str],
+    *,
+    actor: str,
+    actor_user_id: str | None = None,
+) -> dict[str, Any]:
+    source_rules = get_alert_rules(conn, company_id, source_entity_id)
+    cleaned_targets = list(
+        dict.fromkeys(str(t).strip() for t in target_entity_ids if str(t).strip() and str(t).strip() != source_entity_id)
+    )
+    if not cleaned_targets:
+        raise ValueError("Pilih minimal satu entitas sasaran yang berbeda dari entitas sumber.")
+    for target_id in cleaned_targets:
+        save_alert_rules(
+            conn,
+            company_id,
+            target_id,
+            source_rules,
+            actor=actor,
+            actor_user_id=actor_user_id,
+        )
+    record_admin_audit(
+        conn,
+        company_id=company_id,
+        actor_user_id=actor_user_id,
+        actor_username=actor,
+        resource_type="alert_rule",
+        resource_id=source_entity_id,
+        action="clone",
+        summary=f"Menyalin aturan pengingat dari {source_entity_id} ke {len(cleaned_targets)} entitas.",
+        metadata={"targets": cleaned_targets},
+    )
+    return {
+        "company_id": company_id,
+        "source_entity_id": source_entity_id,
+        "cloned_to": cleaned_targets,
+        "count": len(cleaned_targets),
         "updated_by": actor,
         "updated_at": utc_now_iso(),
     }

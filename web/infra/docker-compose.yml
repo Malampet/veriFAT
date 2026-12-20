@@ -77,9 +77,12 @@ services:
       GOWA_BASIC_AUTH_USER: ${GOWA_BASIC_AUTH_USER:-fat_finance}
       GOWA_BASIC_AUTH_PASSWORD: ${GOWA_BASIC_AUTH_PASSWORD:-}
       GOWA_WEBHOOK_SECRET: ${GOWA_WEBHOOK_SECRET:-}
-      GOWA_DEVICE_ID: ${GOWA_DEVICE_ID:-mahkota-finance}
+      GOWA_DEVICE_ID: ${GOWA_DEVICE_ID:-verifat-bot}
     volumes:
       - verifat_duckdb_data:/app/state/analytics
+      - verifat_sync_inbox:/app/state/sync_inbox
+      - verifat_config_entities:/app/config/entities
+      - verifat_config_group:/app/config/group
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/v1/auth/demo-status', timeout=3)\""]
       interval: 10s
@@ -90,4 +93,7 @@ services:
 volumes:
   verifat_pg_data:
   verifat_duckdb_data:
+  verifat_sync_inbox:
+  verifat_config_entities:
+  verifat_config_group:
   verifat_gowa_data:
