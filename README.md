@@ -6,7 +6,7 @@
 **Indeks 14 *Skill* Mandiri:** [agent/skills/INDEX.md](agent/skills/INDEX.md)  
 **Panduan Web Terperinci:** [web/README.md](web/README.md)  
 **Panduan Sumber Data Live & Penjadwal WIB:** [docs/sot/PANDUAN_SUMBER_DATA_LIVE.md](docs/sot/PANDUAN_SUMBER_DATA_LIVE.md)  
-**Blueprint Internal:** [verifat_architecture_blueprint.html](verifat_architecture_blueprint.html) | **Blueprint Publik:** [verifat_blueprint_publik.html](verifat_blueprint_publik.html)
+**Flow App:** [flow_app.html](flow_app.html)
 
 ---
 

@@ -27,3 +27,4 @@ config/group/**
 !config/group/.gitkeep
 log/
 *.log
+verifat_architecture_blueprint.html

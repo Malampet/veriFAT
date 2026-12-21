@@ -2,7 +2,7 @@
 
 **Status:** `approved`  
 **Repositori:** `SOT_veriFAT_2`  
-**Rujukan:** [verifat_architecture_blueprint.html](../../verifat_architecture_blueprint.html) | [web/contracts/openapi.yaml](../../web/contracts/openapi.yaml)
+**Rujukan:** [flow_app.html](../../flow_app.html) | [web/contracts/openapi.yaml](../../web/contracts/openapi.yaml)
 
 ---
 

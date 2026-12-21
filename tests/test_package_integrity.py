@@ -82,27 +82,30 @@ def test_all_seven_skills_and_zero_dummy_or_secret_files() -> None:
             assert tp.name != ".env", f"Berkas rahasia .env terlacak Git: {item}"
             assert tp.suffix != ".duckdb", f"Basis data dummy terlacak Git: {item}"
             assert "storages" not in tp.parts, f"Sesi WA lokal terlacak Git: {item}"
+            assert tp.name != "verifat_architecture_blueprint.html", f"Blueprint internal terlacak Git: {item}"
 
 
 def test_blueprints_exist_no_em_en_dash_and_public_blueprint_protects_internal_ip() -> None:
     internal_bp = KIT_ROOT / "verifat_architecture_blueprint.html"
-    public_bp = KIT_ROOT / "verifat_blueprint_publik.html"
-    assert internal_bp.exists()
-    assert public_bp.exists()
+    flow_app = KIT_ROOT / "flow_app.html"
+    assert flow_app.exists()
 
-    internal_txt = internal_bp.read_text(encoding="utf-8")
-    public_txt = public_bp.read_text(encoding="utf-8")
+    public_txt = flow_app.read_text(encoding="utf-8")
+    assert "blueprint publik" not in public_txt.lower(), "flow_app.html tidak boleh memuat label blueprint publik."
 
-    # Larangan keras em/en dash pada kedua blueprint dan AGENTS.md
-    for label, txt in (
-        ("internal_bp", internal_txt),
-        ("public_bp", public_txt),
+    checks = [
+        ("flow_app", public_txt),
         ("AGENTS.md", (KIT_ROOT / "AGENTS.md").read_text(encoding="utf-8")),
-    ):
+    ]
+    if internal_bp.exists():
+        checks.append(("internal_bp", internal_bp.read_text(encoding="utf-8")))
+
+    # Larangan keras em/en dash pada dokumen alur aplikasi dan AGENTS.md
+    for label, txt in checks:
         assert "\u2014" not in txt, f"{label} mengandung em dash (U+2014)."
         assert "\u2013" not in txt, f"{label} mengandung en dash (U+2013)."
 
-    # Audit proteksi kekayaan intelektual pada blueprint publik (nol bocoran teknis internal)
+    # Audit proteksi kekayaan intelektual pada Flow App publik (nol bocoran teknis internal)
     forbidden_internal_terms = (
         ".py",
         ".schema.json",

@@ -1,7 +1,7 @@
 # Bot WhatsApp Hibrida LLM `veriFAT` (`verifat-bot`)
 
 **Status:** `pilot` / `prototype` (buku uji sintetis 3 unit, tanggal acuan `2026-12-06`, siap ditingkatkan ke DuckDB aktual pada Tahap 3)  
-**Rujukan Arsitektur:** [verifat_architecture_blueprint.html](../verifat_architecture_blueprint.html) | [AGENTS.md](../AGENTS.md)
+**Rujukan Arsitektur:** [flow_app.html](../flow_app.html) | [AGENTS.md](../AGENTS.md)
 
 Modul ini menyediakan bot WhatsApp dua arah berbasis GoWA untuk pemantauan harian, mingguan, rentang tanggal bebas, tagihan jatuh tempo, pembelian tempo, laporan bulanan, perbandingan periode, dan peringkat pemasok. Seluruh angka dihitung secara deterministik dengan `Decimal` di Python sehingga risiko angka karangan adalah 0%.
 

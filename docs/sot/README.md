@@ -20,7 +20,6 @@ Folder ini menyimpan tepat 4 dokumen inti produk, desain, arsitektur, dan pandua
 - Kontrak API 1:1 OpenAPI 3.1: [web/contracts/openapi.yaml](../../web/contracts/openapi.yaml)
 - Indeks 14 *Skill* Mandiri Lokal (3 Agen Utama): [agent/skills/INDEX.md](../../agent/skills/INDEX.md)
 - Panduan Pengaturan & Tupoksi Agen Terpadu: [README.md](../../README.md)
-- Blueprint Arsitektur Internal HTML: [verifat_architecture_blueprint.html](../../verifat_architecture_blueprint.html)
-- Blueprint Ringkasan Solusi Publik HTML: [verifat_blueprint_publik.html](../../verifat_blueprint_publik.html)
+- Flow App HTML: [flow_app.html](../../flow_app.html)
 - Gerbang Root Sinkron: [AGENTS.md](../../AGENTS.md) dan [DESIGN.md](../../DESIGN.md)
 - Panduan Sumber Data Live & Penjadwal WIB: [PANDUAN_SUMBER_DATA_LIVE.md](PANDUAN_SUMBER_DATA_LIVE.md)
