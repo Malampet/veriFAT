@@ -1,6 +1,5 @@
 # `SOT_veriFAT_2`: Panduan Pengaturan, Sumber Data, dan Tupoksi Agen `veriFAT`
 
-**Status:** `approved`  
 **Pusat 4 Dokumen SOT:** [docs/sot/README.md](docs/sot/README.md) (`PRD.md`, `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`, `AGENTS.md`)  
 **Piagam Agen & Aturan Kerja:** [AGENTS.md](AGENTS.md)  
 **Indeks 14 *Skill* Mandiri:** [agent/skills/INDEX.md](agent/skills/INDEX.md)  
