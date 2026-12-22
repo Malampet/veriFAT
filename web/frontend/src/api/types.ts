@@ -1766,12 +1766,21 @@ export interface AdminBotStatusResponse {
   message: string;
 }
 
+export interface AssistantCitationItem {
+  tool: string;
+  entity_id: string;
+  period_id: string;
+  label: string;
+  source_sha256: string | null;
+}
+
 export interface AssistantChatRequest {
   message: string;
   company_id: string;
   entity_id: string;
   cycle: Cycle;
   period_id: string;
+  reset_thread?: boolean;
 }
 
 export interface AssistantChatResponse {
@@ -1779,6 +1788,8 @@ export interface AssistantChatResponse {
   llm_mode: string;
   graph_used: string;
   tools_called: string[];
+  citations: AssistantCitationItem[];
+  entities_analyzed: string[];
   source_sha256: string | null;
   audit_status: string;
   entity_id: string;
@@ -1786,6 +1797,11 @@ export interface AssistantChatResponse {
   blocked: boolean;
   security_category: string | null;
   memory_turns_count: number;
+}
+
+export interface AssistantResetThreadResponse {
+  reset: boolean;
+  channel: string;
 }
 
 export interface AssistantMessageItem {
@@ -1798,11 +1814,24 @@ export interface AssistantMessageItem {
   llm_mode?: string;
   graph_used?: string;
   tools_called?: string[];
+  citations?: AssistantCitationItem[];
+  entities_analyzed?: string[];
   source_sha256?: string | null;
   audit_status?: string;
   blocked?: boolean;
   security_category?: string | null;
 }
+
+export type AssistantThreadEntry =
+  | ({ kind: "message" } & AssistantMessageItem)
+  | {
+      kind: "context_switch";
+      id: string;
+      entity_name: string;
+      entity_id: string;
+      period_label: string;
+      timestamp: string;
+    };
 
 export interface AnomalyInvestigationRequest {
   company_id: string;

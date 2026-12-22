@@ -22,6 +22,7 @@ from web.backend.services.bot_ai.graphs.investigation_graph import (
     run_investigation_graph,
 )
 from web.backend.services.bot_ai.graphs.tools import ToolRuntimeContext
+from web.backend.services.bot_ai.memory.store import reset_web_conversation_thread
 from web.backend.services.bot_ai.orchestra import handle_incoming_message
 
 router = APIRouter(prefix="/api/v1", tags=["Bot"])
@@ -70,6 +71,8 @@ def assistant_chat(
 
     try:
         with ctx.pool.transaction() as conn:
+            if body.reset_thread and not operator.is_demo:
+                reset_web_conversation_thread(conn, operator.user_id, operator.company_id)
             res = handle_incoming_message(
                 conn,
                 ctx.root,
@@ -99,6 +102,10 @@ def assistant_chat(
         "llm_mode": llm_mode,
         "graph_used": graph_used,
         "tools_called": list(res.get("tools_called") or []),
+        "citations": list(res.get("citations") or []),
+        "entities_analyzed": list(
+            res.get("entities_analyzed") or [str(canonical.get("entity_id") or body.entity_id)]
+        ),
         "source_sha256": res.get("source_sha256"),
         "audit_status": audit_status,
         "entity_id": str(canonical.get("entity_id") or body.entity_id),
@@ -107,6 +114,17 @@ def assistant_chat(
         "security_category": str(res.get("security_category") or "ok"),
         "memory_turns_count": int(res.get("memory_turns_count") or 0),
     }
+
+
+@router.post("/assistant/thread/reset")
+def reset_assistant_thread(
+    operator: Annotated[Operator, Depends(require_operator)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    if not operator.is_demo:
+        with ctx.pool.transaction() as conn:
+            reset_web_conversation_thread(conn, operator.user_id, operator.company_id)
+    return {"reset": True, "channel": "web"}
 
 
 @router.post("/analysis/investigate")

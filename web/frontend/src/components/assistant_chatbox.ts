@@ -1,4 +1,11 @@
-import type { ApprovalActionType, ApprovalDecision, ApprovalTicketItem, AssistantMessageItem } from "../api/types";
+import type {
+  ApprovalActionType,
+  ApprovalDecision,
+  ApprovalTicketItem,
+  AssistantCitationItem,
+  AssistantMessageItem,
+  AssistantThreadEntry,
+} from "../api/types";
 import type { AppState } from "../state";
 import { activeScope } from "../state";
 import { esc, fmtCycleLabel, fmtCyclePeriodLabel } from "../utils/format";
@@ -6,6 +13,8 @@ import { esc, fmtCycleLabel, fmtCyclePeriodLabel } from "../utils/format";
 export interface AssistantHandlers {
   onToggleAssistant: (open: boolean) => void;
   onSendAssistantMessage: (message: string) => Promise<void>;
+  onResetAssistantThread: () => Promise<void>;
+  onToggleAssistantCitation: (msgId: string) => void;
   onDecideApproval: (ticketCode: string, decision: ApprovalDecision, note: string) => Promise<void>;
 }
 
@@ -33,6 +42,8 @@ const TOOL_LABELS: Record<string, string> = {
   get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
   get_entity_context_packet: "Konteks Entitas",
   compute_financial_metrics: "Kalkulator Metrik Decimal",
+  compare_entities_metrics: "Bandingkan Antarunit",
+  get_multi_period_trend: "Tren Multi-Periode",
 };
 
 function toolLabel(raw: string): string {
@@ -43,7 +54,48 @@ function renderMultilineSafe(text: string): string {
   return esc(text).replace(/\n/g, "<br>");
 }
 
-function renderMessageRowHtml(msg: AssistantMessageItem): string {
+function renderCitationsHtml(
+  msgId: string,
+  citations: AssistantCitationItem[] | undefined,
+  isExpanded: boolean,
+): string {
+  if (!citations || citations.length === 0) return "";
+  const safeId = msgId.replace(/[^a-zA-Z0-9_-]/g, "-");
+  const panelHtml = isExpanded
+    ? `<div class="assistant-citation-panel" id="ast-cite-panel-${esc(safeId)}" role="region" aria-label="Rincian sumber bukti">
+        ${citations
+          .map((c) => {
+            const shaShort = c.source_sha256 ? c.source_sha256.slice(0, 8) : "";
+            return `
+              <div class="assistant-citation-item">
+                <div class="assistant-citation-item-top">
+                  <span class="assistant-citation-tool">${esc(toolLabel(c.tool))}</span>
+                  ${shaShort ? `<span class="assistant-citation-sha tabular">SHA-256: ${esc(shaShort)}</span>` : ""}
+                </div>
+                <div class="assistant-citation-meta tabular">${esc(c.entity_id)} | ${esc(c.period_id)}</div>
+                <div class="assistant-citation-label">${esc(c.label)}</div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>`
+    : "";
+
+  return `
+    <div class="assistant-citations-bar">
+      <button
+        type="button"
+        class="assistant-citation-toggle"
+        data-citation-toggle="${esc(msgId)}"
+        aria-expanded="${isExpanded}"
+        aria-controls="ast-cite-panel-${esc(safeId)}"
+      >Bukti (${citations.length})</button>
+    </div>
+    ${panelHtml}
+  `;
+}
+
+function renderMessageRowHtml(msg: AssistantMessageItem, citationExpanded: boolean): string {
   if (msg.role === "user") {
     return `
       <div class="assistant-msg is-user">
@@ -84,6 +136,7 @@ function renderMessageRowHtml(msg: AssistantMessageItem): string {
         </div>
         <div class="assistant-msg-copy tabular">${renderMultilineSafe(msg.text)}</div>
         ${toolsHtml}
+        ${renderCitationsHtml(msg.id, msg.citations, citationExpanded)}
         ${footnote}
       </div>
       <span class="assistant-msg-time">${esc(msg.timestamp)}</span>
@@ -179,10 +232,20 @@ function renderApprovalStripHtml(state: AppState): string {
   `;
 }
 
+function renderThreadEntryHtml(entry: AssistantThreadEntry, expandedCitationMsgId: string | null): string {
+  if (entry.kind === "context_switch") {
+    return `
+      <div class="assistant-context-divider" role="separator" data-ctx-switch="${esc(entry.id)}">
+        <span>Konteks layar beralih ke: <strong>${esc(entry.entity_name)}</strong> | <span class="tabular">${esc(entry.period_label)}</span></span>
+      </div>
+    `;
+  }
+  return renderMessageRowHtml(entry, expandedCitationMsgId === entry.id);
+}
+
 function renderMessagesInnerHtml(state: AppState): string {
   const entityName = activeScope(state)?.entity_name ?? state.entityId;
   const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
-  const history = state.assistantHistoryByEntity[state.entityId] ?? [];
 
   const welcomeHtml = `
     <div class="assistant-msg is-bot assistant-welcome">
@@ -196,7 +259,9 @@ function renderMessagesInnerHtml(state: AppState): string {
     </div>
   `;
 
-  const msgsHtml = history.map(renderMessageRowHtml).join("");
+  const msgsHtml = state.assistantThread
+    .map((entry) => renderThreadEntryHtml(entry, state.assistantExpandedCitationMsgId))
+    .join("");
   const loadingHtml = state.assistantSending ? renderLoadingStepTrackerHtml(state.assistantStepIndex) : "";
   const errHtml = state.assistantError
     ? `<div class="assistant-error-box" role="alert">${esc(state.assistantError)}</div>`
@@ -260,17 +325,26 @@ export function renderAssistantDockHtml(state: AppState): string {
               <p class="assistant-subtitle" id="assistant-subtitle">Analisis teraudit untuk unit aktif</p>
             </div>
           </div>
-          <button
-            type="button"
-            class="assistant-close-btn"
-            id="btn-assistant-close"
-            aria-label="Tutup panel asisten"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
+          <div class="assistant-head-actions">
+            <button
+              type="button"
+              class="assistant-new-thread-btn"
+              id="btn-assistant-new-thread"
+              aria-label="Mulai percakapan baru"
+              ${isSending ? 'disabled aria-busy="true"' : ""}
+            >Percakapan Baru</button>
+            <button
+              type="button"
+              class="assistant-close-btn"
+              id="btn-assistant-close"
+              aria-label="Tutup panel asisten"
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="assistant-context-bar assistant-stagger-2" id="assistant-context-bar" aria-label="Konteks laporan aktif">
@@ -325,7 +399,10 @@ export function renderAssistantDockHtml(state: AppState): string {
   `;
 }
 
-export function syncAssistantDockDom(state: AppState): boolean {
+export function syncAssistantDockDom(
+  state: AppState,
+  options?: { scrollBottom?: boolean },
+): boolean {
   const root = document.getElementById("assistant-dock-root");
   const launcher = document.getElementById("assistant-launcher") as HTMLButtonElement | null;
   const panel = document.getElementById("assistant-panel") as HTMLElement | null;
@@ -333,6 +410,7 @@ export function syncAssistantDockDom(state: AppState): boolean {
   const msgs = document.getElementById("assistant-messages");
   const input = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
   const sendBtn = document.getElementById("assistant-send-btn") as HTMLButtonElement | null;
+  const newThreadBtn = document.getElementById("btn-assistant-new-thread") as HTMLButtonElement | null;
   const hint = document.getElementById("assistant-composer-hint");
   if (!root || !launcher || !panel || !msgs || !input || !sendBtn || !hint) return false;
 
@@ -365,10 +443,20 @@ export function syncAssistantDockDom(state: AppState): boolean {
   }
 
   msgs.innerHTML = renderMessagesInnerHtml(state);
-  msgs.scrollTop = msgs.scrollHeight;
+  if (options?.scrollBottom !== false) {
+    msgs.scrollTop = msgs.scrollHeight;
+  }
 
   input.disabled = isSending;
   sendBtn.disabled = isSending;
+  if (newThreadBtn) {
+    newThreadBtn.disabled = isSending;
+    if (isSending) {
+      newThreadBtn.setAttribute("aria-busy", "true");
+    } else {
+      newThreadBtn.removeAttribute("aria-busy");
+    }
+  }
   sendBtn.textContent = isSending ? "Memproses..." : "Kirim";
   sendBtn.setAttribute("aria-label", isSending ? "Memproses pertanyaan" : "Kirim pertanyaan");
 
@@ -404,6 +492,7 @@ export function bindAssistantDock(
 ): void {
   const launcher = container.querySelector<HTMLButtonElement>("#assistant-launcher");
   const closeBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-close");
+  const newThreadBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-new-thread");
   const form = container.querySelector<HTMLFormElement>("#assistant-form");
   const input = container.querySelector<HTMLTextAreaElement>("#assistant-input");
 
@@ -413,6 +502,11 @@ export function bindAssistantDock(
 
   closeBtn?.addEventListener("click", () => {
     handlers.onToggleAssistant(false);
+  });
+
+  newThreadBtn?.addEventListener("click", () => {
+    if (state.assistantSending) return;
+    void handlers.onResetAssistantThread();
   });
 
   const submitCurrent = () => {
@@ -460,6 +554,13 @@ export function bindAssistantDock(
   });
 
   const msgs = container.querySelector<HTMLElement>("#assistant-messages");
+  msgs?.addEventListener("click", (ev) => {
+    const toggleBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-citation-toggle]");
+    if (!toggleBtn) return;
+    const msgId = toggleBtn.dataset.citationToggle;
+    if (!msgId) return;
+    handlers.onToggleAssistantCitation(msgId);
+  });
   if (msgs) {
     msgs.scrollTop = msgs.scrollHeight;
   }

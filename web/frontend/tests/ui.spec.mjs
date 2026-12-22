@@ -1253,6 +1253,10 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       if (pathname === "/api/v1/admin/llm-config/test" && req.method === "POST") {
         return reply(200, { ok: true, provider: body.provider || fx.adminLlm.provider, model_name: body.model_name || fx.adminLlm.model_name, latency_ms: 142, message: "Koneksi penyedia LLM terverifikasi dengan fallback deterministik siaga." });
       }
+      if (pathname === "/api/v1/assistant/thread/reset" && req.method === "POST") {
+        fx.assistantResetCalls = (fx.assistantResetCalls || 0) + 1;
+        return reply(200, { reset: true, channel: "web" });
+      }
       if (pathname === "/api/v1/assistant/chat" && req.method === "POST") {
         fx.assistantRequests = (fx.assistantRequests || 0) + 1;
         const msg = String(body.message || "");
@@ -1274,7 +1278,26 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
             "get_ar_and_bank_recon_status",
             "get_entity_context_packet",
             "compute_financial_metrics",
+            "compare_entities_metrics",
+            "get_multi_period_trend",
           ],
+          citations: [
+            {
+              tool: "get_financial_statement_summary",
+              entity_id: body.entity_id,
+              period_id: body.period_id,
+              label: "Laba usaha Rp 282.400.000",
+              source_sha256: "a1b2c3d4e5f67890",
+            },
+            {
+              tool: "compare_entities_metrics",
+              entity_id: body.entity_id,
+              period_id: body.period_id,
+              label: "Perbandingan margin usaha antarunit",
+              source_sha256: "ff00112233445566",
+            },
+          ],
+          entities_analyzed: [body.entity_id],
           source_sha256: "a1b2c3d4e5f67890",
           audit_status: "verified",
           entity_id: body.entity_id,
@@ -2928,11 +2951,13 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const lockStateCheck = await cdp.evalJS(`
       const inp = document.getElementById("assistant-input");
       const btn = document.getElementById("assistant-send-btn");
+      const newThreadBtn = document.getElementById("btn-assistant-new-thread");
       const chips = Array.from(document.querySelectorAll(".assistant-chip"));
       const hint = document.getElementById("assistant-composer-hint")?.textContent || "";
       // Coba kirim ulang lewat klik, submit, dan Enter saat sedang proses
       inp.value = "Percobaan ganda";
       btn.click();
+      newThreadBtn?.click();
       document.getElementById("assistant-form").requestSubmit();
       inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
       chips[0]?.click();
@@ -2941,6 +2966,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         textareaBusy: inp.getAttribute("aria-busy") === "true",
         btnDisabled: btn.disabled === true,
         btnLabel: btn.textContent?.trim(),
+        newThreadDisabled: newThreadBtn?.disabled === true,
         allChipsDisabled: chips.length > 0 && chips.every((c) => c.disabled === true),
         hintMatches: hint.includes("Jawaban sedang diproses"),
       };
@@ -2952,10 +2978,11 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         textareaBusy: true,
         btnDisabled: true,
         btnLabel: "Memproses...",
+        newThreadDisabled: true,
         allChipsDisabled: true,
         hintMatches: true,
       },
-      "Saat jawaban sedang diproses, input, tombol kirim, dan chip cepat wajib dinonaktifkan dengan pesan status jelas",
+      "Saat jawaban sedang diproses, input, tombol kirim, chip cepat, dan Percakapan Baru wajib dinonaktifkan dengan pesan status jelas",
     );
     await waitMs(750);
     const afterDelayCheck = await cdp.evalJS(`
@@ -2974,26 +3001,62 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           "Piutang & Rekonsiliasi Bank",
           "Konteks Entitas",
           "Kalkulator Metrik Decimal",
+          "Bandingkan Antarunit",
+          "Tren Multi-Periode",
         ].every((lbl) => rootTxt.includes(lbl)),
+        hasCitationBtn: rootTxt.includes("Bukti (2)"),
         hasReply: rootTxt.includes("Rp 282.400.000"),
       };
     `);
     assert.equal((fx.assistantRequests || 0) - reqsBeforeChat, 1, "Percobaan kirim ganda selama respons tertunda wajib tetap mengirim tepat 1 request");
     assert.deepEqual(
       afterDelayCheck,
-      { textareaEnabled: true, btnEnabled: true, hasVerifiedBadge: true, hasToolChip: true, hasReply: true },
-      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal dan chip alat",
+      { textareaEnabled: true, btnEnabled: true, hasVerifiedBadge: true, hasToolChip: true, hasCitationBtn: true, hasReply: true },
+      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal, lencana Bukti, dan chip 9 alat",
     );
 
-    // Uji isolasi riwayat saat pindah entitas (unit_01 -> unit_01_cabang_a)
+    // Uji klik lencana Bukti membuka dan menutup detail sitasi alat/entitas/periode/SHA-256
+    await cdp.evalJS(`document.querySelector("[data-citation-toggle]")?.click();`);
+    await waitMs(120);
+    const citationExpandedOk = await cdp.evalJS(`
+      const btn = document.querySelector("[data-citation-toggle]");
+      const panel = document.querySelector(".assistant-citation-panel");
+      const txt = panel?.innerText || "";
+      return {
+        expanded: btn?.getAttribute("aria-expanded") === "true",
+        hasTool: txt.includes("Bandingkan Antarunit") && txt.includes("Ringkasan 5 Laporan"),
+        hasEntityPeriod: txt.includes("unit_01") && txt.includes("2026-12"),
+        hasSha: txt.includes("a1b2c3d4"),
+        hasLabel: txt.includes("Laba usaha Rp 282.400.000"),
+      };
+    `);
+    assert.deepEqual(
+      citationExpandedOk,
+      { expanded: true, hasTool: true, hasEntityPeriod: true, hasSha: true, hasLabel: true },
+      "Klik lencana Bukti wajib membuka detail sitasi alat, entitas, periode, label, dan SHA-256",
+    );
+    await cdp.evalJS(`document.querySelector("[data-citation-toggle]")?.click();`);
+    await waitMs(80);
+    const citationCollapsedOk = await cdp.evalJS(`return !document.querySelector(".assistant-citation-panel");`);
+    assert.equal(citationCollapsedOk, true, "Klik ulang lencana Bukti wajib menutup panel sitasi");
+
+    // Uji Pendekatan A: satu utas kontinu saat pindah unit (unit_01 -> unit_01_cabang_a)
     await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01_cabang_a"]')?.click();`);
     await waitMs(260);
-    const branchIsolationOk = await cdp.evalJS(`
+    const continuousThreadOk = await cdp.evalJS(`
       const txt = document.getElementById("assistant-messages")?.innerText || "";
       const ctxTxt = document.getElementById("assistant-context-bar")?.innerText || "";
-      return { noLeakFromUnit1: !txt.includes("Rp 282.400.000"), ctxShowsBranch: ctxTxt.includes("Cabang Kemang") };
+      return {
+        keptHistoryFromUnit1: txt.includes("Rp 282.400.000"),
+        hasSwitchDivider: txt.includes("Konteks layar beralih ke: Cabang Kemang"),
+        ctxShowsBranch: ctxTxt.includes("Cabang Kemang"),
+      };
     `);
-    assert.deepEqual(branchIsolationOk, { noLeakFromUnit1: true, ctxShowsBranch: true }, "Riwayat obrolan wajib terisolasi per entityId saat berpindah unit");
+    assert.deepEqual(
+      continuousThreadOk,
+      { keptHistoryFromUnit1: true, hasSwitchDivider: true, ctxShowsBranch: true },
+      "Pindah unit wajib mempertahankan riwayat percakapan dan menyisipkan pembatas Konteks layar beralih ke",
+    );
 
     // Uji respons HTTP 429 tidak menghapus riwayat & kembali ke unit_01
     await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01"]')?.click();`);
@@ -3012,6 +3075,23 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       };
     `);
     assert.deepEqual(err429Check, { keptHistory: true, hasFriendly429: true }, "HTTP 429 wajib menampilkan pesan ramah tanpa menghapus riwayat percakapan");
+
+    // Uji tombol Percakapan Baru memanggil /assistant/thread/reset dan mengosongkan utas
+    await cdp.evalJS(`document.getElementById("btn-assistant-new-thread")?.click();`);
+    await waitMs(240);
+    const resetThreadCheck = await cdp.evalJS(`
+      const txt = document.getElementById("assistant-messages")?.innerText || "";
+      return {
+        clearedMessages: !txt.includes("Rp 282.400.000"),
+        clearedDividers: document.querySelectorAll(".assistant-context-divider").length === 0,
+        stillOpen: document.getElementById("assistant-panel")?.classList.contains("is-open") === true,
+      };
+    `);
+    assert.deepEqual(
+      { ...resetThreadCheck, resetCalls: fx.assistantResetCalls || 0 },
+      { clearedMessages: true, clearedDividers: true, stillOpen: true, resetCalls: 1 },
+      "Tombol Percakapan Baru wajib memanggil /assistant/thread/reset dan mengosongkan seluruh utas",
+    );
 
     // Uji aturan cetak @media print menyembunyikan .assistant-dock-root
     await cdp.send("Emulation.setEmulatedMedia", { media: "print" });
@@ -3332,6 +3412,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       await waitMs(220);
       const dockLayout = await cdp.evalJS(`
         const panel = document.getElementById("assistant-panel");
+        const header = panel?.querySelector(".assistant-header");
         const small = [];
         for (const el of Array.from(panel?.querySelectorAll("button, textarea") || [])) {
           if (el.offsetParent === null) continue;
@@ -3341,10 +3422,11 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         return {
           overflow: document.documentElement.scrollWidth - window.innerWidth,
           panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
+          headerOverflow: header ? header.scrollWidth - header.clientWidth : 0,
           small,
         };
       `);
-      assert.ok(dockLayout.overflow <= 0 && dockLayout.panelOverflow <= 1, `Overflow pada Obsidian Dock ${vp.name}: ${JSON.stringify(dockLayout)}`);
+      assert.ok(dockLayout.overflow <= 0 && dockLayout.panelOverflow <= 1 && dockLayout.headerOverflow <= 1, `Overflow pada Obsidian Dock ${vp.name}: ${JSON.stringify(dockLayout)}`);
       assert.deepEqual(dockLayout.small, [], `Target sentuh < 44px di Obsidian Dock ${vp.name}: ${JSON.stringify(dockLayout.small)}`);
       await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
       await waitMs(120);

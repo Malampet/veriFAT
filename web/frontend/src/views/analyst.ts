@@ -69,6 +69,8 @@ const INVESTIGATION_TOOL_LABELS: Record<string, string> = {
   get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
   get_entity_context_packet: "Konteks Entitas",
   compute_financial_metrics: "Kalkulator Metrik Decimal",
+  compare_entities_metrics: "Bandingkan Antarunit",
+  get_multi_period_trend: "Tren Multi-Periode",
 };
 
 function renderInvestigationPanelHtml(state: AppState): string {

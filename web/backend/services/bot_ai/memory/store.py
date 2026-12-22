@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any
 
-from engine.pii_guard import find_pii_violations
+from engine.pii_guard import find_pii_violations, sanitize_text
 from web.backend.services.admin_audit import record_admin_audit
 from web.backend.services.bot_ai.security_guard import inspect_user_input
 from web.backend.services.common import PERIOD_RE, pack, utc_now_iso
@@ -25,6 +26,8 @@ VALID_NOTE_TYPES: tuple[str, ...] = (
 )
 
 _UNSET: Any = object()
+WEB_THREAD_STATE_KEY = "web:__thread__"
+MAX_WEB_SUMMARY_CHARS = 220
 
 
 def _iso(value: Any) -> str:
@@ -563,3 +566,163 @@ def save_scoped_conversation_state(
         """,
         (user_id, company_id, pack(trimmed), entity_id, period_id, pack(entity_states)),
     )
+
+
+def _sanitize_summary_field(raw: Any, *, max_len: int = MAX_WEB_SUMMARY_CHARS) -> str:
+    cleaned = re.sub(r"\s+", " ", str(raw or "")).strip()
+    cleaned = cleaned.replace("\u2014", ", ").replace("\u2013", " sampai ")
+    if not cleaned:
+        return ""
+    if find_pii_violations(cleaned):
+        cleaned = sanitize_text(cleaned)
+    if find_pii_violations(cleaned):
+        return "[ringkasan disamarkan]"
+    return cleaned[:max_len].strip()
+
+
+def load_web_conversation_thread(
+    conn: Any,
+    user_id: str,
+    company_id: str,
+    *,
+    max_turns: int = 5,
+) -> list[dict[str, Any]]:
+    """Membaca ringkasan bergulir kanal web dari bucket web:__thread__ tanpa menyentuh memori WA."""
+    row = conn.execute(
+        """
+        SELECT entity_states_json
+        FROM wa_conversation_state
+        WHERE user_id = %s AND company_id = %s
+        """,
+        (user_id, company_id),
+    ).fetchone()
+    if not row:
+        return []
+    entity_states = _parse_json_obj(row.get("entity_states_json"))
+    bucket = entity_states.get(WEB_THREAD_STATE_KEY)
+    if not isinstance(bucket, dict):
+        return []
+    raw_turns = _parse_json_list(bucket.get("turns"))[-max_turns:]
+    safe_turns: list[dict[str, Any]] = []
+    for item in raw_turns:
+        if not isinstance(item, dict):
+            continue
+        safe_turns.append(
+            {
+                "entity_id": _sanitize_summary_field(item.get("entity_id"), max_len=96),
+                "period_id": _sanitize_summary_field(item.get("period_id"), max_len=16),
+                "topic": _sanitize_summary_field(item.get("topic")),
+                "user_intent_summary": _sanitize_summary_field(item.get("user_intent_summary")),
+                "assistant_conclusion_summary": _sanitize_summary_field(
+                    item.get("assistant_conclusion_summary")
+                ),
+                "source_sha256": str(item["source_sha256"]) if item.get("source_sha256") else None,
+                "ts": str(item.get("ts") or ""),
+            }
+        )
+    return safe_turns
+
+
+def append_web_conversation_turn(
+    conn: Any,
+    user_id: str,
+    company_id: str,
+    *,
+    entity_id: str,
+    period_id: str,
+    topic: str,
+    user_intent_summary: str,
+    assistant_conclusion_summary: str,
+    source_sha256: str | None = None,
+    max_turns: int = 5,
+) -> int:
+    """Menyimpan satu ringkasan giliran bebas PII ke bucket web:__thread__ secara atomik."""
+    existing = conn.execute(
+        """
+        SELECT turns_json, active_entity_id, active_period_id, entity_states_json
+        FROM wa_conversation_state
+        WHERE user_id = %s AND company_id = %s
+        FOR UPDATE
+        """,
+        (user_id, company_id),
+    ).fetchone()
+    entity_states = _parse_json_obj(existing.get("entity_states_json")) if existing else {}
+    current_bucket = entity_states.get(WEB_THREAD_STATE_KEY)
+    current_turns = (
+        _parse_json_list(current_bucket.get("turns"))
+        if isinstance(current_bucket, dict)
+        else []
+    )
+    entry: dict[str, Any] = {
+        "entity_id": _sanitize_summary_field(entity_id, max_len=96),
+        "period_id": _sanitize_summary_field(period_id, max_len=16),
+        "topic": _sanitize_summary_field(topic),
+        "user_intent_summary": _sanitize_summary_field(user_intent_summary),
+        "assistant_conclusion_summary": _sanitize_summary_field(assistant_conclusion_summary),
+        "source_sha256": str(source_sha256) if source_sha256 else None,
+        "ts": utc_now_iso(),
+    }
+    trimmed = [*current_turns, entry][-max_turns:]
+    entity_states[WEB_THREAD_STATE_KEY] = {
+        "channel": "web",
+        "active_entity_id": entity_id,
+        "active_period_id": period_id,
+        "turns": trimmed,
+        "updated_at": utc_now_iso(),
+    }
+
+    wa_turns_json = (
+        pack(_parse_json_list(existing.get("turns_json")))
+        if existing and existing.get("turns_json") is not None
+        else pack([])
+    )
+    wa_entity = str(existing["active_entity_id"]) if existing and existing.get("active_entity_id") else entity_id
+    wa_period = str(existing["active_period_id"]) if existing and existing.get("active_period_id") else period_id
+
+    conn.execute(
+        """
+        INSERT INTO wa_conversation_state (
+            user_id, company_id, turns_json, active_entity_id,
+            active_period_id, entity_states_json, updated_at
+        )
+        VALUES (%s, %s, %s::jsonb, %s, %s, %s::jsonb, NOW())
+        ON CONFLICT (user_id, company_id)
+        DO UPDATE SET
+            entity_states_json = EXCLUDED.entity_states_json,
+            updated_at = NOW()
+        """,
+        (user_id, company_id, wa_turns_json, wa_entity, wa_period, pack(entity_states)),
+    )
+    return len(trimmed)
+
+
+def reset_web_conversation_thread(
+    conn: Any,
+    user_id: str,
+    company_id: str,
+) -> bool:
+    """Menghapus bucket web:__thread__ tanpa mengganggu state percakapan kanal WhatsApp."""
+    existing = conn.execute(
+        """
+        SELECT entity_states_json
+        FROM wa_conversation_state
+        WHERE user_id = %s AND company_id = %s
+        FOR UPDATE
+        """,
+        (user_id, company_id),
+    ).fetchone()
+    if not existing:
+        return True
+    entity_states = _parse_json_obj(existing.get("entity_states_json"))
+    if WEB_THREAD_STATE_KEY in entity_states:
+        entity_states.pop(WEB_THREAD_STATE_KEY, None)
+        conn.execute(
+            """
+            UPDATE wa_conversation_state
+            SET entity_states_json = %s::jsonb,
+                updated_at = NOW()
+            WHERE user_id = %s AND company_id = %s
+            """,
+            (pack(entity_states), user_id, company_id),
+        )
+    return True

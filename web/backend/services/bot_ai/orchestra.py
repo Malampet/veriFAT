@@ -27,7 +27,9 @@ from web.backend.services.bot_ai.core_analyzer import (
 )
 from web.backend.services.bot_ai.llm_provider import route_freeform_intent
 from web.backend.services.bot_ai.memory.store import (
+    append_web_conversation_turn,
     load_scoped_conversation_state,
+    load_web_conversation_thread,
     save_scoped_conversation_state,
 )
 from web.backend.services.bot_ai.report_formatter import resolve_available_periods
@@ -1388,11 +1390,24 @@ def handle_incoming_message(
             period_id=inv_period,
             stateless=stateless,
         )
+        web_recent_turns = (
+            load_web_conversation_thread(
+                conn,
+                operator.user_id,
+                operator.company_id,
+                max_turns=MAX_MEMORY_TURNS,
+            )
+            if (channel == "web" and not stateless)
+            else []
+        )
         inv_res = run_investigation_graph(
             rt,
             question=verdict.normalized_text,
             channel=channel,
             http_client=http_client,
+            recent_turns=web_recent_turns,
+            allowed_entities=allowed_entities,
+            entity_aliases=dynamic_aliases,
         )
         inv_canonical = CanonicalIntent(
             intent="investigation",
@@ -1402,35 +1417,51 @@ def handle_incoming_message(
             channel=channel,
             context_pointer=f"ctx://{operator.company_id}/{resolved_entity}/{inv_period}/investigation",
         )
-        inv_turns_count = min(len(turns), MAX_MEMORY_TURNS)
+        inv_turns_count = min(len(web_recent_turns if channel == "web" else turns), MAX_MEMORY_TURNS)
         if not stateless and not inv_res["blocked"]:
-            inv_turns = list(turns)
-            inv_turns.append(
-                {
-                    "ts": utc_now_iso(),
-                    "intent": inv_canonical.intent,
-                    "entity_id": resolved_entity,
-                    "period_id": inv_period,
-                    "context_pointer": inv_canonical.context_pointer,
-                    "source_sha256": inv_res["source_sha256"] or None,
-                    "waiting": "",
-                    "last_data_intent": last_data_intent,
-                    "last_cycle": inv_cycle,
-                    "last_sub_filter": "",
-                    "last_report_section": "",
-                    "has_detail": False,
-                }
-            )
-            _save_memory(
-                conn,
-                operator.user_id,
-                operator.company_id,
-                inv_turns,
-                resolved_entity,
-                inv_period,
-                channel=channel,
-            )
-            inv_turns_count = min(len(inv_turns), MAX_MEMORY_TURNS)
+            if channel == "web":
+                topic_label = ", ".join(inv_res["tools_called"][:2]) or "investigasi_keuangan"
+                conclusion = str(inv_res["summary_text"] or "").replace("\n", " ")[:220]
+                inv_turns_count = append_web_conversation_turn(
+                    conn,
+                    operator.user_id,
+                    operator.company_id,
+                    entity_id=resolved_entity,
+                    period_id=inv_period,
+                    topic=topic_label,
+                    user_intent_summary=verdict.normalized_text,
+                    assistant_conclusion_summary=conclusion,
+                    source_sha256=inv_res["source_sha256"] or None,
+                    max_turns=MAX_MEMORY_TURNS,
+                )
+            else:
+                inv_turns = list(turns)
+                inv_turns.append(
+                    {
+                        "ts": utc_now_iso(),
+                        "intent": inv_canonical.intent,
+                        "entity_id": resolved_entity,
+                        "period_id": inv_period,
+                        "context_pointer": inv_canonical.context_pointer,
+                        "source_sha256": inv_res["source_sha256"] or None,
+                        "waiting": "",
+                        "last_data_intent": last_data_intent,
+                        "last_cycle": inv_cycle,
+                        "last_sub_filter": "",
+                        "last_report_section": "",
+                        "has_detail": False,
+                    }
+                )
+                _save_memory(
+                    conn,
+                    operator.user_id,
+                    operator.company_id,
+                    inv_turns,
+                    resolved_entity,
+                    inv_period,
+                    channel=channel,
+                )
+                inv_turns_count = min(len(inv_turns), MAX_MEMORY_TURNS)
         return {
             "blocked": bool(inv_res["blocked"]),
             "security_category": str(inv_res["security_category"]),
@@ -1442,6 +1473,8 @@ def handle_incoming_message(
             "llm_mode": str(inv_res["llm_mode"]),
             "graph_used": "investigation_graph",
             "tools_called": list(inv_res["tools_called"]),
+            "citations": list(inv_res.get("citations") or []),
+            "entities_analyzed": list(inv_res.get("entities_analyzed") or [resolved_entity]),
             "memory_turns_count": inv_turns_count,
         }
 
@@ -1786,5 +1819,7 @@ def handle_incoming_message(
         "llm_mode": llm_mode,
         "graph_used": "fast_path",
         "tools_called": [],
+        "citations": [],
+        "entities_analyzed": [resolved_entity],
         "memory_turns_count": min(len(target_turns), MAX_MEMORY_TURNS),
     }

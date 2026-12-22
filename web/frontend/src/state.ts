@@ -13,7 +13,7 @@ import type {
   AlertRuleItem,
   AnomalyInvestigationResponse,
   ApprovalTicketItem,
-  AssistantMessageItem,
+  AssistantThreadEntry,
   CloseChecklistResponse,
   CompanyContextEntry,
   ContextSummaryResponse,
@@ -299,7 +299,9 @@ export interface AppState {
   assistantClosing: boolean;
   assistantSending: boolean;
   assistantStepIndex: number;
-  assistantHistoryByEntity: Record<string, AssistantMessageItem[]>;
+  assistantThread: AssistantThreadEntry[];
+  assistantLastContextKey: string | null;
+  assistantExpandedCitationMsgId: string | null;
   assistantError: string | null;
 
   pendingApprovals: ApprovalTicketItem[];
@@ -483,7 +485,9 @@ export function createInitialState(): AppState {
     assistantClosing: false,
     assistantSending: false,
     assistantStepIndex: 0,
-    assistantHistoryByEntity: {},
+    assistantThread: [],
+    assistantLastContextKey: null,
+    assistantExpandedCitationMsgId: null,
     assistantError: null,
 
     pendingApprovals: [],

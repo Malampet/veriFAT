@@ -211,8 +211,8 @@ def _canonical_number_tokens(values: Iterable[Decimal | str | int | float]) -> s
             continue
         _add_quantized_variants(allowed, dec)
         _add_quantized_variants(allowed, abs(dec))
-        # Normalisasi rasio persen (misal 0.184 -> 18,4%) dengan dua mode pembulatan.
-        if abs(dec) <= Decimal(10):
+        # Normalisasi rasio persen hanya untuk nilai pecahan (misal 0.184 -> 18,4%).
+        if dec != dec.to_integral_value() and abs(dec) <= Decimal(10):
             _add_quantized_variants(allowed, dec * Decimal(100))
             _add_quantized_variants(allowed, abs(dec) * Decimal(100))
         # Izinkan bentuk ringkas ribu / juta / miliar (misal Rp 850,0 jt atau Rp 1,25 M).

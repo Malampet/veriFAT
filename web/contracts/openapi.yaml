@@ -1503,6 +1503,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorDetailResponse"
 
+  /assistant/thread/reset:
+    post:
+      tags: [Bot]
+      summary: Hapus ringkasan memori percakapan asisten keuangan web untuk pengguna aktif
+      responses:
+        "200":
+          description: Riwayat ringkasan percakapan kanal web berhasil direset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantThreadResetResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /analysis/investigate:
     post:
       tags: [Bot]
@@ -5439,6 +5455,34 @@ components:
           enum: [monthly, quarterly, annual]
         period_id:
           type: string
+        reset_thread:
+          type: boolean
+          default: false
+
+    InvestigationCitationItem:
+      type: object
+      required: [tool, entity_id, period_id, label, source_sha256]
+      properties:
+        tool:
+          type: string
+        entity_id:
+          type: string
+        period_id:
+          type: string
+        label:
+          type: string
+        source_sha256:
+          type: [string, "null"]
+
+    AssistantThreadResetResponse:
+      type: object
+      required: [reset, channel]
+      properties:
+        reset:
+          type: boolean
+        channel:
+          type: string
+          enum: [web]
 
     AssistantChatResponse:
       type: object
@@ -5447,6 +5491,8 @@ components:
         - llm_mode
         - graph_used
         - tools_called
+        - citations
+        - entities_analyzed
         - source_sha256
         - audit_status
         - entity_id
@@ -5464,6 +5510,14 @@ components:
           type: string
           enum: [fast_path, investigation_graph]
         tools_called:
+          type: array
+          items:
+            type: string
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvestigationCitationItem"
+        entities_analyzed:
           type: array
           items:
             type: string

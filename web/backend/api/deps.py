@@ -85,6 +85,7 @@ DEMO_READONLY_POST_PATHS: frozenset[str] = frozenset(
     {
         "/api/v1/auth/logout",
         "/api/v1/assistant/chat",
+        "/api/v1/assistant/thread/reset",
         "/api/v1/analysis/investigate",
     }
 )

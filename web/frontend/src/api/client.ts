@@ -43,6 +43,7 @@ import type {
   ApproveResponse,
   AssistantChatRequest,
   AssistantChatResponse,
+  AssistantResetThreadResponse,
   AutoFillScenarioRequest,
   AutoFillScenarioResponse,
   BotInvoiceDraftItem,
@@ -1149,6 +1150,14 @@ export const api = {
     return requestJson<AssistantChatResponse>("/assistant/chat", {
       method: "POST",
       body: payload,
+    });
+  },
+
+  resetAssistantThread(): Promise<AssistantResetThreadResponse> {
+    return requestJson<AssistantResetThreadResponse>("/assistant/thread/reset", {
+      method: "POST",
+      body: {},
+      lockKey: "assistant:reset",
     });
   },
 

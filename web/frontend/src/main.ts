@@ -83,7 +83,7 @@ import {
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
 import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
-import { parseNumeric, snapPeriodForCycle } from "./utils/format";
+import { fmtCyclePeriodLabel, parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
 const state = createInitialState();
@@ -1092,6 +1092,27 @@ function normalizeFourCandidates(raw: FindingCandidate[] | undefined): FindingCa
   return out;
 }
 
+function recordAssistantContextSwitch(): void {
+  const hasMessages = state.assistantThread.some((e) => e.kind === "message");
+  const nextKey = `${state.entityId}::${state.period}`;
+  if (!hasMessages) {
+    state.assistantLastContextKey = nextKey;
+    return;
+  }
+  if (state.assistantLastContextKey === nextKey) return;
+  const entityName = activeScope(state)?.entity_name ?? state.entityId;
+  const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
+  state.assistantThread.push({
+    kind: "context_switch",
+    id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    entity_name: entityName,
+    entity_id: state.entityId,
+    period_label: periodLabel,
+    timestamp: fmtClockShort(),
+  });
+  state.assistantLastContextKey = nextKey;
+}
+
 const shellHandlers: ShellHandlers = {
   async onLogin(username, password) {
     state.feedback = null;
@@ -1247,6 +1268,7 @@ const shellHandlers: ShellHandlers = {
     state.entityNotesError = null;
     state.assistantError = null;
     state.feedback = null;
+    recordAssistantContextSwitch();
     render();
     syncAssistantDockDom(state);
     void loadNotifications();
@@ -1268,6 +1290,7 @@ const shellHandlers: ShellHandlers = {
     state.repSelectedPubId = null;
     state.investigationResult = null;
     state.investigationError = null;
+    recordAssistantContextSwitch();
     render();
     if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
@@ -1284,6 +1307,7 @@ const shellHandlers: ShellHandlers = {
     state.investigationResult = null;
     state.investigationError = null;
     state.entityNoteEditingId = null;
+    recordAssistantContextSwitch();
     render();
     if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
@@ -1368,8 +1392,9 @@ const shellHandlers: ShellHandlers = {
     const reqCycle = state.cycle;
     const reqPeriod = state.period;
 
-    const bucket = state.assistantHistoryByEntity[reqEntityId] ?? [];
-    bucket.push({
+    state.assistantLastContextKey = `${reqEntityId}::${reqPeriod}`;
+    state.assistantThread.push({
+      kind: "message",
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       role: "user",
       text: trimmed,
@@ -1377,7 +1402,6 @@ const shellHandlers: ShellHandlers = {
       entity_id: reqEntityId,
       period_id: reqPeriod,
     });
-    state.assistantHistoryByEntity[reqEntityId] = bucket;
     state.assistantSending = true;
     state.assistantStepIndex = 0;
     state.assistantError = null;
@@ -1406,8 +1430,8 @@ const shellHandlers: ShellHandlers = {
         period_id: reqPeriod,
       });
       if (!state.session) return;
-      const targetBucket = state.assistantHistoryByEntity[reqEntityId] ?? [];
-      targetBucket.push({
+      state.assistantThread.push({
+        kind: "message",
         id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         role: "bot",
         text: res.reply_text,
@@ -1417,12 +1441,13 @@ const shellHandlers: ShellHandlers = {
         llm_mode: res.llm_mode,
         graph_used: res.graph_used,
         tools_called: res.tools_called,
+        citations: Array.isArray(res.citations) ? res.citations : [],
+        entities_analyzed: Array.isArray(res.entities_analyzed) ? res.entities_analyzed : [],
         source_sha256: res.source_sha256,
         audit_status: res.audit_status,
         blocked: res.blocked,
         security_category: res.security_category,
       });
-      state.assistantHistoryByEntity[reqEntityId] = targetBucket;
     } catch (err) {
       if (handleAuthFailure(err)) return;
       if (err instanceof ApiError && err.status === 429) {
@@ -1486,6 +1511,34 @@ const shellHandlers: ShellHandlers = {
   },
 
   onDecideApproval: handleDecideApproval,
+
+  async onResetAssistantThread() {
+    if (state.assistantSending || !state.session) return;
+    try {
+      await api.resetAssistantThread();
+      state.assistantThread = [];
+      state.assistantExpandedCitationMsgId = null;
+      state.assistantError = null;
+      state.assistantLastContextKey = `${state.entityId}::${state.period}`;
+      if (!syncAssistantDockDom(state)) {
+        render();
+      }
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      state.assistantError = err instanceof Error ? err.message : "Gagal memulai percakapan baru.";
+      if (!syncAssistantDockDom(state)) {
+        render();
+      }
+    }
+  },
+
+  onToggleAssistantCitation(msgId: string) {
+    state.assistantExpandedCitationMsgId =
+      state.assistantExpandedCitationMsgId === msgId ? null : msgId;
+    if (!syncAssistantDockDom(state, { scrollBottom: false })) {
+      render();
+    }
+  },
 };
 
 const analystHandlers: AnalystHandlers = {

@@ -46,6 +46,7 @@ class AnalyticalContextPacket:
     context_budget_chars: int
     context_chars_used: int
     truncated: bool
+    conversation_summary: str = ""
 
 
 def _extract_policy_numbers(text: str) -> list[str]:
@@ -71,20 +72,45 @@ def _clean_context_fragment(text: str, *, channel: str) -> str | None:
         return None
 
 
-def _sanitize_recent_turns(turns: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+def _sanitize_recent_turns(turns: list[dict[str, Any]] | None, *, channel: str = "whatsapp") -> list[dict[str, Any]]:
     safe_turns: list[dict[str, Any]] = []
     for item in (turns or [])[-5:]:
         if not isinstance(item, dict):
             continue
-        safe_turns.append(
-            {
-                "intent": str(item.get("intent") or ""),
-                "entity_id": str(item.get("entity_id") or ""),
-                "period_id": str(item.get("period_id") or ""),
-                "ts": str(item.get("ts") or ""),
-            }
-        )
+        cleaned_item: dict[str, Any] = {
+            "intent": str(item.get("intent") or ""),
+            "entity_id": str(item.get("entity_id") or ""),
+            "period_id": str(item.get("period_id") or ""),
+            "ts": str(item.get("ts") or ""),
+        }
+        for key in ("topic", "user_intent_summary", "assistant_conclusion_summary"):
+            raw_val = str(item.get(key) or "").strip()
+            if raw_val:
+                safe_val = _clean_context_fragment(raw_val, channel=channel)
+                if safe_val:
+                    cleaned_item[key] = safe_val[:220]
+        if item.get("source_sha256"):
+            cleaned_item["source_sha256"] = str(item["source_sha256"])
+        safe_turns.append(cleaned_item)
     return safe_turns
+
+
+def format_conversation_summary(recent_turns: list[dict[str, Any]]) -> str:
+    """Menyusun ringkasan 5 giliran berlabel eksplisit [Entitas | Periode]."""
+    lines: list[str] = []
+    for item in recent_turns[-5:]:
+        ent = str(item.get("entity_id") or "n.a.")
+        per = str(item.get("period_id") or "n.a.")
+        user_sum = str(item.get("user_intent_summary") or item.get("topic") or "").strip()
+        asst_sum = str(item.get("assistant_conclusion_summary") or "").strip()
+        parts: list[str] = []
+        if user_sum:
+            parts.append(f"Pertanyaan: {user_sum}")
+        if asst_sum:
+            parts.append(f"Ringkasan: {asst_sum}")
+        if parts:
+            lines.append(f"- [{ent} | {per}] " + "; ".join(parts))
+    return "\n".join(lines)
 
 
 def build_analytical_context_packet(
@@ -148,6 +174,7 @@ def build_analytical_context_packet(
             if not _try_append(f"- [{type_label}{period_tag}] {content}", content):
                 break
 
+    safe_recent = _sanitize_recent_turns(recent_turns, channel=channel)
     return AnalyticalContextPacket(
         company_id=company_id,
         entity_id=entity_id,
@@ -158,8 +185,9 @@ def build_analytical_context_packet(
         entity_context_notes=entity_notes,
         approved_context="\n".join(lines),
         approved_context_numbers=policy_numbers,
-        recent_turns=_sanitize_recent_turns(recent_turns),
+        recent_turns=safe_recent,
         context_budget_chars=budget_chars,
         context_chars_used=used_chars,
         truncated=truncated,
+        conversation_summary=format_conversation_summary(safe_recent),
     )

@@ -1091,6 +1091,415 @@ def _call_ollama(
     return text
 
 
+def _inline_schema_refs(schema: Any, defs: dict[str, Any]) -> Any:
+    if isinstance(schema, list):
+        return [_inline_schema_refs(item, defs) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        target = defs.get(ref.removeprefix("#/$defs/"))
+        if isinstance(target, dict):
+            return _inline_schema_refs(target, defs)
+    return {k: _inline_schema_refs(v, defs) for k, v in schema.items() if k != "$defs"}
+
+
+def _clean_gemini_schema(schema: Any) -> Any:
+    if isinstance(schema, dict) and isinstance(schema.get("$defs"), dict):
+        schema = _inline_schema_refs(schema, schema["$defs"])
+    if isinstance(schema, list):
+        return [_clean_gemini_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if "anyOf" in schema and isinstance(schema["anyOf"], list):
+        non_null = [s for s in schema["anyOf"] if not (isinstance(s, dict) and s.get("type") == "null")]
+        has_null = len(non_null) < len(schema["anyOf"])
+        if len(non_null) == 1:
+            merged = _clean_gemini_schema(non_null[0])
+            if isinstance(merged, dict):
+                if has_null:
+                    merged["nullable"] = True
+                if "description" in schema and "description" not in merged:
+                    merged["description"] = schema["description"]
+                return merged
+    cleaned: dict[str, Any] = {}
+    for key, val in schema.items():
+        if key in ("$schema", "additionalProperties", "title", "default"):
+            continue
+        if key == "properties" and isinstance(val, dict):
+            cleaned[key] = {k: _clean_gemini_schema(v) for k, v in val.items()}
+        elif key == "items":
+            cleaned[key] = _clean_gemini_schema(val)
+        else:
+            cleaned[key] = val
+    return cleaned
+
+
+def _to_gemini_tool_declarations(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    declarations: list[dict[str, Any]] = []
+    for item in tools:
+        decl: dict[str, Any] = {
+            "name": str(item["name"]),
+            "description": str(item.get("description") or ""),
+        }
+        params = item.get("parameters")
+        if isinstance(params, dict):
+            decl["parameters"] = _clean_gemini_schema(params)
+        declarations.append(decl)
+    return declarations
+
+
+def _to_gemini_contents(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    contents: list[dict[str, Any]] = []
+    for msg in messages:
+        role = str(msg.get("role") or "user")
+        if role == "assistant":
+            parts: list[dict[str, Any]] = []
+            text = str(msg.get("content") or "").strip()
+            if text:
+                parts.append({"text": text})
+            for tc in msg.get("tool_calls") or []:
+                args = tc.get("arguments")
+                if not isinstance(args, dict):
+                    args = {}
+                parts.append({"functionCall": {"name": str(tc["name"]), "args": args}})
+            if parts:
+                contents.append({"role": "model", "parts": parts})
+        elif role == "tool":
+            payload = msg.get("content")
+            if not isinstance(payload, dict):
+                payload = {"text": str(payload or "")}
+            contents.append(
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "functionResponse": {
+                                "name": str(msg.get("name") or "tool"),
+                                "response": {"result": payload},
+                            }
+                        }
+                    ],
+                }
+            )
+        else:
+            contents.append({"role": "user", "parts": [{"text": str(msg.get("content") or "")}]})
+    return contents
+
+
+def _parse_tool_args_dict(raw_args: Any) -> dict[str, Any]:
+    if raw_args is None:
+        return {}
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str):
+        stripped = raw_args.strip()
+        if not stripped:
+            return {}
+        parsed = json.loads(stripped)
+        if not isinstance(parsed, dict):
+            raise TypeError("Argumen fungsi alat harus berbentuk objek JSON.")
+        return parsed
+    raise ValueError("Format argumen fungsi alat tidak sah.")
+
+
+def _call_gemini_tools(
+    *,
+    model_name: str,
+    api_key: str,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    timeout_sec: int,
+    http_client: httpx.Client | None = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    url = f"{GEMINI_API_ROOT}/{model_name}:generateContent"
+    headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+    body: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": _to_gemini_contents(messages),
+        "tools": [{"functionDeclarations": _to_gemini_tool_declarations(tools)}],
+        "generationConfig": _gemini_generation_config(
+            model_name,
+            temperature=0.1,
+            max_output_tokens=768,
+        ),
+    }
+    effective_timeout = float(timeout_sec) if http_client is not None else max(float(timeout_sec), 20.0)
+    if http_client is not None:
+        resp = http_client.post(url, headers=headers, json=body, timeout=effective_timeout)
+    else:
+        with httpx.Client(timeout=effective_timeout) as client:
+            resp = client.post(url, headers=headers, json=body)
+    resp.raise_for_status()
+    data = resp.json()
+    candidates = data.get("candidates") or []
+    parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    text_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for part in parts:
+        if not isinstance(part, dict) or part.get("thought"):
+            continue
+        if "functionCall" in part and isinstance(part["functionCall"], dict):
+            fc = part["functionCall"]
+            name = str(fc.get("name") or "").strip()
+            if not name:
+                raise ValueError("Nama functionCall Gemini kosong.")
+            args = _parse_tool_args_dict(fc.get("args"))
+            tool_calls.append({"id": f"call_{uuid.uuid4().hex[:10]}", "name": name, "arguments": args})
+        elif part.get("text"):
+            text_parts.append(str(part["text"]))
+    return "".join(text_parts).strip(), tool_calls
+
+
+def _to_ollama_tool_messages(system_prompt: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    formatted: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    for msg in messages:
+        role = str(msg.get("role") or "user")
+        if role == "assistant" and msg.get("tool_calls"):
+            formatted.append(
+                {
+                    "role": "assistant",
+                    "content": str(msg.get("content") or ""),
+                    "tool_calls": [
+                        {
+                            "id": str(tc.get("id") or f"call_{uuid.uuid4().hex[:10]}"),
+                            "type": "function",
+                            "function": {
+                                "name": str(tc["name"]),
+                                "arguments": json.dumps(tc.get("arguments") or {}, ensure_ascii=False),
+                            },
+                        }
+                        for tc in msg["tool_calls"]
+                    ],
+                }
+            )
+        elif role == "tool":
+            raw_content = msg.get("content")
+            content_str = (
+                raw_content
+                if isinstance(raw_content, str)
+                else json.dumps(raw_content, ensure_ascii=False)
+            )
+            formatted.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": str(msg.get("tool_call_id") or ""),
+                    "name": str(msg.get("name") or ""),
+                    "content": content_str,
+                }
+            )
+        else:
+            formatted.append({"role": role, "content": str(msg.get("content") or "")})
+    return formatted
+
+
+def _call_ollama_tools(
+    *,
+    base_url: str,
+    model_name: str,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    timeout_sec: int,
+    http_client: httpx.Client | None = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    body: dict[str, Any] = {
+        "model": model_name,
+        "temperature": 0.1,
+        "messages": _to_ollama_tool_messages(system_prompt, messages),
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": str(item["name"]),
+                    "description": str(item.get("description") or ""),
+                    "parameters": item.get("parameters") or {"type": "object", "properties": {}},
+                },
+            }
+            for item in tools
+        ],
+    }
+    if http_client is not None:
+        resp = http_client.post(url, json=body, timeout=float(timeout_sec))
+    else:
+        with httpx.Client(timeout=float(timeout_sec)) as client:
+            resp = client.post(url, json=body)
+    resp.raise_for_status()
+    data = resp.json()
+    choices = data.get("choices") or []
+    msg = (choices[0].get("message") or {}) if choices else {}
+    text = str(msg.get("content") or "").strip()
+    tool_calls: list[dict[str, Any]] = []
+    for raw_tc in msg.get("tool_calls") or []:
+        if not isinstance(raw_tc, dict):
+            continue
+        fn = raw_tc.get("function") or {}
+        name = str(fn.get("name") or "").strip()
+        if not name:
+            raise ValueError("Nama tool_call Ollama kosong.")
+        args = _parse_tool_args_dict(fn.get("arguments"))
+        tool_calls.append(
+            {
+                "id": str(raw_tc.get("id") or f"call_{uuid.uuid4().hex[:10]}"),
+                "name": name,
+                "arguments": args,
+            }
+        )
+    return text, tool_calls
+
+
+def call_llm_with_tools(
+    conn: Any,
+    company_id: str,
+    *,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    http_client: httpx.Client | None = None,
+    entity_id: str | None = None,
+    graph_name: str = "investigation_graph",
+    source_sha256: str | None = None,
+    channel: str = "web",
+    defer_text_trace: bool = False,
+) -> dict[str, Any]:
+    """Memanggil penyedia LLM aktif dengan native tool-calling, kuota WIB, trace, dan fallback aman."""
+    chain = _resolve_active_llm_chain(conn, company_id)
+    if not chain:
+        return {
+            "mode": "deterministic",
+            "provider": "deterministic",
+            "model_name": "deterministic",
+            "text": "",
+            "tool_calls": [],
+            "fallback_used": False,
+            "reason": "configured_deterministic",
+        }
+
+    prompt_tokens = estimate_tokens(system_prompt) + estimate_tokens(
+        json.dumps(messages, ensure_ascii=False, default=str)
+    )
+    last_reason = "no_provider"
+    for idx, row in enumerate(chain):
+        provider = str(row["provider"])
+        timeout_sec = int(row.get("timeout_sec") or 15)
+        model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
+        max_daily_calls = int(row.get("max_daily_calls") or 0)
+        quota_ok, _, _ = check_daily_llm_quota(conn, company_id, max_daily_calls)
+        if not quota_ok:
+            last_reason = "daily_quota_exceeded"
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=entity_id,
+                channel=channel,
+                provider=provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                prompt_tokens_est=prompt_tokens,
+                audit_passed=True,
+                fallback_used=True,
+                error_code="daily_quota_exceeded",
+                source_sha256=source_sha256,
+            )
+            continue
+
+        started = time.perf_counter()
+        try:
+            if provider == "gemini":
+                api_key, _ = _resolve_runtime_api_key(row)
+                if not api_key:
+                    raise ValueError("Kunci API Gemini belum tersedia.")
+                text, tool_calls = _call_gemini_tools(
+                    model_name=model_name,
+                    api_key=api_key,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    tools=tools,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                )
+            elif provider == "ollama":
+                text, tool_calls = _call_ollama_tools(
+                    base_url=str(row.get("base_url") or DEFAULT_OLLAMA_BASE_URL),
+                    model_name=model_name,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    tools=tools,
+                    timeout_sec=timeout_sec,
+                    http_client=http_client,
+                )
+            else:
+                raise ValueError("Penyedia LLM tidak didukung.")
+
+            if not text and not tool_calls:
+                raise ValueError("Respons tool-calling LLM kosong.")
+
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            completion_tokens = estimate_tokens(text) + estimate_tokens(
+                json.dumps(tool_calls, ensure_ascii=False, default=str)
+            )
+            if tool_calls or not defer_text_trace:
+                record_llm_trace(
+                    conn,
+                    company_id=company_id,
+                    entity_id=entity_id,
+                    channel=channel,
+                    provider=provider,
+                    model_name=model_name,
+                    graph_name=graph_name,
+                    latency_ms=elapsed_ms,
+                    prompt_tokens_est=prompt_tokens,
+                    completion_tokens_est=completion_tokens,
+                    audit_passed=True,
+                    fallback_used=idx > 0,
+                    error_code="",
+                    source_sha256=source_sha256,
+                )
+            return {
+                "mode": provider,
+                "provider": provider,
+                "model_name": model_name,
+                "text": text,
+                "tool_calls": tool_calls,
+                "fallback_used": idx > 0,
+                "reason": "ok" if idx == 0 else "fallback_provider",
+                "latency_ms": elapsed_ms,
+                "prompt_tokens_est": prompt_tokens,
+                "completion_tokens_est": completion_tokens,
+            }
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            last_reason = type(exc).__name__
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=entity_id,
+                channel=channel,
+                provider=provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                latency_ms=elapsed_ms,
+                prompt_tokens_est=prompt_tokens,
+                audit_passed=True,
+                fallback_used=True,
+                error_code=last_reason,
+                source_sha256=source_sha256,
+            )
+            continue
+
+    return {
+        "mode": "deterministic",
+        "provider": "deterministic",
+        "model_name": "deterministic",
+        "text": "",
+        "tool_calls": [],
+        "fallback_used": True,
+        "reason": last_reason,
+    }
+
+
 def test_llm_connection(
     conn: Any,
     company_id: str,
