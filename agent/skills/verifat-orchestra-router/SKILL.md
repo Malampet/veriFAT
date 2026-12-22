@@ -1,6 +1,6 @@
 ---
 name: verifat-orchestra-router
-description: Nahkoda rute maksud percakapan dan kendali terpandu agent-orchestra untuk mengarahkan pesan WhatsApp serta perintah Web ke agent-finance dan verifat-bot Core secara deterministik.
+description: Nahkoda rute maksud percakapan dan kendali terpandu agent-orchestra untuk mengarahkan pesan WhatsApp ke agent-finance dan verifat-bot Core secara deterministik.
 ---
 
 # `verifat-orchestra-router`
@@ -11,7 +11,7 @@ description: Nahkoda rute maksud percakapan dan kendali terpandu agent-orchestra
 
 ## 1. Peran Utama
 
-`verifat-orchestra-router` bertugas menjadi pintu masuk tunggal setiap percakapan dan perintah operasional dari WhatsApp (`/api/v1/bot/whatsapp/incoming`, `/api/v1/bot/whatsapp/gowa-webhook`) maupun antarmuka Web (`/api/v1/bot/command`).
+`verifat-orchestra-router` bertugas menjadi pintu masuk tunggal setiap percakapan dan perintah operasional bot melalui kanal WhatsApp (`/api/v1/bot/whatsapp/incoming`, `/api/v1/bot/whatsapp/gowa-webhook`).
 
 ## 2. Alur Rute Dua Lapis
 

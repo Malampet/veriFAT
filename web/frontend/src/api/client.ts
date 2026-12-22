@@ -2,8 +2,6 @@ import type {
   AccountDrilldownResponse,
   AdminAuditLogsResponse,
   AdminBotStatusResponse,
-  BotCommandRequest,
-  BotCommandResponse,
   AdminCreateLlmProfileRequest,
   AdminEntityItem,
   AdminLlmConfigRequest,
@@ -1006,14 +1004,6 @@ export const api = {
     return requestJson<WhatsappBindingResponse>("/auth/me/whatsapp-binding", {
       method: "DELETE",
       lockKey: "auth:wa-unbind",
-    });
-  },
-
-  sendBotCommand(payload: BotCommandRequest): Promise<BotCommandResponse> {
-    return requestJson<BotCommandResponse>("/bot/command", {
-      method: "POST",
-      body: payload,
-      lockKey: "bot:command",
     });
   },
 

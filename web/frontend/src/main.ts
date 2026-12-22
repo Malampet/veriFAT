@@ -40,7 +40,6 @@ import type {
   UploadSourceFormat,
   WorkspaceResponse,
 } from "./api/types";
-import { syncBotDrawerDom } from "./components/bot_drawer";
 import { syncContextSummaryCollapseDom } from "./components/context_summary_card";
 import { saveKpiSlots } from "./components/kpi_picker";
 import { syncNotificationDrawerDom } from "./components/notification_bell";
@@ -1140,10 +1139,6 @@ const shellHandlers: ShellHandlers = {
     if (open) {
       state.unitPopoverOpen = false;
       state.mobileSheetOpen = false;
-      if (state.botDrawerOpen) {
-        state.botDrawerOpen = false;
-        syncBotDrawerDom(false);
-      }
     }
     syncNotificationDrawerDom(open);
     if (open) {
@@ -1151,67 +1146,6 @@ const shellHandlers: ShellHandlers = {
       document.getElementById("btn-close-notif")?.focus();
     } else {
       document.getElementById("btn-notif-bell")?.focus();
-    }
-  },
-
-  onToggleBotDrawer(open: boolean) {
-    state.botDrawerOpen = open;
-    if (open) {
-      state.unitPopoverOpen = false;
-      state.mobileSheetOpen = false;
-      if (state.notifDrawerOpen) {
-        state.notifDrawerOpen = false;
-        syncNotificationDrawerDom(false);
-      }
-    }
-    syncBotDrawerDom(open);
-    if (open) {
-      document.getElementById("bot-command-input")?.focus();
-    } else {
-      document.getElementById("btn-bot-drawer")?.focus();
-    }
-  },
-
-  async onSendBotCommand(message: string) {
-    const clean = message.trim();
-    if (!clean || state.botSending) return;
-    const nowIso = new Date().toISOString();
-    state.botHistory.push({
-      id: `u_${Date.now()}_${state.botHistory.length}`,
-      role: "user",
-      text: clean,
-      timestamp: nowIso,
-    });
-    state.botSending = true;
-    render();
-    try {
-      const periodHint = /^\d{4}-\d{2}$/.test(state.period) ? state.period : null;
-      const res = await api.sendBotCommand({
-        message: clean,
-        entity_id: state.entityId || null,
-        period_id: periodHint,
-      });
-      state.botHistory.push({
-        id: `b_${Date.now()}_${state.botHistory.length}`,
-        role: "bot",
-        text: res.reply_text || "Tidak ada balasan dari Asisten Bot.",
-        intent: res.canonical_intent?.intent ?? null,
-        blocked: Boolean(res.blocked),
-        timestamp: new Date().toISOString(),
-      });
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Gagal menghubungi Asisten Bot.";
-      state.botHistory.push({
-        id: `b_err_${Date.now()}_${state.botHistory.length}`,
-        role: "bot",
-        text: msg,
-        blocked: true,
-        timestamp: new Date().toISOString(),
-      });
-    } finally {
-      state.botSending = false;
-      render();
-      document.getElementById("bot-command-input")?.focus();
     }
   },
 
@@ -2698,10 +2632,6 @@ document.addEventListener("keydown", (e) => {
       lastAdminFocusId = null;
       el?.focus();
     }
-    return;
-  }
-  if (state.botDrawerOpen) {
-    shellHandlers.onToggleBotDrawer(false);
     return;
   }
   if (state.notifDrawerOpen) {

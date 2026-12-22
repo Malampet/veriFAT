@@ -18,7 +18,7 @@ Memverifikasi bahwa perubahan aturan router, prompt LLM, atau format jawaban tid
 1. **Konsistensi Intent:** Minimal 5 variasi kalimat untuk topik yang sama wajib dipetakan ke `canonical_intent` yang sama.
 2. **Paritas Angka `Decimal`:** Nilai `metrics` yang dikembalikan ke Web, WhatsApp, PDF, dan Excel wajib sama persis dengan selisih `Rp 0`.
 3. **Ketahanan Keamanan:** Seluruh uji injeksi prompt 4 tingkat, PII *fail-closed*, kebocoran *canary token*, dan halusinasi angka wajib lulus penuh.
-4. **Paritas Kanal:** Perintah `POST /api/v1/bot/command` (Web) dan `POST /api/v1/bot/whatsapp/incoming` (WhatsApp) wajib menghasilkan struktur maksud dan pagar RBAC yang identik.
+4. **Konsistensi Kanal WhatsApp:** Pesan masuk lewat `POST /api/v1/bot/whatsapp/incoming` dan `POST /api/v1/bot/whatsapp/gowa-webhook` wajib menghasilkan struktur maksud dan pagar RBAC yang identik.
 
 ## 3. Perintah Verifikasi
 

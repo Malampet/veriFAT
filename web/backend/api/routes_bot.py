@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -16,9 +17,9 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
-from web.backend.api.deps import AppContext, get_context, require_operator
-from web.backend.api.schemas import BotCommandRequest, WhatsappIncomingRequest
-from web.backend.services.auth import Operator, resolve_operator
+from web.backend.api.deps import AppContext, get_context
+from web.backend.api.schemas import WhatsappIncomingRequest
+from web.backend.services.auth import resolve_operator
 from web.backend.services.bot_ai.orchestra import (
     handle_incoming_message,
     resolve_operator_by_whatsapp,
@@ -78,26 +79,6 @@ def _extract_gowa_message_text(payload: dict[str, Any]) -> str:
     return ""
 
 
-@router.post("/command")
-def bot_command(
-    body: BotCommandRequest,
-    operator: Annotated[Operator, Depends(require_operator)],
-    ctx: Annotated[AppContext, Depends(get_context)],
-) -> dict[str, Any]:
-    """Pintu komando Web terpandu melalui agent-orchestra -> agent-finance -> layanan deterministik."""
-    with ctx.pool.transaction() as conn:
-        return handle_incoming_message(
-            conn,
-            ctx.root,
-            ctx.db_path,
-            operator=operator,
-            message=body.message,
-            channel="web",
-            entity_hint=body.entity_id,
-            period_hint=body.period_id,
-        )
-
-
 @router.post("/whatsapp/incoming")
 def whatsapp_incoming(
     body: WhatsappIncomingRequest,
@@ -139,6 +120,38 @@ def whatsapp_incoming(
         if voice_meta is not None:
             res["voice_transcription"] = voice_meta
         return res
+
+
+def _is_gowa_audio_payload(payload: dict[str, Any]) -> bool:
+    media_type = str(payload.get("media_type") or "").strip().lower()
+    if media_type in ("audio", "ptt", "voice"):
+        return True
+    for key in ("audio", "voice", "ptt"):
+        val = payload.get(key)
+        if val is True:
+            return True
+        if isinstance(val, dict) and bool(val):
+            return True
+        if isinstance(val, str) and val.strip():
+            return True
+    media_info = payload.get("media_info")
+    if isinstance(media_info, dict):
+        mime = str(media_info.get("mime_type") or media_info.get("mimetype") or "").strip().lower()
+        if mime.startswith("audio/"):
+            return True
+    return False
+
+
+def _friendly_voice_error_reply(exc: Exception) -> str:
+    default_msg = (
+        "Maaf, pesan suara belum dapat diproses saat ini. "
+        "Mohon ulangi rekaman dengan suara jelas maksimal 60 detik, atau kirim pertanyaan dalam bentuk teks."
+    )
+    if isinstance(exc, (ValueError, RuntimeError)):
+        raw = str(exc).strip()
+        if raw and "|" not in raw and "\u2014" not in raw and "\u2013" not in raw:
+            return raw
+    return default_msg
 
 
 def _extract_gowa_sender_phone(payload: dict[str, Any]) -> str:
@@ -184,7 +197,8 @@ async def gowa_whatsapp_webhook(
         return {"ok": True, "ignored": True, "reason": "group_chat_ignored"}
 
     message_text = _extract_gowa_message_text(payload)
-    if not message_text:
+    is_audio = (not message_text) and _is_gowa_audio_payload(payload)
+    if not message_text and not is_audio:
         return {"ok": True, "ignored": True, "reason": "empty_body"}
 
     event_id = str(payload.get("id") or event_doc.get("id") or "").strip()
@@ -194,6 +208,39 @@ async def gowa_whatsapp_webhook(
     sender_phone = _extract_gowa_sender_phone(payload)
     if not sender_phone:
         return {"ok": True, "ignored": True, "reason": "missing_sender"}
+
+    with ctx.pool.transaction() as conn:
+        bound_operator = resolve_operator_by_whatsapp(conn, sender_phone, root=ctx.root)
+        if bound_operator is None:
+            return {"ok": True, "ignored": True, "reason": "unbound_sender"}
+
+    device_id = str(event_doc.get("device_id") or os.getenv("GOWA_DEVICE_ID") or "").strip() or None
+    transport = GowaTransport(device_id=device_id)
+
+    voice_transcribed = False
+    if is_audio:
+        def _download_and_transcribe() -> str:
+            audio_bytes = transport.download_audio(event_id, phone=chat_id or sender_phone)
+            transcript, _ = resolve_voice_transcript(audio_bytes=audio_bytes)
+            return transcript
+
+        try:
+            message_text = await asyncio.to_thread(_download_and_transcribe)
+            voice_transcribed = True
+        except (ValueError, RuntimeError, httpx.HTTPError, TimeoutError, OSError) as exc:
+            LOG.warning("Gagal memproses catatan suara WhatsApp (%s): %s", type(exc).__name__, str(exc)[:160])
+            friendly_msg = _friendly_voice_error_reply(exc)
+            try:
+                delivery = transport.send_text(sender_phone, friendly_msg, dry_run=False)
+                return {
+                    "ok": True,
+                    "replied": True,
+                    "voice_error": True,
+                    "delivery_status": delivery.get("status_code"),
+                }
+            except (httpx.HTTPError, ValueError, OSError) as send_exc:
+                LOG.error("Gagal mengirim balasan ramah voice note via GoWA: %s", send_exc)
+                return {"ok": False, "error": "gowa_delivery_failed", "voice_error": True}
 
     with ctx.pool.transaction() as conn:
         bound_operator = resolve_operator_by_whatsapp(conn, sender_phone, root=ctx.root)
@@ -211,18 +258,21 @@ async def gowa_whatsapp_webhook(
     reply_text = str(res.get("reply_text") or "").strip()
     if not reply_text:
         return {"ok": True, "ignored": True, "reason": "empty_reply"}
+    if voice_transcribed:
+        reply_text = f"Pertanyaan terbaca: {message_text}\n\n{reply_text}"
 
-    device_id = str(event_doc.get("device_id") or os.getenv("GOWA_DEVICE_ID") or "").strip() or None
-    transport = GowaTransport(device_id=device_id)
     try:
         delivery = transport.send_text(sender_phone, reply_text, dry_run=False)
     except (httpx.HTTPError, ValueError, OSError) as exc:
         LOG.error("Gagal mengirim balasan WhatsApp via GoWA (%s): %s", transport.base_url, exc)
         return {"ok": False, "error": "gowa_delivery_failed", "llm_mode": res.get("llm_mode")}
 
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "replied": True,
         "llm_mode": res.get("llm_mode"),
         "delivery_status": delivery.get("status_code"),
     }
+    if voice_transcribed:
+        out["voice_transcribed"] = True
+    return out

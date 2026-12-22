@@ -10,7 +10,6 @@ import type {
   AdminSchedulerResponse,
   AdminUserItem,
   AlertRuleItem,
-  BotChatEntry,
   CloseChecklistResponse,
   ContextSummaryResponse,
   Cycle,
@@ -257,11 +256,6 @@ export interface AppState {
   alertRulesSaving: boolean;
   waBinding: WhatsappBindingResponse | null;
 
-  // Asisten Bot Terpandu (Web Command)
-  botDrawerOpen: boolean;
-  botSending: boolean;
-  botHistory: BotChatEntry[];
-
   // Kartu Ringkasan Konteks Ruang Analis
   contextSummary: ContextSummaryResponse | null;
   contextSummaryLoading: boolean;
@@ -415,10 +409,6 @@ export function createInitialState(): AppState {
     alertRulesLoading: false,
     alertRulesSaving: false,
     waBinding: null,
-
-    botDrawerOpen: false,
-    botSending: false,
-    botHistory: [],
 
     contextSummary: null,
     contextSummaryLoading: false,

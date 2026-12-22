@@ -3,37 +3,97 @@
 from __future__ import annotations
 
 import base64
-import tempfile
+import io
+import os
+import re
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+from engine.pii_guard import find_pii_violations
+
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+MAX_AUDIO_DURATION_SEC = 60.0
+_SHORT_CLIP_RETRY_SEC = 15.0
 VOICE_WORKER_MAX_CONCURRENCY = 2
+_EMOJI_SYMBOL_RE = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u20E3]")
+VERIFAT_VOICE_PROMPT = (
+    "Laporan keuangan veriFAT: berikan laporan kas hari ini, kas masuk, kas keluar, "
+    "saldo akhir, tagihan jatuh tempo, piutang, utang, laba rugi, neraca, arus kas, "
+    "konsolidasi grup, mingguan, bulanan, tahunan."
+)
 
 TranscriberFn = Callable[[bytes, str], str]
 
+_WHISPER_MODEL_LOCK = threading.Lock()
+_WHISPER_MODEL: Any = None
 
-def _default_faster_whisper_transcriber(audio_bytes: bytes, language: str) -> str:
-    """Transkripsi CPU memakai faster-whisper secara malas (lazy) agar tidak memuat model berat saat idle."""
+
+def _sanitize_transcript_text(text: str) -> str:
+    cleaned = (text or "").replace("|", " ").replace("\u2014", "-").replace("\u2013", "-")
+    cleaned = _EMOJI_SYMBOL_RE.sub("", cleaned)
+    return " ".join(cleaned.split()).strip()
+
+
+def _get_whisper_model() -> Any:
+    global _WHISPER_MODEL
+    if _WHISPER_MODEL is not None:
+        return _WHISPER_MODEL
     try:
         from faster_whisper import WhisperModel  # type: ignore[import-not-found]
     except ImportError as exc:
         raise RuntimeError(
-            "Pustaka faster-whisper belum terpasang pada server. Pasang faster-whisper atau kirim teks langsung."
+            "Mesin transkripsi suara lokal (faster-whisper) belum terpasang. Mohon kirim pesan teks langsung."
         ) from exc
+    model_size = os.getenv("VERIFAT_BOT_WHISPER_MODEL", "small").strip() or "small"
+    _WHISPER_MODEL = WhisperModel(model_size, device="cpu", compute_type="int8")
+    return _WHISPER_MODEL
 
-    with tempfile.NamedTemporaryFile(suffix=".ogg", delete=True) as tmp:
-        tmp.write(audio_bytes)
-        tmp.flush()
-        model = WhisperModel("small", device="cpu", compute_type="int8")
-        segments, _ = model.transcribe(tmp.name, language=language)
-        text = " ".join(str(seg.text or "").strip() for seg in segments).strip()
-        if not text:
-            raise ValueError("Transkripsi audio kosong.")
-        return text
+
+def _run_whisper_bytes(model: Any, audio_bytes: bytes, *, language: str, vad_filter: bool) -> tuple[str, float]:
+    with io.BytesIO(audio_bytes) as buffer:
+        segments, info = model.transcribe(
+            buffer,
+            language=language,
+            initial_prompt=VERIFAT_VOICE_PROMPT,
+            vad_filter=vad_filter,
+            beam_size=3,
+        )
+        duration = float(getattr(info, "duration", 0.0) or 0.0)
+        if duration > MAX_AUDIO_DURATION_SEC:
+            raise ValueError("Pesan suara melebihi batas 60 detik. Mohon kirim rekaman lebih singkat.")
+        text = " ".join(str(getattr(seg, "text", "") or "").strip() for seg in segments).strip()
+        return text, duration
+
+
+def _default_faster_whisper_transcriber(audio_bytes: bytes, language: str) -> str:
+    """Transkripsi CPU in-memory memakai cache singleton faster-whisper tanpa berkas sementara."""
+    with _WHISPER_MODEL_LOCK:
+        model = _get_whisper_model()
+        try:
+            text, duration = _run_whisper_bytes(model, audio_bytes, language=language, vad_filter=True)
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise RuntimeError("Audio tidak dapat dibaca. Mohon kirim ulang pesan suara atau gunakan teks.") from exc
+
+        if not text and duration <= _SHORT_CLIP_RETRY_SEC:
+            try:
+                text, duration = _run_whisper_bytes(model, audio_bytes, language=language, vad_filter=False)
+            except ValueError:
+                raise
+            except Exception as exc:
+                raise RuntimeError("Audio tidak dapat dibaca. Mohon kirim ulang pesan suara atau gunakan teks.") from exc
+
+    cleaned = _sanitize_transcript_text(text)
+    if not cleaned:
+        raise ValueError("Suara belum terdengar jelas. Mohon ulangi lebih dekat ke mikrofon atau kirim pesan teks.")
+    if "@" in cleaned or find_pii_violations(cleaned):
+        raise ValueError("Mohon ulangi pesan suara tanpa menyebut data pribadi sensitif.")
+    return cleaned
 
 
 class VoiceTranscriptionQueue:
@@ -125,6 +185,7 @@ def get_voice_queue() -> VoiceTranscriptionQueue:
 def resolve_voice_transcript(
     *,
     message: str | None = None,
+    audio_bytes: bytes | None = None,
     audio_base64: str | None = None,
     audio_transcript_stub: str | None = None,
     voice_queue: VoiceTranscriptionQueue | None = None,
@@ -137,10 +198,13 @@ def resolve_voice_transcript(
     if audio_transcript_stub and audio_transcript_stub.strip():
         meta = queue.submit_stub(audio_transcript_stub, language=language).result(timeout=15.0)
         return meta["transcript"], meta
+    if audio_bytes is not None:
+        meta = queue.submit_bytes(audio_bytes, language=language).result(timeout=45.0)
+        return meta["transcript"], meta
     if audio_base64 and audio_base64.strip():
         meta = queue.transcribe_base64(audio_base64, language=language)
         return meta["transcript"], meta
-    raise ValueError("Sertakan message, audio_base64, atau audio_transcript_stub.")
+    raise ValueError("Sertakan message, audio_bytes, audio_base64, atau audio_transcript_stub.")
 
 
 __all__ = [

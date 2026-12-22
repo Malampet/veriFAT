@@ -2,17 +2,49 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import re
 import time
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import httpx
 
 from engine.pii_guard import assert_pii_safe
+
+MAX_GOWA_AUDIO_BYTES = 2 * 1024 * 1024
+
+
+def _safe_gowa_relative_path(raw_path: str) -> str:
+    decoded = unquote((raw_path or "").strip())
+    if (
+        not decoded
+        or "://" in decoded
+        or "\\" in decoded
+        or "?" in decoded
+        or "#" in decoded
+        or any(ord(ch) < 32 for ch in decoded)
+    ):
+        raise ValueError("Jalur media catatan suara dari gateway WhatsApp tidak sah.")
+    cleaned = decoded.lstrip("/")
+    segments = cleaned.split("/")
+    if not cleaned or any(seg in ("", ".", "..") for seg in segments):
+        raise ValueError("Jalur media catatan suara dari gateway WhatsApp tidak sah.")
+    return cleaned
+
+
+def _parse_media_size(raw_size: Any) -> int | None:
+    if isinstance(raw_size, bool) or raw_size is None:
+        return None
+    if isinstance(raw_size, int):
+        return raw_size
+    if isinstance(raw_size, str) and raw_size.strip().isdigit():
+        return int(raw_size.strip())
+    return None
 
 _EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF]")
 
@@ -159,6 +191,124 @@ class GowaTransport(WhatsAppTransport):
                 if str(b.get("title", "")).strip()
             ]
         return url, headers, body
+
+    def _stream_limited(
+        self,
+        client: httpx.Client,
+        url: str,
+        *,
+        headers: dict[str, str],
+        max_bytes: int,
+    ) -> tuple[int, str, bytes]:
+        try:
+            with client.stream(
+                "GET",
+                url,
+                headers=headers,
+                auth=self._basic_auth(),
+                timeout=self._timeout_sec,
+            ) as resp:
+                status = int(resp.status_code)
+                ct = (resp.headers.get("content-type", "") or "").split(";", 1)[0].strip().lower()
+                cl = _parse_media_size(resp.headers.get("content-length"))
+                if cl is not None and cl > max_bytes:
+                    raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    if not chunk:
+                        continue
+                    buf.extend(chunk)
+                    if len(buf) > max_bytes:
+                        raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+                return status, ct, bytes(buf)
+        except ValueError:
+            raise
+        except (httpx.HTTPError, OSError) as exc:
+            raise ValueError("Catatan suara belum dapat diunduh dari gateway WhatsApp. Silakan kirim ulang.") from exc
+
+    def download_audio(
+        self,
+        message_id: str,
+        *,
+        phone: str,
+        max_bytes: int = MAX_GOWA_AUDIO_BYTES,
+    ) -> bytes:
+        clean_id = str(message_id or "").strip()
+        raw_phone = str(phone or "").strip()
+        if not clean_id or not raw_phone:
+            raise ValueError("Identitas pesan suara tidak lengkap.")
+        phone_jid = raw_phone if "@" in raw_phone else f"{normalize_wa_digits(raw_phone)}@s.whatsapp.net"
+        headers: dict[str, str] = {"Accept": "application/json, audio/*, application/octet-stream"}
+        if self._device_id:
+            headers["X-Device-Id"] = self._device_id
+        url = f"{self._base_url}/message/{quote(clean_id, safe='')}/download?phone={quote(phone_jid, safe='')}"
+
+        def _fetch_with(client: httpx.Client) -> bytes:
+            status, ct, payload_bytes = self._stream_limited(
+                client,
+                url,
+                headers=headers,
+                max_bytes=max_bytes * 2,
+            )
+            if status >= 400:
+                raise ValueError("Catatan suara tidak ditemukan atau sudah kedaluwarsa di gateway WhatsApp.")
+            if ct != "application/json":
+                if not payload_bytes:
+                    raise ValueError("Berkas catatan suara kosong.")
+                if len(payload_bytes) > max_bytes:
+                    raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+                return payload_bytes
+
+            import json as _json
+
+            try:
+                body = _json.loads(payload_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise ValueError("Respons unduhan catatan suara dari gateway tidak valid.") from exc
+            results = body.get("results") if isinstance(body, dict) else None
+            if not results or not isinstance(results, dict):
+                raise ValueError("Data catatan suara dari gateway kosong.")
+            parsed_size = _parse_media_size(results.get("file_size"))
+            if parsed_size is not None and parsed_size > max_bytes:
+                raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+
+            b64_data = results.get("data") or results.get("base64")
+            if isinstance(b64_data, str) and b64_data.strip():
+                raw_b64 = b64_data.strip()
+                if "," in raw_b64 and raw_b64.startswith("data:"):
+                    raw_b64 = raw_b64.split(",", 1)[1]
+                if len(raw_b64) > (max_bytes * 4) // 3 + 1024:
+                    raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+                try:
+                    decoded = base64.b64decode(raw_b64, validate=True)
+                except (binascii.Error, ValueError) as exc:
+                    raise ValueError("Isi audio dari gateway tidak dapat dibaca.") from exc
+                if not decoded:
+                    raise ValueError("Berkas catatan suara kosong.")
+                if len(decoded) > max_bytes:
+                    raise ValueError("Ukuran catatan suara melebihi batas 2 MB. Mohon kirim rekaman lebih singkat.")
+                return decoded
+
+            file_path = results.get("file_path")
+            if isinstance(file_path, str) and file_path.strip():
+                safe_rel = _safe_gowa_relative_path(file_path)
+                media_url = f"{self._base_url}/{safe_rel}"
+                st2, _, audio_bytes = self._stream_limited(
+                    client,
+                    media_url,
+                    headers=headers,
+                    max_bytes=max_bytes,
+                )
+                if st2 >= 400 or not audio_bytes:
+                    raise ValueError("Berkas catatan suara belum dapat diambil dari gateway WhatsApp.")
+                return audio_bytes
+
+            raise ValueError("Gateway WhatsApp tidak mengembalikan berkas catatan suara.")
+
+        if self._http_client is not None:
+            return _fetch_with(self._http_client)
+        with httpx.Client(timeout=self._timeout_sec) as client:
+            return _fetch_with(client)
 
 
 class MetaCloudApiTransport(WhatsAppTransport):

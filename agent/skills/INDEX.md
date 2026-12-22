@@ -7,7 +7,7 @@
 
 | Peran Utama | Skill Lokal | Berkas Utama |
 | :--- | :--- | :--- |
-| Pintu masuk tunggal pesan WhatsApp (`/api/v1/bot/whatsapp/*`) dan perintah Web (`/api/v1/bot/command`); klasifikasi maksud 2 lapis dan pengarahan ke `agent-finance` serta `verifat-bot Core`. | `verifat-orchestra-router` | `verifat-orchestra-router/SKILL.md` |
+| Pintu masuk tunggal pesan WhatsApp (`/api/v1/bot/whatsapp/*`); klasifikasi maksud 2 lapis dan pengarahan ke `agent-finance` serta `verifat-bot Core`. | `verifat-orchestra-router` | `verifat-orchestra-router/SKILL.md` |
 | Penyeragam keluaran vertikal formal EYD (nol pipa `|`, nol *em/en dash*, nol emoji) agar respons antar-pengguna dan antar-kanal konsisten. | `verifat-output-standardizer` | `verifat-output-standardizer/SKILL.md` |
 | Isolasi memori singkat 3 sampai 5 giliran per `(user_id, company_id)` dengan validasi ulang RBAC. | `verifat-session-memory-guard` | `verifat-session-memory-guard/SKILL.md` |
 | Evaluasi konsistensi intent dan kesamaan angka `Decimal` lintas variasi kalimat dan kanal. | `verifat-consistency-eval` | `verifat-consistency-eval/SKILL.md` |

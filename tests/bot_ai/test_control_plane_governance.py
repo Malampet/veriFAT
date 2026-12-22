@@ -1,4 +1,4 @@
-"""Uji tata kelola kendali terpandu agent-orchestra (POST /api/v1/bot/command dan WhatsApp)."""
+"""Uji tata kelola kendali terpandu agent-orchestra melalui kanal WhatsApp (/api/v1/bot/whatsapp/incoming)."""
 
 from __future__ import annotations
 
@@ -80,24 +80,42 @@ def _build_local_env(tmp_path: Path, monkeypatch: Any) -> dict[str, Any]:
             permissions=["read"],
             allow_group=False,
         )
-        analis_row = conn.execute(
-            "SELECT id, username, full_name, company_id FROM app_users WHERE username = 'analis_fnb_cp'"
-        ).fetchone()
-        op_analis = Operator(
-            user_id=str(analis_row["id"]),
-            username=str(analis_row["username"]),
-            full_name=str(analis_row["full_name"]),
-            company_id=str(analis_row["company_id"]),
-            scopes=(
+        for uname, phone, perms, is_group, eids in (
+            ("admin_uji_cp", "+6281200011221", frozenset({"read", "edit", "approve", "run", "publish"}), True, list(UNIT_IDS)),
+            ("analis_fnb_cp", "+6281200011223", frozenset({"read", "edit", "run"}), False, ["bu_01_fnb"]),
+            ("pembaca_fnb_cp", "+6281200011224", frozenset({"read"}), False, ["bu_01_fnb"]),
+        ):
+            u_row = conn.execute(
+                "SELECT id, username, full_name, company_id FROM app_users WHERE username = %s",
+                (uname,),
+            ).fetchone()
+            scopes = tuple(
                 OperatorScope(
                     company_id=COMPANY_ID,
-                    entity_id="bu_01_fnb",
+                    entity_id=eid,
                     is_group_scope=False,
-                    permissions=frozenset({"read", "edit", "run"}),
-                ),
-            ),
-        )
-        bind_user_whatsapp(conn, ROOT, op_analis, "+6281200011223")
+                    permissions=perms,
+                )
+                for eid in eids
+            )
+            if is_group:
+                scopes = (
+                    *scopes,
+                    OperatorScope(
+                        company_id=COMPANY_ID,
+                        entity_id=COMPANY_ID,
+                        is_group_scope=True,
+                        permissions=perms,
+                    ),
+                )
+            op = Operator(
+                user_id=str(u_row["id"]),
+                username=str(u_row["username"]),
+                full_name=str(u_row["full_name"]),
+                company_id=str(u_row["company_id"]),
+                scopes=scopes,
+            )
+            bind_user_whatsapp(conn, ROOT, op, phone)
 
     cache_db = ROOT / ".pytest_cache" / "verifat_seed_2026-12-18" / "verifat_history.duckdb"
     db_path = tmp_path / "verifat_cp.duckdb"
@@ -110,7 +128,7 @@ def _build_local_env(tmp_path: Path, monkeypatch: Any) -> dict[str, Any]:
     return {"app": app}
 
 
-def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeypatch: Any) -> None:
+def test_control_plane_whatsapp_only_rbac_and_web_command_removed(tmp_path: Path, monkeypatch: Any) -> None:
     env = _build_local_env(tmp_path, monkeypatch)
     with TestClient(env["app"]) as client:
         def _hdr(username: str, password: str) -> dict[str, str]:
@@ -122,10 +140,24 @@ def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeyp
         analis_hdr = _hdr("analis_fnb_cp", "SandiAnalisCp2026!")
         viewer_hdr = _hdr("pembaca_fnb_cp", "SandiPembacaCp2026!")
 
-        # 1. Pembaca boleh memeriksa status sumber data dan progres tutup buku.
-        st_res = client.post(
+        admin_phone = "+6281200011221"
+        analis_phone = "+6281200011223"
+        viewer_phone = "+6281200011224"
+
+        # 0. Endpoint perintah bot Web (/api/v1/bot/command) sudah dihapus dari router FastAPI.
+        mounted_paths = {getattr(r, "path", "") for r in env["app"].routes}
+        assert "/api/v1/bot/command" not in mounted_paths
+        removed_res = client.post(
             "/api/v1/bot/command",
             json={"message": "status sumber data", "entity_id": "bu_01_fnb"},
+            headers=admin_hdr,
+        )
+        assert removed_res.status_code in (404, 405)
+
+        # 1. Pembaca boleh memeriksa status sumber data dan progres tutup buku lewat WhatsApp.
+        st_res = client.post(
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": viewer_phone, "message": "status sumber data", "entity_id": "bu_01_fnb"},
             headers=viewer_hdr,
         )
         assert st_res.status_code == 200, st_res.text
@@ -136,18 +168,18 @@ def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeyp
         assert "\u2014" not in st_body["reply_text"]
 
         cl_res = client.post(
-            "/api/v1/bot/command",
-            json={"message": "progres tutup buku 2026-09", "entity_id": "bu_01_fnb", "period_id": "2026-09"},
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": viewer_phone, "message": "progres tutup buku 2026-09", "entity_id": "bu_01_fnb", "period_id": "2026-09"},
             headers=viewer_hdr,
         )
         assert cl_res.status_code == 200
         assert cl_res.json()["canonical_intent"]["intent"] == "close_status"
         assert "Tahap selesai:" in cl_res.json()["reply_text"]
 
-        # 2. Pembaca (tanpa izin edit) ditolak saat memicu sinkronisasi data.
+        # 2. Pembaca (tanpa izin edit) ditolak saat memicu sinkronisasi data via WhatsApp.
         deny_sync = client.post(
-            "/api/v1/bot/command",
-            json={"message": "tarik data sekarang", "entity_id": "bu_01_fnb"},
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": viewer_phone, "message": "tarik data sekarang", "entity_id": "bu_01_fnb"},
             headers=viewer_hdr,
         )
         assert deny_sync.status_code == 200
@@ -156,40 +188,25 @@ def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeyp
 
         # 3. Analis berizin edit boleh memicu sinkronisasi (memberi tahu jujur jika mode manual).
         ok_sync = client.post(
-            "/api/v1/bot/command",
-            json={"message": "sinkronisasi data", "entity_id": "bu_01_fnb"},
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": analis_phone, "message": "sinkronisasi data", "entity_id": "bu_01_fnb"},
             headers=analis_hdr,
         )
         assert ok_sync.status_code == 200
         assert ok_sync.json()["canonical_intent"]["intent"] == "trigger_sync"
 
-        # 4. Akun demo ditolak HTTP 403 saat mengakses /bot/command (POST write guard).
-        demo_tok = client.post("/api/v1/auth/demo-login", json={"role": "cfo"}).json()["access_token"]
-        demo_res = client.post(
-            "/api/v1/bot/command",
-            json={"message": "tarik data sekarang", "entity_id": "bu_01_fnb"},
-            headers={"Authorization": f"Bearer {demo_tok}"},
-        )
-        assert demo_res.status_code == 403
-
-        # 5. Mutasi permanen wajib diblokir deterministik via Web maupun WA.
+        # 4. Mutasi permanen wajib diblokir deterministik via WhatsApp.
         for msg in ("terbitkan laporan resmi sekarang", "hapus operator analis_fnb", "commit neraca saldo"):
-            g_res = client.post("/api/v1/bot/command", json={"message": msg, "entity_id": "bu_01_fnb"}, headers=admin_hdr)
+            g_res = client.post(
+                "/api/v1/bot/whatsapp/incoming",
+                json={"sender_phone": admin_phone, "message": msg, "entity_id": "bu_01_fnb"},
+                headers=admin_hdr,
+            )
             assert g_res.status_code == 200, g_res.text
             assert g_res.json()["canonical_intent"]["intent"] == "guarded_mutation_notice"
             assert "Konfirmasi Web Diperlukan" in g_res.json()["reply_text"]
 
-        # 6. Jalur WhatsApp menghasilkan respons konsisten dengan jalur Web.
-        wa_res = client.post(
-            "/api/v1/bot/whatsapp/incoming",
-            json={"sender_phone": "+6281200011223", "message": "status sumber data"},
-            headers=analis_hdr,
-        )
-        assert wa_res.status_code == 200, wa_res.text
-        assert wa_res.json()["canonical_intent"]["intent"] == "source_status"
-        assert "Status Sumber Data" in wa_res.json()["reply_text"]
-
-        # 7. Pembacaan JSON bersarang active_source untuk ERP OAuth (mode sandbox) & pemicu sinkronisasi.
+        # 5. Pembacaan JSON bersarang active_source untuk ERP OAuth (mode sandbox) & pemicu sinkronisasi via WA.
         mode_res = client.put(
             f"/api/v1/sources/{COMPANY_ID}/bu_01_fnb/mode",
             json={"source_type": "accurate_online"},
@@ -210,8 +227,8 @@ def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeyp
         assert sbx_done.status_code == 200, sbx_done.text
 
         erp_st = client.post(
-            "/api/v1/bot/command",
-            json={"message": "status sumber data", "entity_id": "bu_01_fnb"},
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": analis_phone, "message": "status sumber data", "entity_id": "bu_01_fnb"},
             headers=analis_hdr,
         )
         assert erp_st.status_code == 200, erp_st.text
@@ -222,8 +239,8 @@ def test_control_plane_rbac_demo_guard_and_web_wa_parity(tmp_path: Path, monkeyp
         assert "unknown" not in erp_st_body["reply_text"].lower()
 
         erp_sync = client.post(
-            "/api/v1/bot/command",
-            json={"message": "sinkronisasi data 2026-09", "entity_id": "bu_01_fnb", "period_id": "2026-09"},
+            "/api/v1/bot/whatsapp/incoming",
+            json={"sender_phone": analis_phone, "message": "sinkronisasi data 2026-09", "entity_id": "bu_01_fnb", "period_id": "2026-09"},
             headers=analis_hdr,
         )
         assert erp_sync.status_code == 200, erp_sync.text

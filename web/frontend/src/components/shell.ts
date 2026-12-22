@@ -16,19 +16,13 @@ import {
 } from "../utils/format";
 
 import {
-  bindBotDrawer,
-  renderBotDrawerHtml,
-  renderBotTriggerButtonHtml,
-  type BotDrawerHandlers,
-} from "./bot_drawer";
-import {
   bindNotificationDrawer,
   renderNotificationBellButtonHtml,
   renderNotificationDrawerHtml,
   type NotificationHandlers,
 } from "./notification_bell";
 
-export interface ShellHandlers extends NotificationHandlers, BotDrawerHandlers {
+export interface ShellHandlers extends NotificationHandlers {
   onLogin: (username: string, password: string) => Promise<void>;
   onDemoLogin?: (role: "cfo" | "analyst") => Promise<void>;
   onBootstrapOnboarding?: (payload: OnboardingBootstrapRequest) => Promise<void>;
@@ -521,7 +515,6 @@ export function renderAppShell(
           </nav>
 
           <div class="nav-right-cluster">
-            ${renderBotTriggerButtonHtml(state)}
             ${renderNotificationBellButtonHtml(state)}
             <div class="nav-actions">
               <div class="unit-menu-wrap" id="unit-menu-wrap">
@@ -579,7 +572,6 @@ export function renderAppShell(
     </nav>
 
     ${renderNotificationDrawerHtml(state)}
-    ${renderBotDrawerHtml(state)}
 
     <div class="sheet-backdrop ${state.mobileSheetOpen ? "is-open" : ""}" id="sheet-backdrop" aria-hidden="${!state.mobileSheetOpen}"></div>
     <div class="mobile-sheet ${state.mobileSheetOpen ? "is-open" : ""}" id="mobile-unit-sheet" role="dialog" aria-modal="true" aria-labelledby="mob-sheet-title" aria-hidden="${!state.mobileSheetOpen}">
@@ -646,7 +638,6 @@ export function renderAppShell(
   });
 
   bindNotificationDrawer(container, state, handlers);
-  bindBotDrawer(container, state, handlers);
 
   const slot = container.querySelector<HTMLElement>("#workspace-slot");
   if (slot) {

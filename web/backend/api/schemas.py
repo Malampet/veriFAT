@@ -622,12 +622,6 @@ class AdminWhatsappPreferencesRequest(StrictModel):
         return self
 
 
-class BotCommandRequest(StrictModel):
-    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
-    entity_id: str | None = Field(default=None, max_length=96)
-    period_id: PeriodId | None = None
-
-
 class WhatsappIncomingRequest(StrictModel):
     sender_phone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=9, max_length=24)]
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None

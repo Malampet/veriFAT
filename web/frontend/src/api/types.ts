@@ -1765,37 +1765,3 @@ export interface AdminBotStatusResponse {
   checked_at: string;
   message: string;
 }
-
-export interface BotCommandRequest {
-  message: string;
-  entity_id?: string | null;
-  period_id?: string | null;
-}
-
-export interface BotCommandResponse {
-  reply_text: string;
-  canonical_intent?: {
-    intent?: string;
-    company_id?: string;
-    entity_id?: string;
-    period_id?: string;
-    channel?: string;
-    context_pointer?: string;
-  } | null;
-  metrics?: Record<string, unknown>;
-  blocked?: boolean;
-  security_category?: string;
-  audit_status?: string;
-  llm_mode?: string;
-  memory_turns_count?: number;
-  source_sha256?: string;
-}
-
-export interface BotChatEntry {
-  id: string;
-  role: "user" | "bot";
-  text: string;
-  intent?: string | null;
-  blocked?: boolean;
-  timestamp: string;
-}

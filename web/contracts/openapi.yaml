@@ -1418,30 +1418,6 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-  /bot/command:
-    post:
-      tags: [Bot]
-      summary: Pintu komando operasional terpandu Web melalui agent-orchestra dan pagar RBAC agent-finance
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BotCommandRequest"
-      responses:
-        "200":
-          description: Hasil eksekusi perintah baca/sinkronisasi pratinjau atau penolakan pagar tata kelola.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/WhatsappIncomingResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "422":
-          $ref: "#/components/responses/ValidationError"
-
   /bot/whatsapp/incoming:
     post:
       tags: [Bot]
@@ -4391,20 +4367,6 @@ components:
         dry_run:
           type: boolean
           default: true
-
-    BotCommandRequest:
-      type: object
-      required: [message]
-      additionalProperties: false
-      properties:
-        message:
-          type: string
-          minLength: 1
-          maxLength: 2000
-        entity_id:
-          type: [string, "null"]
-        period_id:
-          type: [string, "null"]
 
     WhatsappIncomingRequest:
       type: object

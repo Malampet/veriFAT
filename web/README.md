@@ -10,7 +10,7 @@ veriFAT Web adalah aplikasi web privat untuk memantau kas harian dan tagihan bel
 
 - **Antarmuka:** Vite + TypeScript + HTML/CSS pada `web/frontend/` (hasil bangun statis di `web/frontend/dist/`).
 - **Layanan API:** FastAPI + Pydantic v2 pada `web/backend/` dengan kontrak tunggal OpenAPI 3.1 di [web/contracts/openapi.yaml](contracts/openapi.yaml).
-- **Kendali Terpandu 3 Agen Runtime:** `web/backend/services/bot_ai/` (`agent-orchestra` lewat `/api/v1/bot/command` dan WhatsApp -> `agent-finance` -> `verifat-bot Core`).
+- **Kendali Terpandu 3 Agen Runtime:** `web/backend/services/bot_ai/` (`agent-orchestra` lewat WhatsApp `/api/v1/bot/whatsapp/*` -> `agent-finance` -> `verifat-bot Core`).
 - **Basis Data Analitik:** DuckDB lokal di `state/analytics/verifat_history.duckdb` dengan kunci tulis serial `_FairRWLock`.
 - **Basis Data Operasional:** PostgreSQL 16 *self-hosted* via Docker (`web/infra/docker-compose.yml`, 12 migrasi `001` sampai `012`).
 
@@ -66,7 +66,7 @@ $env:VERIFAT_DEMO_MODE = "true"
 - Menyalakan server web, PostgreSQL, dan GoWA: `powershell -NoProfile -ExecutionPolicy Bypass -File web\infra\start-verifat.ps1`
 - Memeriksa kesehatan layanan: `GET http://127.0.0.1:8770/api/v1/health`
 - Menghentikan server web: `powershell -NoProfile -ExecutionPolicy Bypass -File web\infra\stop-verifat.ps1` (tambahkan `-StopDocker` untuk ikut menghentikan kontainer)
-- Memicu perintah operasional terpandu lewat `agent-orchestra`: `POST /api/v1/bot/command` (memeriksa status sumber data, memicu sinkronisasi ke `preview` sesuai RBAC, memeriksa progres tutup buku, dan memblokir mutasi permanen tanpa konfirmasi Web)
+- Memicu perintah operasional terpandu lewat `agent-orchestra`: kanal WhatsApp (`/api/v1/bot/whatsapp/incoming`, `/api/v1/bot/whatsapp/gowa-webhook`) untuk memeriksa status sumber data, memicu sinkronisasi ke `preview` sesuai RBAC, memeriksa progres tutup buku, dan memblokir mutasi permanen tanpa konfirmasi Web
 
 ## 5. Pengujian Otomatis
 

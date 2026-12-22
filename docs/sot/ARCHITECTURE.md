@@ -37,7 +37,7 @@ flowchart LR
 | **Engine & Audit** | `Decimal` Python (`engine/` 11 modul termasuk `fat_statements.py`, `auditor/`) | Hitung 5 FAT, konsolidasi, komparasi 3 siklus, 6 cek *tie-out* `Rp 0`, audit JSON Pointer, ekspor `.xlsx`. |
 | **DB Analitik** | `DuckDB` lokal (`state/analytics/verifat_history.duckdb`) | 9 tabel + 2 *view* untuk kueri analitik cepat dengan kunci tulis serial `_FairRWLock`. |
 | **DB Operasional** | `PostgreSQL 16` (migrasi `001` sampai `012`) | Profil perusahaan, hierarki 3 tingkat, akun `scrypt`, RBAC 5 izin, sesi, koreksi, arsip `publications` permanen, `admin_audit_logs`, `llm_provider_profiles`, token Fernet, notifikasi, memori WA. |
-| **AI & Suara** | `services/bot_ai/` (`orchestra.py`, `control_plane.py`, `core_analyzer.py`, `llm_provider.py`, `report_formatter.py`, `autonomous_formatter.py`, `security_guard.py`, `voice_queue.py`) | 3 agen *runtime*, kendali terpandu `/api/v1/bot/command` & WA, Dual-LLM + cadangan deterministik `Decimal`, antrean suara CPU. |
+| **AI & Suara** | `services/bot_ai/` (`orchestra.py`, `control_plane.py`, `core_analyzer.py`, `llm_provider.py`, `report_formatter.py`, `autonomous_formatter.py`, `security_guard.py`, `voice_queue.py`) | 3 agen *runtime*, kendali terpandu WhatsApp (`/api/v1/bot/whatsapp/*`), Dual-LLM + cadangan deterministik `Decimal`, antrean suara CPU. |
 | **Transport WA** | `GowaTransport` & `MetaCloudApiTransport` | GoWA (1 sampai 20 pengguna internal) dan Meta Cloud API v21.0 (skala besar) via `VERIFAT_WA_TRANSPORT`. |
 | **Deployment** | `Docker Multi-Stage` & `docker-compose.yml` (`web/infra/`) | Paket mandiri Node + Python 3.12, seed DuckDB, migrasi otomatis, dan PostgreSQL terikat `127.0.0.1`. |
 
@@ -47,7 +47,7 @@ flowchart LR
 
 1. **Klien (Web / WhatsApp):** Pengguna membuka ruang kerja Web atau mengirim pesan teks/suara WA.
 2. **API & Keamanan (`FastAPI`):** Verifikasi sesi atau tautan WA, cek RBAC per `company_id`/`entity_id`, blokir tulis Mode Demo (`HTTP 403`), dan jalankan `security_guard.py`.
-3. **3 Agen Runtime & Engine:** `agent-orchestra` (nahkoda Web `/api/v1/bot/command` dan WA) menormalisasi maksud baku, memori 3 sampai 5 giliran, serta kendali terpandu (`source_status`, `trigger_sync` ke `preview`, `close_status`, `guarded_mutation_notice`), diteruskan ke `agent-finance` (cek angka, RBAC, PII, isolasi `entity_id`, eliminasi grup) dan `verifat-bot Core` (hitung `Decimal`, 5 aturan pengingat, 5 FAT).
+3. **3 Agen Runtime & Engine:** `agent-orchestra` (nahkoda kanal WhatsApp `/api/v1/bot/whatsapp/*`) menormalisasi maksud baku, memori 3 sampai 5 giliran, serta kendali terpandu (`source_status`, `trigger_sync` ke `preview`, `close_status`, `guarded_mutation_notice`), diteruskan ke `agent-finance` (cek angka, RBAC, PII, isolasi `entity_id`, eliminasi grup) dan `verifat-bot Core` (hitung `Decimal`, 5 aturan pengingat, 5 FAT).
 4. **Basis Data:** Baca data terpetakan dari `DuckDB` (`_FairRWLock`) serta baca/tulis status operasional, notifikasi, dan arsip pada `PostgreSQL 16`.
 5. **Auditor & Respons:** `analytics_auditor.py` mencocokkan setiap digit terhadap JSON sumber (`SHA-256`) dan aturan bahasa EYD, lalu mengirim hasil ke Web atau pesan vertikal WhatsApp.
 
