@@ -16,7 +16,12 @@ from engine.whatsapp_outbound import MONTH_NAMES_ID
 from engine.whatsapp_outbound import _format_idr as _engine_format_idr
 from web.backend.services.admin_audit import record_admin_audit
 from web.backend.services.auth import Operator
+from web.backend.services.bot_ai.context_builder import build_analytical_context_packet
 from web.backend.services.bot_ai.llm_provider import generate_audited_text
+from web.backend.services.bot_ai.prompts import (
+    build_analyst_lead_prompt,
+    build_context_summary_prompt,
+)
 from web.backend.services.bot_ai.report_formatter import build_report_reply
 from web.backend.services.bot_ai.security_guard import sanitize_llm_output
 from web.backend.services.common import (
@@ -992,14 +997,31 @@ def build_context_summary(
     else:
         fallback_headline = f"Ringkasan {sec_title} periode {period_id} telah diverifikasi terhadap buku analitik."
 
+    packet = build_analytical_context_packet(
+        conn,
+        company_id=company_id,
+        entity_id=entity_id,
+        period_id=period_id,
+        channel="web",
+        decimal_facts={"section_key": target_key, "highlights": highlights},
+        max_context_tokens=800,
+    )
+    summary_prompt = build_context_summary_prompt(
+        fallback_headline=fallback_headline,
+        approved_context=packet.approved_context,
+    )
     llm_res = generate_audited_text(
         conn,
         company_id,
-        prompt=f"Susun 1 kalimat ringkasan eksekutif formal berdasarkan fakta: {fallback_headline}",
+        prompt=summary_prompt,
         deterministic_fallback=fallback_headline,
         allowed_numbers=allowed_numbers,
         channel="web",
         http_client=http_client,
+        approved_context_numbers=packet.approved_context_numbers,
+        entity_id=entity_id,
+        graph_name="context_summary",
+        source_sha256=source_sha,
     )
 
     combined_sha = digest({"duckdb_sha256": source_sha, "section_key": target_key, "highlights": highlights})
@@ -1419,16 +1441,37 @@ def answer_canonical_intent(
     final_text = deterministic_card
     llm_mode = "deterministic"
 
+    source_sha = digest(
+        {
+            "intent": intent,
+            "company_id": company_id,
+            "entity_id": entity_id,
+            "period_id": period_id,
+            "cycle": cycle_override or "",
+            "report_section": report_section,
+            "metrics": metrics,
+        }
+    )
+
     if include_analyst_lead_in and user_question:
         allowed_numbers: list[Decimal | str | int] = [
             v for v in metrics.values() if v is not None and not re.fullmatch(r"\d{4}-\d{2}(?:-\d{2})?", str(v))
         ]
         allowed_numbers.extend(extra_allowed_numbers)
-        lead_prompt = (
-            f"Pertanyaan pengguna: {user_question}\n"
-            f"Fakta keuangan terverifikasi ({short_unit}):\n{deterministic_card}\n\n"
-            "Tulis 1 sampai 2 kalimat pembuka yang langsung menjawab pertanyaan pengguna berdasarkan fakta di atas. "
-            "Jangan mengulang seluruh baris kartu dan jangan menambah angka baru."
+        packet = build_analytical_context_packet(
+            conn,
+            company_id=company_id,
+            entity_id=entity_id,
+            period_id=period_id,
+            channel=channel,
+            decimal_facts=metrics,
+            max_context_tokens=800,
+        )
+        lead_prompt = build_analyst_lead_prompt(
+            user_question=user_question,
+            short_unit=short_unit,
+            deterministic_card=deterministic_card,
+            approved_context=packet.approved_context,
         )
         llm_res = generate_audited_text(
             conn,
@@ -1442,22 +1485,15 @@ def answer_canonical_intent(
                 "Jawab langsung inti pertanyaan dalam 1 sampai 2 kalimat formal EYD. "
                 "Kartu angka lengkap akan ditampilkan otomatis di bawah jawaban Anda."
             ),
+            approved_context_numbers=packet.approved_context_numbers,
+            entity_id=entity_id,
+            graph_name="fast_path",
+            source_sha256=source_sha,
         )
         if llm_res["mode"] != "deterministic" and llm_res["text"]:
             final_text = sanitize_llm_output(wa_sections(llm_res["text"], deterministic_card), channel=channel)
             llm_mode = llm_res["mode"]
 
-    source_sha = digest(
-        {
-            "intent": intent,
-            "company_id": company_id,
-            "entity_id": entity_id,
-            "period_id": period_id,
-            "cycle": cycle_override or "",
-            "report_section": report_section,
-            "metrics": metrics,
-        }
-    )
     return {
         "intent": intent,
         "company_id": company_id,

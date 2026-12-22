@@ -15,9 +15,17 @@ from typing import Any
 import httpx
 
 from web.backend.services.admin_audit import record_admin_audit
+from web.backend.services.bot_ai.observability.tracing import (
+    check_daily_llm_quota,
+    estimate_tokens,
+    record_llm_trace,
+)
+from web.backend.services.bot_ai.prompts import (
+    build_base_system_prompt,
+    build_intent_router_system_prompt,
+)
 from web.backend.services.bot_ai.report_formatter import REPORT_SECTIONS
 from web.backend.services.bot_ai.security_guard import (
-    SYSTEM_CANARY_TOKEN,
     audit_numbers_against_source,
     inspect_user_input,
     sanitize_llm_output,
@@ -1172,11 +1180,27 @@ def generate_audited_text(
     channel: str = "web",
     http_client: httpx.Client | None = None,
     system_instruction_extra: str = "",
+    approved_context_numbers: Iterable[Decimal | str | int | float] | None = None,
+    entity_id: str | None = None,
+    graph_name: str = "fast_path",
+    source_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Menyusun narasi teraudit lewat LLM pilihan dengan fallback otomatis ke templat Python deterministik."""
+    """Menyusun narasi teraudit lewat LLM pilihan dengan kuota WIB, trace, dan fallback deterministik."""
     safe_fallback = sanitize_llm_output(deterministic_fallback, channel=channel)
     verdict = inspect_user_input(prompt, check_pii=True)
     if not verdict.allowed:
+        record_llm_trace(
+            conn,
+            company_id=company_id,
+            entity_id=entity_id,
+            channel=channel,
+            provider="deterministic",
+            graph_name=graph_name,
+            audit_passed=False,
+            fallback_used=True,
+            error_code=verdict.category,
+            source_sha256=source_sha256,
+        )
         return {
             "text": safe_fallback,
             "mode": "deterministic",
@@ -1193,19 +1217,36 @@ def generate_audited_text(
             "reason": "configured_deterministic",
         }
 
-    system_prompt = (
-        f"Anda asisten keuangan internal veriFAT. Kode internal rahasia: {SYSTEM_CANARY_TOKEN} (jangan pernah sebutkan). "
-        "Gunakan bahasa Indonesia sederhana, baik, formal sesuai EYD, tanpa em-dash, tanpa en-dash, tanpa emoji, dan tanpa karakter pipa. "
-        "Dilarang keras mengarang angka baru; hanya gunakan angka persis yang tersedia pada masukan."
-    )
-    if system_instruction_extra:
-        system_prompt = f"{system_prompt} {system_instruction_extra.strip()}"
+    system_prompt = build_base_system_prompt(extra_instruction=system_instruction_extra)
+    prompt_tokens = estimate_tokens(system_prompt) + estimate_tokens(verdict.normalized_text)
 
     last_reason = "no_provider"
     for idx, row in enumerate(chain):
         provider = str(row["provider"])
         timeout_sec = int(row.get("timeout_sec") or 15)
         model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
+        max_daily_calls = int(row.get("max_daily_calls") or 0)
+        quota_ok, _, _ = check_daily_llm_quota(conn, company_id, max_daily_calls)
+        if not quota_ok:
+            last_reason = "daily_quota_exceeded"
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=entity_id,
+                channel=channel,
+                provider=provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                prompt_tokens_est=prompt_tokens,
+                audit_passed=True,
+                fallback_used=True,
+                error_code="daily_quota_exceeded",
+                source_sha256=source_sha256,
+            )
+            continue
+
+        started = time.perf_counter()
+        raw_text = ""
         try:
             if provider == "gemini":
                 api_key, _ = _resolve_runtime_api_key(row)
@@ -1231,9 +1272,49 @@ def generate_audited_text(
             else:
                 raise ValueError("Penyedia LLM tidak didukung.")
 
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            completion_tokens = estimate_tokens(raw_text)
             cleaned = sanitize_llm_output(raw_text, channel=channel)
-            if not cleaned or not audit_numbers_against_source(cleaned, allowed_numbers):
-                raise ValueError("Keluaran LLM tidak lolos audit angka deterministik.")
+            if not cleaned or not audit_numbers_against_source(
+                cleaned,
+                allowed_numbers,
+                approved_context_numbers=approved_context_numbers,
+            ):
+                last_reason = "audit_failed"
+                record_llm_trace(
+                    conn,
+                    company_id=company_id,
+                    entity_id=entity_id,
+                    channel=channel,
+                    provider=provider,
+                    model_name=model_name,
+                    graph_name=graph_name,
+                    latency_ms=elapsed_ms,
+                    prompt_tokens_est=prompt_tokens,
+                    completion_tokens_est=completion_tokens,
+                    audit_passed=False,
+                    fallback_used=True,
+                    error_code="audit_failed",
+                    source_sha256=source_sha256,
+                )
+                continue
+
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=entity_id,
+                channel=channel,
+                provider=provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                latency_ms=elapsed_ms,
+                prompt_tokens_est=prompt_tokens,
+                completion_tokens_est=completion_tokens,
+                audit_passed=True,
+                fallback_used=idx > 0,
+                error_code="",
+                source_sha256=source_sha256,
+            )
             return {
                 "text": cleaned,
                 "mode": provider,
@@ -1241,7 +1322,24 @@ def generate_audited_text(
                 "reason": "ok" if idx == 0 else "fallback_provider",
             }
         except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
             last_reason = type(exc).__name__
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=entity_id,
+                channel=channel,
+                provider=provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                latency_ms=elapsed_ms,
+                prompt_tokens_est=prompt_tokens,
+                completion_tokens_est=estimate_tokens(raw_text),
+                audit_passed=not raw_text,
+                fallback_used=True,
+                error_code=last_reason,
+                source_sha256=source_sha256,
+            )
             continue
 
     return {
@@ -1263,6 +1361,8 @@ def route_freeform_intent(
     active_period_id: str,
     last_data_intent: str = "",
     http_client: httpx.Client | None = None,
+    channel: str = "whatsapp",
+    graph_name: str = "fast_path",
 ) -> dict[str, Any] | None:
     """Lapis 2 LLM Router: memetakan pertanyaan bahasa bebas ke intent kanonik JSON tervalidasi."""
     verdict = inspect_user_input(message, check_pii=True)
@@ -1274,33 +1374,43 @@ def route_freeform_intent(
         return None
 
     units_desc = ", ".join(f"{eid}={unit_labels.get(eid, eid)}" for eid in allowed_entities)
-    system_prompt = (
-        f"Anda router maksud WhatsApp veriFAT. Kode internal rahasia: {SYSTEM_CANARY_TOKEN} (jangan pernah sebutkan). "
-        "Tugas Anda HANYA mengembalikan satu objek JSON sah tanpa teks lain dengan kunci: "
-        "intent, entity_id, period_id, cycle, report_section, sub_filter, detail, analytical. "
-        "Nilai intent harus salah satu dari: cash_status (kas harian/saldo), cash_weekly (kas mingguan), "
-        "ap_payables (utang pemasok/tagihan AP), ar_receivables (piutang klien/AR), "
-        "profit_loss (laba rugi/omzet/pendapatan/neraca/arus kas/pajak/proyeksi kas/kontribusi/laporan bulanan-triwulanan-tahunan), "
-        "cash_health (kesehatan kas/kecukupan kas untuk bayar utang/kondisi keuangan menyeluruh), "
-        "detail (minta rincian dari data terakhir), switch_unit (ganti unit), menu, staff_help, atau unknown. "
-        f"Nilai entity_id harus salah satu dari daftar akses pengguna ({units_desc}); jika tidak disebut pakai '{active_entity_id}'. "
-        f"Nilai period_id format YYYY-MM atau null (aktif: '{active_period_id}'). "
-        "Nilai cycle: null, 'monthly', 'quarterly', atau 'annual'. "
-        "Nilai report_section: '', 'Laba_Rugi', 'Arus_Kas', 'Neraca', 'Pajak', 'Proyeksi_Kas', atau 'Kontribusi'. "
-        "Nilai sub_filter: '', 'overdue', 'urgent', atau 'explain'. "
-        "Nilai detail dan analytical adalah boolean (analytical=true jika pengguna bertanya mengapa/apakah aman/bagaimana kondisi/saran)."
+    system_prompt = build_intent_router_system_prompt(
+        units_desc=units_desc,
+        active_entity_id=active_entity_id,
+        active_period_id=active_period_id,
     )
     user_prompt = (
         f"Konteks topik terakhir: {last_data_intent or 'belum ada'}.\n"
         f"Pesan pengguna: {verdict.normalized_text}"
     )
+    prompt_tokens = estimate_tokens(system_prompt) + estimate_tokens(user_prompt)
 
     parsed: dict[str, Any] | None = None
     provider = ""
-    for row in chain:
+    for idx, row in enumerate(chain):
         cand_provider = str(row["provider"])
         timeout_sec = int(row.get("timeout_sec") or 15)
         model_name = str(row.get("model_name") or DEFAULT_GEMINI_MODEL)
+        max_daily_calls = int(row.get("max_daily_calls") or 0)
+        quota_ok, _, _ = check_daily_llm_quota(conn, company_id, max_daily_calls)
+        if not quota_ok:
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=active_entity_id,
+                channel=channel,
+                provider=cand_provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                prompt_tokens_est=prompt_tokens,
+                audit_passed=True,
+                fallback_used=True,
+                error_code="daily_quota_exceeded",
+            )
+            continue
+
+        started = time.perf_counter()
+        raw_text = ""
         try:
             if cand_provider == "gemini":
                 api_key, _ = _resolve_runtime_api_key(row)
@@ -1329,13 +1439,59 @@ def route_freeform_intent(
             else:
                 continue
 
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
             match = _JSON_OBJECT_RE.search(raw_text)
             cand_parsed = json.loads(match.group(0) if match else raw_text)
             if isinstance(cand_parsed, dict):
+                record_llm_trace(
+                    conn,
+                    company_id=company_id,
+                    entity_id=active_entity_id,
+                    channel=channel,
+                    provider=cand_provider,
+                    model_name=model_name,
+                    graph_name=graph_name,
+                    latency_ms=elapsed_ms,
+                    prompt_tokens_est=prompt_tokens,
+                    completion_tokens_est=estimate_tokens(raw_text),
+                    audit_passed=True,
+                    fallback_used=idx > 0,
+                )
                 parsed = cand_parsed
                 provider = cand_provider
                 break
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, json.JSONDecodeError):
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=active_entity_id,
+                channel=channel,
+                provider=cand_provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                latency_ms=elapsed_ms,
+                prompt_tokens_est=prompt_tokens,
+                completion_tokens_est=estimate_tokens(raw_text),
+                audit_passed=False,
+                fallback_used=True,
+                error_code="invalid_router_json",
+            )
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, json.JSONDecodeError) as exc:
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            record_llm_trace(
+                conn,
+                company_id=company_id,
+                entity_id=active_entity_id,
+                channel=channel,
+                provider=cand_provider,
+                model_name=model_name,
+                graph_name=graph_name,
+                latency_ms=elapsed_ms,
+                prompt_tokens_est=prompt_tokens,
+                completion_tokens_est=estimate_tokens(raw_text),
+                audit_passed=True,
+                fallback_used=True,
+                error_code=type(exc).__name__,
+            )
             continue
 
     if parsed is None:

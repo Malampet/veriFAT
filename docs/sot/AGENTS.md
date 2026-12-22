@@ -34,7 +34,7 @@
 
 1. **[PRD.md](PRD.md):** Ringkasan produk, pengguna, 6 fitur inti, ruang lingkup, dan kriteria selesai.
 2. **[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) / [DESIGN.md](../../DESIGN.md):** Palet Mercury, tipografi `Sora` + `Public Sans`, spasi, radius, komponen, *states*, responsif, dan cetak A4.
-3. **[ARCHITECTURE.md](ARCHITECTURE.md) / [flow_app.html](../../flow_app.html):** Alur 4 tahap, *stack*, 12 migrasi PG16, 9 tabel DuckDB, 11 `engine/`, keamanan, dan *failure handling*.
+3. **[ARCHITECTURE.md](ARCHITECTURE.md) / [flow_app.html](../../flow_app.html):** Alur 4 tahap, *stack*, 13 migrasi PG16, 9 tabel DuckDB, 11 `engine/`, keamanan, dan *failure handling*.
 4. **[web/contracts/openapi.yaml](../../web/contracts/openapi.yaml) & [agent/skills/INDEX.md](../../agent/skills/INDEX.md):** Kontrak API 1:1 dan 14 *skill* mandiri lokal untuk 3 agen utama.
 5. **[README.md](../../README.md) & [PANDUAN_SUMBER_DATA_LIVE.md](PANDUAN_SUMBER_DATA_LIVE.md):** Tata cara pengaturan dari nol, SOP unggah manual/spreadsheet daring privat/OAuth ERP, serta ringkasan *Do & Don't* tiap agen.
 

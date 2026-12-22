@@ -675,3 +675,63 @@ class AdminSchedulerRunNowRequest(StrictModel):
     job_type: Literal["sync", "daily_alerts", "weekly_digest", "monthly_digest"]
     entity_id: str | None = Field(default=None, max_length=96)
     dry_run: bool = True
+
+
+CompanyContextCategory = Literal["company_profile", "policy", "glossary", "business_rule"]
+EntityContextNoteType = Literal["operational", "variance", "policy", "event"]
+
+
+class CompanyContextEntryCreateRequest(StrictModel):
+    category: CompanyContextCategory
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    sort_order: int = Field(100, ge=0, le=10000)
+    is_active: bool = True
+
+
+class CompanyContextEntryUpdateRequest(StrictModel):
+    category: CompanyContextCategory | None = None
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)] | None = None
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10000)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> CompanyContextEntryUpdateRequest:
+        if (
+            self.category is None
+            and self.title is None
+            and self.content is None
+            and self.sort_order is None
+            and self.is_active is None
+        ):
+            raise ValueError("Sertakan minimal satu kolom konteks perusahaan untuk diperbarui.")
+        return self
+
+
+class EntityContextNoteCreateRequest(StrictModel):
+    note_type: EntityContextNoteType
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    period_id: PeriodId | None = None
+    is_active: bool = True
+
+
+class EntityContextNoteUpdateRequest(StrictModel):
+    note_type: EntityContextNoteType | None = None
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
+    period_id: PeriodId | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> EntityContextNoteUpdateRequest:
+        if not (self.model_fields_set & {"note_type", "content", "period_id", "is_active"}):
+            raise ValueError("Sertakan minimal satu kolom catatan unit untuk diperbarui.")
+        if (
+            "note_type" in self.model_fields_set
+            and self.note_type is None
+            and "content" not in self.model_fields_set
+            and "period_id" not in self.model_fields_set
+            and "is_active" not in self.model_fields_set
+        ):
+            raise ValueError("Jenis catatan unit tidak boleh kosong.")
+        return self

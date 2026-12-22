@@ -13,7 +13,7 @@ Data mengalir satu arah dari sumber masukan eksternal ke `DuckDB` dan `PostgreSQ
 ```mermaid
 flowchart LR
   S["1. Sumber Data (Masukan)\nUnggah CSV / Excel (.xlsx)\nOAuth ERP (Accurate/Mekari)\nMutasi Bank & OCR WA"]
-  D["2. Penyimpanan & Sync\nDuckDB 9 Tabel (_FairRWLock)\nPostgreSQL 16 (Migrasi 001-012)"]
+  D["2. Penyimpanan & Sync\nDuckDB 9 Tabel (_FairRWLock)\nPostgreSQL 16 (Migrasi 001-013)"]
   C["3. FastAPI Core\n11 Engine Decimal & Auditor\n3 Agen Runtime (bot_ai)\nDual-LLM + PII & llm-security"]
   O["4. Kanal Keluaran Resmi\nveriFAT Web (4+1 Ruang, Lonceng, PDF/Excel)\nWhatsApp (GoWA / Meta Cloud API)"]
   S --> D --> C --> O
@@ -22,7 +22,7 @@ flowchart LR
 | Tahap | Komponen Aktual (`SOT_veriFAT_2`) | Tugas Utama |
 | :--- | :--- | :--- |
 | **1. Sumber Data (Masukan)** | Unggah berkas `CSV` / Excel `.xlsx`, OAuth 2.0 `Accurate Online` & `Mekari Jurnal` (+ Sandbox), mutasi bank `CSV`/`MT940`, dan draf faktur OCR WA. | Memasok transaksi aktual, mutasi bank, dan tagihan ke lapisan pemetaan COA (`GRP-*`). |
-| **2. Penyimpanan & Sync** | `DuckDB` (9 tabel + 2 *view*, antrean tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan `PostgreSQL 16` (migrasi `001` sampai `012`). | DuckDB melayani baca analitik cepat bebas `SourceConflict`; PostgreSQL mengelola profil perusahaan, hierarki 3 tingkat, RBAC, sesi, notifikasi, koreksi, audit Admin, profil LLM multi-peran, dan arsip terkunci permanen. |
+| **2. Penyimpanan & Sync** | `DuckDB` (9 tabel + 2 *view*, antrean tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan `PostgreSQL 16` (migrasi `001` sampai `013`). | DuckDB melayani baca analitik cepat bebas `SourceConflict`; PostgreSQL mengelola profil perusahaan, hierarki 3 tingkat, RBAC, sesi, notifikasi, koreksi, audit Admin, profil LLM multi-peran, memori 3 lapis, jejak LLM, tiket persetujuan HITL, deduplikasi webhook WA, dan arsip terkunci permanen. |
 | **3. FastAPI Core** | 25 layanan backend, 11 modul `engine/` (`Decimal`), `auditor/`, `services/bot_ai/` (`agent-orchestra` -> `agent-finance` -> `verifat-bot Core`), Dual-LLM (Gemini, Ollama, Deterministik). | Menjalankan komputasi 5 FAT, konsolidasi grup, 5 aturan pengingat, audit `SHA-256`, dan pertahanan PII serta OWASP `llm-security`. |
 | **4. Kanal Keluaran Resmi** | `veriFAT Web` (4 ruang kerja + Admin 4 sub-tab + Lonceng + PDF A4 + Excel `.xlsx` 6 lembar, tanpa kotak chat) dan `WhatsApp` (`GoWA` / `Meta Cloud API`). | Menyajikan analisis, laporan resmi, notifikasi lonceng, dan pengingat atau tanya-jawab WA dari satu sumber angka yang sama. |
 
@@ -36,7 +36,7 @@ flowchart LR
 | **Backend API** | `FastAPI + Python 3.12 + Pydantic v2` (`web/backend/`) | 25 layanan `/api/v1/*` terverifikasi 1:1 terhadap `web/contracts/openapi.yaml`. |
 | **Engine & Audit** | `Decimal` Python (`engine/` 11 modul termasuk `fat_statements.py`, `auditor/`) | Hitung 5 FAT, konsolidasi, komparasi 3 siklus, 6 cek *tie-out* `Rp 0`, audit JSON Pointer, ekspor `.xlsx`. |
 | **DB Analitik** | `DuckDB` lokal (`state/analytics/verifat_history.duckdb`) | 9 tabel + 2 *view* untuk kueri analitik cepat dengan kunci tulis serial `_FairRWLock`. |
-| **DB Operasional** | `PostgreSQL 16` (migrasi `001` sampai `012`) | Profil perusahaan, hierarki 3 tingkat, akun `scrypt`, RBAC 5 izin, sesi, koreksi, arsip `publications` permanen, `admin_audit_logs`, `llm_provider_profiles`, token Fernet, notifikasi, memori WA. |
+| **DB Operasional** | `PostgreSQL 16` (migrasi `001` sampai `013`) | Profil perusahaan, hierarki 3 tingkat, akun `scrypt`, RBAC 5 izin, sesi, koreksi, arsip `publications` permanen, `admin_audit_logs`, `llm_provider_profiles`, memori 3 lapis, `llm_trace_logs`, `approval_workflow_tickets`, `wa_webhook_dedup_events`, token Fernet, notifikasi, memori WA. |
 | **AI & Suara** | `services/bot_ai/` (`orchestra.py`, `control_plane.py`, `core_analyzer.py`, `llm_provider.py`, `report_formatter.py`, `autonomous_formatter.py`, `security_guard.py`, `voice_queue.py`) | 3 agen *runtime*, kendali terpandu WhatsApp (`/api/v1/bot/whatsapp/*`), Dual-LLM + cadangan deterministik `Decimal`, antrean suara CPU. |
 | **Transport WA** | `GowaTransport` & `MetaCloudApiTransport` | GoWA (1 sampai 20 pengguna internal) dan Meta Cloud API v21.0 (skala besar) via `VERIFAT_WA_TRANSPORT`. |
 | **Deployment** | `Docker Multi-Stage` & `docker-compose.yml` (`web/infra/`) | Paket mandiri Node + Python 3.12, seed DuckDB, migrasi otomatis, dan PostgreSQL terikat `127.0.0.1`. |
@@ -97,7 +97,7 @@ flowchart LR
 
 ## `04` Model Data Inti
 
-### A. PostgreSQL 16 (Migrasi `001` sampai `012`)
+### A. PostgreSQL 16 (Migrasi `001` sampai `013`)
 
 | Migrasi | Tabel Utama | Fungsi |
 | :--- | :--- | :--- |
@@ -112,6 +112,7 @@ flowchart LR
 | `010_entity_hierarchy_*` | `company_profiles`, perluasan `entity_registry` (`entity_level`, `parent_entity_id`, `reporting_scope`, `wa_aliases`, `erp_branch_code`) | Inisialisasi mandiri perusahaan baru pada paket produksi bersih (`config/` terpisah dari `fixtures/demo/config/`) dan dukungan hierarki 3 tingkat (`group`, `unit`, `branch`) dengan pewarisan RBAC ke bawah. |
 | `011_wa_autonomous_*` | Perluasan `user_wa_bindings` (`recipient_role_profile`, `digest_daily_cash`, `digest_urgent_bills`, `digest_weekly_cash`, `digest_monthly_report`) | Pengaturan profil peran penerima dan 4 pilihan pesan otonom WhatsApp per pengguna pada panel Admin. |
 | `012_admin_crud_and_audit.sql` | `admin_audit_logs`, `llm_provider_profiles`, serta kolom `archived_at` dan `archived_by` pada `app_users` dan `entity_registry` | Log audit Admin permanen (trigger tolak `UPDATE`/`DELETE`), profil penyedia LLM multi-peran (`primary`, `fallback`, `standby`), serta penanda arsip operator dan entitas. |
+| `013_context_memory_and_langgraph.sql` | `company_context_entries`, `entity_context_notes`, `llm_trace_logs`, `approval_workflow_tickets`, `wa_webhook_dedup_events`, serta kolom `wa_conversation_state.entity_states_json` | Memori 3 lapis (konteks perusahaan, catatan unit, status percakapan terisolasi per kanal dan entitas), observabilitas serta kuota harian LLM, skema tiket persetujuan hibrida Web/WA, deduplikasi webhook WA persisten, dan perluasan kategori audit `company_context`. |
 
 ### B. DuckDB Analitik (9 Tabel + 2 *View*) & Kontrak JSON
 - **Dimensi & Metadata:** `dim_entity`, `dim_coa_map`, `meta_ingestion_runs`.

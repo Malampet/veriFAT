@@ -23,6 +23,9 @@ from web.backend.api.schemas import (
     AdminWhatsappBindingRequest,
     AdminWhatsappPreferencesRequest,
     AdminWhatsappTestRequest,
+    CompanyContextCategory,
+    CompanyContextEntryCreateRequest,
+    CompanyContextEntryUpdateRequest,
 )
 from web.backend.services.admin import (
     AdminConflictError,
@@ -56,6 +59,13 @@ from web.backend.services.bot_ai.llm_provider import (
     test_llm_profile,
     update_llm_profile,
 )
+from web.backend.services.bot_ai.memory.store import (
+    create_company_context_entry,
+    delete_company_context_entry,
+    list_company_context_entries,
+    update_company_context_entry,
+)
+from web.backend.services.bot_ai.observability.tracing import list_llm_traces
 from web.backend.services.bot_ai.orchestra import (
     bind_user_whatsapp,
     get_user_whatsapp_binding,
@@ -704,3 +714,99 @@ def admin_list_audit_logs(
     with ctx.pool.transaction() as conn:
         logs = list_admin_audit_logs(conn, operator.company_id, limit=limit)
     return {"company_id": operator.company_id, "logs": logs}
+
+
+@router.get("/context")
+def admin_list_context(
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    category: CompanyContextCategory | None = None,
+    include_inactive: bool = False,
+) -> dict:
+    with ctx.pool.transaction() as conn:
+        entries = list_company_context_entries(
+            conn,
+            operator.company_id,
+            category=category,
+            include_inactive=include_inactive,
+        )
+    return {"company_id": operator.company_id, "entries": entries}
+
+
+@router.post("/context")
+def admin_create_context(
+    body: CompanyContextEntryCreateRequest,
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict:
+    with ctx.pool.transaction() as conn:
+        try:
+            entry = create_company_context_entry(
+                conn,
+                operator.company_id,
+                category=body.category,
+                title=body.title,
+                content=body.content,
+                sort_order=body.sort_order,
+                is_active=body.is_active,
+                actor=operator.username,
+                actor_user_id=operator.user_id,
+            )
+        except ValueError as exc:
+            _raise_admin_http(exc)
+    return {"entry": entry}
+
+
+@router.put("/context/{entry_id}")
+def admin_update_context(
+    entry_id: str,
+    body: CompanyContextEntryUpdateRequest,
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict:
+    with ctx.pool.transaction() as conn:
+        try:
+            entry = update_company_context_entry(
+                conn,
+                operator.company_id,
+                entry_id,
+                category=body.category,
+                title=body.title,
+                content=body.content,
+                sort_order=body.sort_order,
+                is_active=body.is_active,
+                actor=operator.username,
+                actor_user_id=operator.user_id,
+            )
+        except (KeyError, ValueError) as exc:
+            _raise_admin_http(exc)
+    return {"entry": entry}
+
+
+@router.delete("/context/{entry_id}")
+def admin_delete_context(
+    entry_id: str,
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict:
+    with ctx.pool.transaction() as conn:
+        try:
+            return delete_company_context_entry(
+                conn,
+                operator.company_id,
+                entry_id,
+                actor=operator.username,
+                actor_user_id=operator.user_id,
+            )
+        except (KeyError, ValueError) as exc:
+            _raise_admin_http(exc)
+
+
+@router.get("/llm-traces")
+def admin_list_llm_traces(
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> dict:
+    with ctx.pool.transaction() as conn:
+        return list_llm_traces(conn, operator.company_id, limit=limit)

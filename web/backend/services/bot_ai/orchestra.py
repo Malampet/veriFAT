@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -25,6 +24,10 @@ from web.backend.services.bot_ai.core_analyzer import (
     wa_sections,
 )
 from web.backend.services.bot_ai.llm_provider import route_freeform_intent
+from web.backend.services.bot_ai.memory.store import (
+    load_scoped_conversation_state,
+    save_scoped_conversation_state,
+)
 from web.backend.services.bot_ai.report_formatter import resolve_available_periods
 from web.backend.services.bot_ai.security_guard import (
     inspect_user_input,
@@ -33,7 +36,6 @@ from web.backend.services.bot_ai.security_guard import (
 from web.backend.services.common import (
     load_entity_profiles,
     load_group_rules,
-    pack,
     utc_now_iso,
 )
 from web.backend.services.erp_oauth import encrypt_secret
@@ -701,23 +703,22 @@ def resolve_operator_by_whatsapp(conn: Any, raw_phone: str, root: Path | None = 
     )
 
 
-def _load_memory(conn: Any, user_id: str, company_id: str) -> dict[str, Any]:
-    row = conn.execute(
-        """
-        SELECT turns_json, active_entity_id, active_period_id
-        FROM wa_conversation_state
-        WHERE user_id = %s AND company_id = %s
-        """,
-        (user_id, company_id),
-    ).fetchone()
-    if not row:
-        return {"turns": [], "active_entity_id": None, "active_period_id": None}
-    turns = row["turns_json"] if isinstance(row["turns_json"], list) else json.loads(row["turns_json"] or "[]")
-    return {
-        "turns": turns[-MAX_MEMORY_TURNS:],
-        "active_entity_id": row["active_entity_id"],
-        "active_period_id": row["active_period_id"],
-    }
+def _load_memory(
+    conn: Any,
+    user_id: str,
+    company_id: str,
+    *,
+    channel: str = "whatsapp",
+    entity_id: str | None = None,
+) -> dict[str, Any]:
+    return load_scoped_conversation_state(
+        conn,
+        user_id,
+        company_id,
+        channel=channel,
+        entity_id=entity_id,
+        max_turns=MAX_MEMORY_TURNS,
+    )
 
 
 def _save_memory(
@@ -727,22 +728,18 @@ def _save_memory(
     turns: list[dict[str, Any]],
     active_entity_id: str,
     active_period_id: str,
+    *,
+    channel: str = "whatsapp",
 ) -> None:
-    trimmed = turns[-MAX_MEMORY_TURNS:]
-    conn.execute(
-        """
-        INSERT INTO wa_conversation_state (
-            user_id, company_id, turns_json, active_entity_id, active_period_id, updated_at
-        )
-        VALUES (%s, %s, %s::jsonb, %s, %s, NOW())
-        ON CONFLICT (user_id, company_id)
-        DO UPDATE SET
-            turns_json = EXCLUDED.turns_json,
-            active_entity_id = EXCLUDED.active_entity_id,
-            active_period_id = EXCLUDED.active_period_id,
-            updated_at = NOW()
-        """,
-        (user_id, company_id, pack(trimmed), active_entity_id, active_period_id),
+    save_scoped_conversation_state(
+        conn,
+        user_id,
+        company_id,
+        channel=channel,
+        entity_id=active_entity_id,
+        period_id=active_period_id,
+        turns=turns,
+        max_turns=MAX_MEMORY_TURNS,
     )
 
 
@@ -1197,7 +1194,7 @@ def handle_incoming_message(
             "memory_turns_count": 0,
         }
 
-    memory = _load_memory(conn, operator.user_id, operator.company_id)
+    base_memory = _load_memory(conn, operator.user_id, operator.company_id, channel=channel, entity_id=None)
     default_entity = allowed_entities[0]
     profiles = load_entity_profiles(root, operator.company_id)
     unit_labels = {
@@ -1208,14 +1205,6 @@ def handle_incoming_message(
         )
         for eid in allowed_entities
     }
-    turns = list(memory["turns"])
-    last_turn = turns[-1] if turns and isinstance(turns[-1], dict) else {}
-    waiting = str(last_turn.get("waiting") or "")
-    last_data_intent = str(last_turn.get("last_data_intent") or "")
-    last_cycle = str(last_turn.get("last_cycle") or "")
-    last_sub_filter = str(last_turn.get("last_sub_filter") or "")
-    last_report_section = str(last_turn.get("last_report_section") or "")
-    last_has_detail = bool(last_turn.get("has_detail", True))
 
     lower_text = verdict.normalized_text.lower()
     clean = _normalize_command_text(lower_text)
@@ -1225,9 +1214,19 @@ def handle_incoming_message(
         company_id=operator.company_id,
         entity_aliases=dynamic_aliases,
     )
-    prelim_entity = explicit_entity or entity_hint or str(memory.get("active_entity_id") or default_entity)
+    prelim_entity = explicit_entity or entity_hint or str(base_memory.get("last_active_entity_id") or default_entity)
     if prelim_entity not in allowed_entities:
         prelim_entity = default_entity
+    # Isolasi riwayat giliran serta status waiting per kunci "<channel>:<entity_id>".
+    memory = _load_memory(conn, operator.user_id, operator.company_id, channel=channel, entity_id=prelim_entity)
+    turns = list(memory["turns"])
+    last_turn = turns[-1] if turns and isinstance(turns[-1], dict) else {}
+    waiting = str(last_turn.get("waiting") or "")
+    last_data_intent = str(last_turn.get("last_data_intent") or "")
+    last_cycle = str(last_turn.get("last_cycle") or "")
+    last_sub_filter = str(last_turn.get("last_sub_filter") or "")
+    last_report_section = str(last_turn.get("last_report_section") or "")
+    last_has_detail = bool(last_turn.get("has_detail", True))
     period_catalog = resolve_available_periods(root, db_path, operator.company_id, prelim_entity)
     dynamic_default_period = str(period_catalog["latest_final_monthly"])
 
@@ -1415,6 +1414,7 @@ def handle_incoming_message(
             active_period_id=resolved_period,
             last_data_intent=last_data_intent,
             http_client=http_client,
+            channel=channel,
         )
         if routed is not None:
             resolved_intent = routed["intent"]
@@ -1558,7 +1558,30 @@ def handle_incoming_message(
                 context_pointer=f"ctx://{operator.company_id}/{resolved_entity}/{resolved_period}/{resolved_intent}",
             )
 
-    turns.append(
+    target_turns = turns
+    if resolved_entity != prelim_entity:
+        if waiting == "unit" and turns:
+            cleared_turns = [dict(t) for t in turns]
+            cleared_turns[-1]["waiting"] = ""
+            _save_memory(
+                conn,
+                operator.user_id,
+                operator.company_id,
+                cleared_turns,
+                prelim_entity,
+                str(cleared_turns[-1].get("period_id") or dynamic_default_period),
+                channel=channel,
+            )
+        target_memory = _load_memory(
+            conn,
+            operator.user_id,
+            operator.company_id,
+            channel=channel,
+            entity_id=resolved_entity,
+        )
+        target_turns = list(target_memory["turns"])
+
+    target_turns.append(
         {
             "ts": utc_now_iso(),
             "intent": effective_canonical.intent,
@@ -1578,9 +1601,10 @@ def handle_incoming_message(
         conn,
         operator.user_id,
         operator.company_id,
-        turns,
+        target_turns,
         resolved_entity,
         resolved_period,
+        channel=channel,
     )
 
     return {
@@ -1592,5 +1616,5 @@ def handle_incoming_message(
         "source_sha256": source_sha256,
         "audit_status": "verified",
         "llm_mode": llm_mode,
-        "memory_turns_count": min(len(turns), MAX_MEMORY_TURNS),
+        "memory_turns_count": min(len(target_turns), MAX_MEMORY_TURNS),
     }

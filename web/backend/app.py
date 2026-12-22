@@ -25,6 +25,7 @@ from web.backend.api.routes_notifications import router as notifications_router
 from web.backend.api.routes_planning import router as planning_router
 from web.backend.api.routes_publications import router as publications_router
 from web.backend.api.routes_sources import router as sources_router
+from web.backend.api.routes_workspace import entity_context_router
 from web.backend.api.routes_workspace import router as workspace_router
 from web.backend.db import (
     DatabaseConfigError,
@@ -202,6 +203,7 @@ def create_app(
     app.include_router(bot_bridge_router)
     app.include_router(monitoring_router)
     app.include_router(notifications_router)
+    app.include_router(entity_context_router)
     app.include_router(workspace_router)
     app.include_router(publications_router)
     app.include_router(planning_router)

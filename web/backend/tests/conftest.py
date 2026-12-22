@@ -79,6 +79,11 @@ def pg_dsn() -> str:
         conn.execute(
             """
             TRUNCATE TABLE
+                wa_webhook_dedup_events,
+                approval_workflow_tickets,
+                llm_trace_logs,
+                entity_context_notes,
+                company_context_entries,
                 admin_audit_logs,
                 llm_provider_profiles,
                 company_profiles,

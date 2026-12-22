@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from engine import format_money
 from web.backend.api.deps import (
     AppContext,
+    MonitoringScope,
     WorkspaceContext,
     compute_workspace,
     get_context,
@@ -21,6 +22,7 @@ from web.backend.api.deps import (
     remember_idempotency,
     replay_idempotency,
     require_current_revision,
+    require_monitoring_scope,
     require_workspace,
     run_fingerprint,
     source_stamp,
@@ -30,12 +32,20 @@ from web.backend.api.schemas import (
     AnalyzeFindingsRequest,
     ApproveRequest,
     CloseChecklistStepRequest,
+    EntityContextNoteCreateRequest,
+    EntityContextNoteUpdateRequest,
     RunRequest,
     SaveDraftRequest,
     SimulationRequest,
     scenario_for_scope,
 )
 from web.backend.services.bot_ai.core_analyzer import build_context_summary
+from web.backend.services.bot_ai.memory.store import (
+    create_entity_context_note,
+    delete_entity_context_note,
+    list_entity_context_notes,
+    update_entity_context_note,
+)
 from web.backend.services.close_checklist import (
     get_close_checklist,
     update_close_checklist_step,
@@ -47,6 +57,7 @@ from web.backend.services.financial_reports import finding_issues, simulate
 from web.backend.services.findings_analyzer import analyze_findings
 
 router = APIRouter(prefix="/api/v1/work/{company}/{entity}/{cycle}/{period}", tags=["Workspace"])
+entity_context_router = APIRouter(prefix="/api/v1/work/{company}/{entity}", tags=["Workspace"])
 
 
 def _latest_runs(
@@ -424,3 +435,82 @@ def workspace_context_summary(
             section_key=section_key,
             approved_changes=history,
         )
+
+
+@entity_context_router.get("/context-notes")
+def list_work_entity_context_notes(
+    scope: Annotated[MonitoringScope, Depends(require_monitoring_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    period_id: Annotated[str | None, Query(max_length=7)] = None,
+    include_inactive: bool = False,
+) -> dict[str, Any]:
+    scope.permit("read")
+    with ctx.pool.transaction() as conn:
+        notes = list_entity_context_notes(
+            conn,
+            scope.company,
+            scope.entity,
+            period_id=period_id,
+            include_inactive=include_inactive,
+        )
+    return {"company_id": scope.company, "entity_id": scope.entity, "notes": notes}
+
+
+@entity_context_router.post("/context-notes")
+def create_work_entity_context_note(
+    body: EntityContextNoteCreateRequest,
+    scope: Annotated[MonitoringScope, Depends(require_monitoring_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    scope.permit("edit")
+    with ctx.pool.transaction() as conn:
+        note = create_entity_context_note(
+            conn,
+            scope.company,
+            scope.entity,
+            note_type=body.note_type,
+            content=body.content,
+            period_id=body.period_id,
+            is_active=body.is_active,
+            actor=scope.operator.username,
+        )
+    return {"note": note}
+
+
+@entity_context_router.put("/context-notes/{note_id}")
+def update_work_entity_context_note(
+    note_id: str,
+    body: EntityContextNoteUpdateRequest,
+    scope: Annotated[MonitoringScope, Depends(require_monitoring_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    scope.permit("edit")
+    kwargs: dict[str, Any] = {"actor": scope.operator.username}
+    if body.note_type is not None:
+        kwargs["note_type"] = body.note_type
+    if body.content is not None:
+        kwargs["content"] = body.content
+    if "period_id" in body.model_fields_set:
+        kwargs["period_id"] = body.period_id
+    if body.is_active is not None:
+        kwargs["is_active"] = body.is_active
+    with ctx.pool.transaction() as conn:
+        try:
+            note = update_entity_context_note(conn, scope.company, scope.entity, note_id, **kwargs)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc).strip("'\"")) from None
+    return {"note": note}
+
+
+@entity_context_router.delete("/context-notes/{note_id}")
+def delete_work_entity_context_note(
+    note_id: str,
+    scope: Annotated[MonitoringScope, Depends(require_monitoring_scope)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    scope.permit("edit")
+    with ctx.pool.transaction() as conn:
+        try:
+            return delete_entity_context_note(conn, scope.company, scope.entity, note_id)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc).strip("'\"")) from None

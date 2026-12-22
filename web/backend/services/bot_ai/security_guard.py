@@ -239,9 +239,15 @@ def _parse_text_number(token: str) -> Decimal | None:
         return None
 
 
-def audit_numbers_against_source(text: str, source_numbers: Iterable[Decimal | str | int | float]) -> bool:
-    """Memastikan seluruh angka yang disebut pada narasi LLM cocok dengan angka sumber terverifikasi."""
+def audit_numbers_against_source(
+    text: str,
+    source_numbers: Iterable[Decimal | str | int | float],
+    approved_context_numbers: Iterable[Decimal | str | int | float] | None = None,
+) -> bool:
+    """Memastikan seluruh angka yang disebut pada narasi LLM cocok dengan angka sumber terverifikasi atau kebijakan disahkan."""
     allowed = _canonical_number_tokens(source_numbers)
+    if approved_context_numbers is not None:
+        allowed.update(_canonical_number_tokens(approved_context_numbers))
     # Izinkan angka tanggal/tahun/penomoran dasar (1-31, 2020-2035, 14 hari).
     allowed.update(Decimal(n).normalize() for n in range(32))
     allowed.update(Decimal(y).normalize() for y in range(2020, 2036))

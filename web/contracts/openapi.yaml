@@ -1740,6 +1740,254 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /work/{company}/{entity}/context-notes:
+    get:
+      tags: [Workspace]
+      summary: Baca daftar catatan konteks operasional Lapis 2 per unit dan periode opsional
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - name: period_id
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Daftar catatan konteks unit bisnis.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityContextNotesListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    post:
+      tags: [Workspace]
+      summary: Tambah catatan konteks operasional Lapis 2 pada unit bisnis
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntityContextNoteCreateRequest"
+      responses:
+        "200":
+          description: Catatan konteks unit berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityContextNoteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /work/{company}/{entity}/context-notes/{note_id}:
+    put:
+      tags: [Workspace]
+      summary: Perbarui catatan konteks operasional Lapis 2 pada unit bisnis
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - name: note_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EntityContextNoteUpdateRequest"
+      responses:
+        "200":
+          description: Catatan konteks unit berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityContextNoteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Workspace]
+      summary: Hapus catatan konteks operasional Lapis 2 pada unit bisnis
+      parameters:
+        - $ref: "#/components/parameters/CompanyParam"
+        - $ref: "#/components/parameters/EntityParam"
+        - name: note_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Catatan konteks unit berhasil dihapus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EntityContextNoteDeleteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/context:
+    get:
+      tags: [Admin]
+      summary: Baca daftar entri konteks perusahaan Lapis 1 (profil, kebijakan, glosarium, aturan bisnis)
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [company_profile, policy, glossary, business_rule]
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Daftar entri konteks perusahaan Lapis 1.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyContextListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    post:
+      tags: [Admin]
+      summary: Tambah entri konteks perusahaan Lapis 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyContextEntryCreateRequest"
+      responses:
+        "200":
+          description: Entri konteks perusahaan berhasil dibuat.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyContextEntryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/context/{entry_id}:
+    put:
+      tags: [Admin]
+      summary: Perbarui entri konteks perusahaan Lapis 1
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyContextEntryUpdateRequest"
+      responses:
+        "200":
+          description: Entri konteks perusahaan berhasil diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyContextEntryResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+    delete:
+      tags: [Admin]
+      summary: Hapus entri konteks perusahaan Lapis 1
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Entri konteks perusahaan berhasil dihapus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyContextDeleteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/llm-traces:
+    get:
+      tags: [Admin]
+      summary: Baca ringkasan kuota harian WIB dan jejak panggilan LLM terbaru tanpa PII
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Ringkasan kuota WIB, metrik audit, dan daftar jejak panggilan LLM.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminLlmTracesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/audit-logs:
     get:
       tags: [Admin]
@@ -4707,3 +4955,304 @@ components:
               enum: [active, disconnected, unreachable, auth_error, misconfigured]
             device_connected:
               type: boolean
+
+    CompanyContextEntry:
+      type: object
+      required:
+        - entry_id
+        - company_id
+        - category
+        - title
+        - content
+        - sort_order
+        - is_active
+        - updated_by
+        - created_at
+        - updated_at
+      properties:
+        entry_id:
+          type: string
+        company_id:
+          type: string
+        category:
+          type: string
+          enum: [company_profile, policy, glossary, business_rule]
+        title:
+          type: string
+        content:
+          type: string
+        sort_order:
+          type: integer
+        is_active:
+          type: boolean
+        updated_by:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+
+    CompanyContextEntryCreateRequest:
+      type: object
+      required: [category, title, content]
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+          enum: [company_profile, policy, glossary, business_rule]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        sort_order:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 100
+        is_active:
+          type: boolean
+          default: true
+
+    CompanyContextEntryUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        category:
+          type: [string, "null"]
+          enum: [company_profile, policy, glossary, business_rule, null]
+        title:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 160
+        content:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 2000
+        sort_order:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 10000
+        is_active:
+          type: [boolean, "null"]
+
+    CompanyContextListResponse:
+      type: object
+      required: [company_id, entries]
+      properties:
+        company_id:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompanyContextEntry"
+
+    CompanyContextEntryResponse:
+      type: object
+      required: [entry]
+      properties:
+        entry:
+          $ref: "#/components/schemas/CompanyContextEntry"
+
+    CompanyContextDeleteResponse:
+      type: object
+      required: [deleted, entry_id]
+      properties:
+        deleted:
+          type: boolean
+        entry_id:
+          type: string
+
+    EntityContextNote:
+      type: object
+      required:
+        - note_id
+        - company_id
+        - entity_id
+        - period_id
+        - note_type
+        - content
+        - is_active
+        - created_by
+        - updated_by
+        - created_at
+        - updated_at
+      properties:
+        note_id:
+          type: string
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        period_id:
+          type: [string, "null"]
+        note_type:
+          type: string
+          enum: [operational, variance, policy, event]
+        content:
+          type: string
+        is_active:
+          type: boolean
+        created_by:
+          type: string
+        updated_by:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+
+    EntityContextNoteCreateRequest:
+      type: object
+      required: [note_type, content]
+      additionalProperties: false
+      properties:
+        note_type:
+          type: string
+          enum: [operational, variance, policy, event]
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        period_id:
+          type: [string, "null"]
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        is_active:
+          type: boolean
+          default: true
+
+    EntityContextNoteUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note_type:
+          type: [string, "null"]
+          enum: [operational, variance, policy, event, null]
+        content:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 2000
+        period_id:
+          type: [string, "null"]
+          pattern: "^[1-9]\\d{3}-(0[1-9]|1[0-2])$"
+        is_active:
+          type: [boolean, "null"]
+
+    EntityContextNotesListResponse:
+      type: object
+      required: [company_id, entity_id, notes]
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/EntityContextNote"
+
+    EntityContextNoteResponse:
+      type: object
+      required: [note]
+      properties:
+        note:
+          $ref: "#/components/schemas/EntityContextNote"
+
+    EntityContextNoteDeleteResponse:
+      type: object
+      required: [deleted, note_id]
+      properties:
+        deleted:
+          type: boolean
+        note_id:
+          type: string
+
+    LlmTraceItem:
+      type: object
+      required:
+        - trace_id
+        - company_id
+        - entity_id
+        - channel
+        - provider
+        - model_name
+        - graph_name
+        - latency_ms
+        - prompt_tokens_est
+        - completion_tokens_est
+        - audit_passed
+        - fallback_used
+        - error_code
+        - source_sha256
+        - created_at
+      properties:
+        trace_id:
+          type: string
+        company_id:
+          type: string
+        entity_id:
+          type: [string, "null"]
+        channel:
+          type: string
+        provider:
+          type: string
+        model_name:
+          type: string
+        graph_name:
+          type: string
+        latency_ms:
+          type: integer
+        prompt_tokens_est:
+          type: integer
+        completion_tokens_est:
+          type: integer
+        audit_passed:
+          type: boolean
+        fallback_used:
+          type: boolean
+        error_code:
+          type: string
+        source_sha256:
+          type: [string, "null"]
+        created_at:
+          type: string
+
+    AdminLlmTracesResponse:
+      type: object
+      required: [company_id, quota, summary, traces]
+      properties:
+        company_id:
+          type: string
+        quota:
+          type: object
+          required: [timezone, used_today, daily_limit, remaining, allowed]
+          properties:
+            timezone:
+              type: string
+            used_today:
+              type: integer
+            daily_limit:
+              type: integer
+            remaining:
+              type: integer
+            allowed:
+              type: boolean
+        summary:
+          type: object
+          required: [total_traces, audit_pass_rate_pct, fallback_rate_pct, avg_latency_ms]
+          properties:
+            total_traces:
+              type: integer
+            audit_pass_rate_pct:
+              type: number
+            fallback_rate_pct:
+              type: number
+            avg_latency_ms:
+              type: number
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/LlmTraceItem"
