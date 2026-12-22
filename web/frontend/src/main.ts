@@ -13,9 +13,13 @@ import type {
   AlertRuleItemInput,
   AutoFillStrategy,
   CloseChecklistResponse,
+  CompanyContextEntryCreateRequest,
+  CompanyContextEntryUpdateRequest,
   ContextSummaryResponse,
   CorrectionItem,
   Cycle,
+  EntityContextNoteCreateRequest,
+  EntityContextNoteUpdateRequest,
   FindingCandidate,
   NotificationActionRequest,
   NotificationFilterCategory,
@@ -40,6 +44,7 @@ import type {
   UploadSourceFormat,
   WorkspaceResponse,
 } from "./api/types";
+import { syncAssistantDockDom } from "./components/assistant_chatbox";
 import { syncContextSummaryCollapseDom } from "./components/context_summary_card";
 import { saveKpiSlots } from "./components/kpi_picker";
 import { syncNotificationDrawerDom } from "./components/notification_bell";
@@ -68,6 +73,9 @@ import {
   syncAnalystSubTabDom,
   syncCloseChecklistCollapseDom,
   syncContextSummarySlotDom,
+  syncEntityNotesCollapseDom,
+  syncEntityNotesSlotDom,
+  syncInvestigationSlotDom,
   type AnalystHandlers,
 } from "./views/analyst";
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
@@ -84,8 +92,37 @@ let workReqSeq = 0;
 let pubReqSeq = 0;
 let notifReqSeq = 0;
 let ctxSumReqSeq = 0;
+let entityNotesReqSeq = 0;
+let investigationReqSeq = 0;
+let assistantStepTimer: number | null = null;
+let assistantCloseTimer: number | null = null;
 let lastRenderedTab: WorkspaceTab | null = null;
 let lastAdminFocusId: string | null = null;
+
+function stopAssistantStepTimer(): void {
+  if (assistantStepTimer !== null) {
+    window.clearInterval(assistantStepTimer);
+    assistantStepTimer = null;
+  }
+}
+
+function stopAssistantCloseTimer(): void {
+  if (assistantCloseTimer !== null) {
+    window.clearTimeout(assistantCloseTimer);
+    assistantCloseTimer = null;
+  }
+}
+
+function fmtClockShort(): string {
+  try {
+    return new Intl.DateTimeFormat("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date());
+  } catch {
+    return "";
+  }
+}
 
 function setFeedback(tone: "info" | "ok" | "warn" | "error", text: string): void {
   state.feedback = { tone, text };
@@ -178,6 +215,8 @@ function handleChangeKpiSlots(scopeKey: string, nextKeys: string[] | null): void
 }
 
 function resetSessionState(): void {
+  stopAssistantStepTimer();
+  stopAssistantCloseTimer();
   setAuthToken(null);
   clearWorkspaceCache();
   const prevDemo = state.demoStatus;
@@ -355,6 +394,7 @@ async function ensureAnalystExtrasLoaded(): Promise<void> {
   } else {
     state.contextSummary = null;
   }
+  void loadEntityContextNotes();
 }
 
 async function loadWorkspace(forceDiscard = false, bypassCache = false): Promise<void> {
@@ -787,6 +827,71 @@ async function loadContextSummary(sectionKey: SectionKey): Promise<void> {
   }
 }
 
+async function loadEntityContextNotes(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId || state.activeTab !== "analyst") return;
+  const seq = ++entityNotesReqSeq;
+  const reqCompany = state.companyId;
+  const reqEntity = state.entityId;
+  const reqPeriod = /^\d{4}-\d{2}$/.test(state.period) ? state.period : undefined;
+  state.entityNotesLoading = true;
+  state.entityNotesError = null;
+  if (!(state.activeTab === "analyst" && syncEntityNotesSlotDom(state, analystHandlers))) {
+    render();
+  }
+  try {
+    const res = await api.listEntityContextNotes(reqCompany, reqEntity, {
+      period_id: reqPeriod,
+      include_inactive: false,
+    });
+    if (seq !== entityNotesReqSeq || state.companyId !== reqCompany || state.entityId !== reqEntity) return;
+    state.entityContextNotes = res.notes;
+  } catch (err) {
+    if (seq !== entityNotesReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    state.entityNotesError = err instanceof Error ? err.message : "Gagal memuat catatan konteks unit.";
+  } finally {
+    if (seq === entityNotesReqSeq) {
+      state.entityNotesLoading = false;
+      if (!(state.activeTab === "analyst" && syncEntityNotesSlotDom(state, analystHandlers))) {
+        render();
+      }
+    }
+  }
+}
+
+async function loadAdminContextEntries(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminContextLoading = true;
+  state.adminContextError = null;
+  render();
+  try {
+    const res = await api.listAdminContext({ include_inactive: true });
+    state.adminContextEntries = res.entries;
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    state.adminContextError = err instanceof Error ? err.message : "Gagal memuat entri konteks perusahaan.";
+  } finally {
+    state.adminContextLoading = false;
+    render();
+  }
+}
+
+async function loadAdminLlmTraces(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminTracesLoading = true;
+  state.adminTracesError = null;
+  render();
+  try {
+    state.adminLlmTraces = await api.listAdminLlmTraces(50);
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    state.adminTracesError = err instanceof Error ? err.message : "Gagal memuat kuota dan jejak LLM.";
+  } finally {
+    state.adminTracesLoading = false;
+    render();
+  }
+}
+
 async function loadAdminLlmProfiles(): Promise<void> {
   if (!state.session?.is_admin) return;
   state.adminLlmProfilesLoading = true;
@@ -1079,8 +1184,16 @@ const shellHandlers: ShellHandlers = {
     state.contextSummary = null;
     state.notifItems = [];
     state.alertRules = [];
+    state.investigatingAnomaly = false;
+    state.investigationResult = null;
+    state.investigationError = null;
+    state.entityContextNotes = [];
+    state.entityNoteEditingId = null;
+    state.entityNotesError = null;
+    state.assistantError = null;
     state.feedback = null;
     render();
+    syncAssistantDockDom(state);
     void loadNotifications();
     void loadActiveTabData();
   },
@@ -1097,6 +1210,8 @@ const shellHandlers: ShellHandlers = {
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
+    state.investigationResult = null;
+    state.investigationError = null;
     render();
     if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
@@ -1110,6 +1225,9 @@ const shellHandlers: ShellHandlers = {
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
+    state.investigationResult = null;
+    state.investigationError = null;
+    state.entityNoteEditingId = null;
     render();
     if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
@@ -1146,6 +1264,124 @@ const shellHandlers: ShellHandlers = {
       document.getElementById("btn-close-notif")?.focus();
     } else {
       document.getElementById("btn-notif-bell")?.focus();
+    }
+  },
+
+  onToggleAssistant(open: boolean) {
+    stopAssistantCloseTimer();
+    if (open) {
+      state.assistantClosing = false;
+      state.assistantOpen = true;
+      state.unitPopoverOpen = false;
+      state.mobileSheetOpen = false;
+      state.notifDrawerOpen = false;
+      syncNotificationDrawerDom(false);
+      if (!syncAssistantDockDom(state)) {
+        render();
+      }
+      window.setTimeout(() => {
+        const input = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
+        if (input && !input.disabled) input.focus();
+      }, 40);
+      return;
+    }
+
+    state.assistantOpen = false;
+    state.assistantClosing = true;
+    if (!syncAssistantDockDom(state)) {
+      state.assistantClosing = false;
+      render();
+    } else {
+      assistantCloseTimer = window.setTimeout(() => {
+        state.assistantClosing = false;
+        syncAssistantDockDom(state);
+        assistantCloseTimer = null;
+      }, 200);
+    }
+    document.getElementById("assistant-launcher")?.focus();
+  },
+
+  async onSendAssistantMessage(message: string) {
+    if (state.assistantSending || !state.session) return;
+    const trimmed = message.trim();
+    if (!trimmed) return;
+
+    const reqCompanyId = state.companyId;
+    const reqEntityId = state.entityId;
+    const reqCycle = state.cycle;
+    const reqPeriod = state.period;
+
+    const bucket = state.assistantHistoryByEntity[reqEntityId] ?? [];
+    bucket.push({
+      id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      role: "user",
+      text: trimmed,
+      timestamp: fmtClockShort(),
+      entity_id: reqEntityId,
+      period_id: reqPeriod,
+    });
+    state.assistantHistoryByEntity[reqEntityId] = bucket;
+    state.assistantSending = true;
+    state.assistantStepIndex = 0;
+    state.assistantError = null;
+    if (!syncAssistantDockDom(state)) {
+      render();
+    }
+
+    stopAssistantStepTimer();
+    assistantStepTimer = window.setInterval(() => {
+      if (!state.assistantSending) {
+        stopAssistantStepTimer();
+        return;
+      }
+      if (state.assistantStepIndex < 2) {
+        state.assistantStepIndex += 1;
+        syncAssistantDockDom(state);
+      }
+    }, 900);
+
+    try {
+      const res = await api.sendAssistantChat({
+        message: trimmed,
+        company_id: reqCompanyId,
+        entity_id: reqEntityId,
+        cycle: reqCycle,
+        period_id: reqPeriod,
+      });
+      if (!state.session) return;
+      const targetBucket = state.assistantHistoryByEntity[reqEntityId] ?? [];
+      targetBucket.push({
+        id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: "bot",
+        text: res.reply_text,
+        timestamp: fmtClockShort(),
+        entity_id: res.entity_id || reqEntityId,
+        period_id: res.period_id || reqPeriod,
+        llm_mode: res.llm_mode,
+        graph_used: res.graph_used,
+        tools_called: res.tools_called,
+        source_sha256: res.source_sha256,
+        audit_status: res.audit_status,
+        blocked: res.blocked,
+        security_category: res.security_category,
+      });
+      state.assistantHistoryByEntity[reqEntityId] = targetBucket;
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      if (err instanceof ApiError && err.status === 429) {
+        state.assistantError = err.detail || "Permintaan sebelumnya masih diproses. Mohon tunggu hingga jawaban selesai.";
+      } else {
+        state.assistantError = err instanceof Error ? err.message : "Gagal memperoleh jawaban dari Asisten veriFAT.";
+      }
+    } finally {
+      stopAssistantStepTimer();
+      state.assistantSending = false;
+      state.assistantStepIndex = 0;
+      if (state.session) {
+        if (!syncAssistantDockDom(state)) {
+          render();
+        }
+      }
     }
   },
 
@@ -1229,6 +1465,125 @@ const analystHandlers: AnalystHandlers = {
     state.closeChecklistCollapsed = collapsed;
     if (!syncCloseChecklistCollapseDom(collapsed)) {
       render();
+    }
+  },
+  async onInvestigateAnomaly() {
+    if (state.investigatingAnomaly || !state.session) return;
+    const seq = ++investigationReqSeq;
+    const reqCompany = state.companyId;
+    const reqEntity = state.entityId;
+    const reqCycle = state.cycle;
+    const reqPeriod = state.period;
+    state.investigatingAnomaly = true;
+    state.investigationError = null;
+    if (!syncInvestigationSlotDom(state, analystHandlers)) {
+      render();
+    }
+    try {
+      const res = await api.runAnomalyInvestigation({
+        company_id: reqCompany,
+        entity_id: reqEntity,
+        cycle: reqCycle,
+        period_id: reqPeriod,
+      });
+      if (seq !== investigationReqSeq || state.companyId !== reqCompany || state.entityId !== reqEntity) return;
+      state.investigationResult = res;
+    } catch (err) {
+      if (seq !== investigationReqSeq) return;
+      if (handleAuthFailure(err)) return;
+      state.investigationError =
+        err instanceof ApiError && err.status === 429
+          ? err.detail || "Penelusuran sebelumnya masih diproses. Mohon tunggu hingga selesai."
+          : err instanceof Error
+            ? err.message
+            : "Gagal menjalankan penelusuran anomali.";
+    } finally {
+      if (seq === investigationReqSeq) {
+        state.investigatingAnomaly = false;
+        if (!syncInvestigationSlotDom(state, analystHandlers)) {
+          render();
+        }
+      }
+    }
+  },
+  onCloseInvestigation() {
+    state.investigationResult = null;
+    state.investigationError = null;
+    if (!syncInvestigationSlotDom(state, analystHandlers)) {
+      render();
+    }
+  },
+  onToggleEntityNotes(collapsed: boolean) {
+    state.entityNotesCollapsed = collapsed;
+    if (!syncEntityNotesCollapseDom(collapsed)) {
+      render();
+    }
+    if (!collapsed && state.entityContextNotes.length === 0 && !state.entityNotesLoading) {
+      void loadEntityContextNotes();
+    }
+  },
+  onReloadEntityNotes: loadEntityContextNotes,
+  onStartEditEntityNote(noteId: string | null) {
+    state.entityNoteEditingId = noteId;
+    if (!syncEntityNotesSlotDom(state, analystHandlers)) {
+      render();
+    }
+    if (noteId) {
+      document.getElementById("en-content")?.focus();
+    }
+  },
+  async onCreateEntityNote(payload: EntityContextNoteCreateRequest) {
+    state.entityNotesSaving = true;
+    state.entityNotesError = null;
+    if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
+    try {
+      await api.createEntityContextNote(state.companyId, state.entityId, payload);
+      state.entityNoteEditingId = null;
+      setFeedback("ok", "Catatan konteks unit berhasil ditambahkan.");
+      await loadEntityContextNotes();
+      render();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      state.entityNotesError = err instanceof Error ? err.message : "Gagal menyimpan catatan konteks unit.";
+    } finally {
+      state.entityNotesSaving = false;
+      if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
+    }
+  },
+  async onUpdateEntityNote(noteId: string, payload: EntityContextNoteUpdateRequest) {
+    state.entityNotesSaving = true;
+    state.entityNotesError = null;
+    if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
+    try {
+      await api.updateEntityContextNote(state.companyId, state.entityId, noteId, payload);
+      state.entityNoteEditingId = null;
+      setFeedback("ok", "Catatan konteks unit berhasil diperbarui.");
+      await loadEntityContextNotes();
+      render();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      state.entityNotesError = err instanceof Error ? err.message : "Gagal memperbarui catatan konteks unit.";
+    } finally {
+      state.entityNotesSaving = false;
+      if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
+    }
+  },
+  async onDeleteEntityNote(noteId: string) {
+    state.entityNotesSaving = true;
+    state.entityNotesError = null;
+    if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
+    try {
+      await api.deleteEntityContextNote(state.companyId, state.entityId, noteId);
+      if (state.entityNoteEditingId === noteId) state.entityNoteEditingId = null;
+      setFeedback("ok", "Catatan konteks unit berhasil dihapus.");
+      await loadEntityContextNotes();
+      render();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      state.entityNotesError = err instanceof Error ? err.message : "Gagal menghapus catatan konteks unit.";
+    } finally {
+      state.entityNotesSaving = false;
+      if (!syncEntityNotesSlotDom(state, analystHandlers)) render();
     }
   },
   onSelectComparator(cmp: ComparatorKey) {
@@ -1680,8 +2035,14 @@ function renderWorkspace(slot: HTMLElement): void {
         state.adminDrawer = null;
         state.adminModal = null;
         render();
-        if (tab === "llm" && state.adminLlmProfiles.length === 0) {
-          void loadAdminLlmProfiles();
+        if (tab === "llm") {
+          if (state.adminLlmSubTab === "profiles" && state.adminLlmProfiles.length === 0) {
+            void loadAdminLlmProfiles();
+          } else if (state.adminLlmSubTab === "context" && state.adminContextEntries.length === 0) {
+            void loadAdminContextEntries();
+          } else if (state.adminLlmSubTab === "traces" && !state.adminLlmTraces) {
+            void loadAdminLlmTraces();
+          }
         } else if (tab === "alerts") {
           const targetEnt =
             state.adminAlertEntityId || state.adminEntities[0]?.entity_id || state.entityId || state.companyId;
@@ -1690,6 +2051,81 @@ function renderWorkspace(slot: HTMLElement): void {
           void loadAdminBotStatus();
         }
       },
+      onSelectAdminLlmSubTab(subTab) {
+        state.adminLlmSubTab = subTab;
+        state.adminContextEditingId = null;
+        render();
+        if (subTab === "profiles" && state.adminLlmProfiles.length === 0) {
+          void loadAdminLlmProfiles();
+        } else if (subTab === "context" && state.adminContextEntries.length === 0) {
+          void loadAdminContextEntries();
+        } else if (subTab === "traces") {
+          void loadAdminLlmTraces();
+        }
+      },
+      onReloadAdminContext: loadAdminContextEntries,
+      onStartEditAdminContext(entryId: string | null) {
+        state.adminContextEditingId = entryId;
+        render();
+        if (entryId) {
+          document.getElementById("adm-ctx-title")?.focus();
+        }
+      },
+      async onCreateAdminContext(payload: CompanyContextEntryCreateRequest) {
+        state.adminContextSaving = true;
+        state.adminContextError = null;
+        render();
+        try {
+          await api.createAdminContext(payload);
+          state.adminContextEditingId = null;
+          setFeedback("ok", "Entri konteks perusahaan berhasil ditambahkan.");
+          await loadAdminContextEntries();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminContextError = err instanceof Error ? err.message : "Gagal menambah konteks perusahaan.";
+          setFeedback("error", state.adminContextError);
+        } finally {
+          state.adminContextSaving = false;
+          render();
+        }
+      },
+      async onUpdateAdminContext(entryId: string, payload: CompanyContextEntryUpdateRequest) {
+        state.adminContextSaving = true;
+        state.adminContextError = null;
+        render();
+        try {
+          await api.updateAdminContext(entryId, payload);
+          state.adminContextEditingId = null;
+          setFeedback("ok", "Entri konteks perusahaan berhasil diperbarui.");
+          await loadAdminContextEntries();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminContextError = err instanceof Error ? err.message : "Gagal memperbarui konteks perusahaan.";
+          setFeedback("error", state.adminContextError);
+        } finally {
+          state.adminContextSaving = false;
+          render();
+        }
+      },
+      async onDeleteAdminContext(entryId: string) {
+        state.adminContextSaving = true;
+        state.adminContextError = null;
+        render();
+        try {
+          await api.deleteAdminContext(entryId);
+          if (state.adminContextEditingId === entryId) state.adminContextEditingId = null;
+          setFeedback("ok", "Entri konteks perusahaan berhasil dihapus.");
+          await loadAdminContextEntries();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminContextError = err instanceof Error ? err.message : "Gagal menghapus konteks perusahaan.";
+          setFeedback("error", state.adminContextError);
+        } finally {
+          state.adminContextSaving = false;
+          render();
+        }
+      },
+      onReloadAdminTraces: loadAdminLlmTraces,
       onSelectAdminAlertsSubTab(subTab) {
         state.adminAlertsSubTab = subTab;
         render();
@@ -2632,6 +3068,10 @@ document.addEventListener("keydown", (e) => {
       lastAdminFocusId = null;
       el?.focus();
     }
+    return;
+  }
+  if (state.assistantOpen) {
+    shellHandlers.onToggleAssistant(false);
     return;
   }
   if (state.notifDrawerOpen) {

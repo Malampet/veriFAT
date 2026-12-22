@@ -81,6 +81,15 @@ def extract_bearer_token(authorization: Annotated[str, Header()] = "") -> str:
     return token.strip()
 
 
+DEMO_READONLY_POST_PATHS: frozenset[str] = frozenset(
+    {
+        "/api/v1/auth/logout",
+        "/api/v1/assistant/chat",
+        "/api/v1/analysis/investigate",
+    }
+)
+
+
 def require_operator(
     request: Request,
     token: Annotated[str, Depends(extract_bearer_token)],
@@ -95,7 +104,7 @@ def require_operator(
     if (
         operator.is_demo
         and request.method in ("POST", "PUT", "PATCH", "DELETE")
-        and request.url.path != "/api/v1/auth/logout"
+        and request.url.path not in DEMO_READONLY_POST_PATHS
     ):
         raise HTTPException(403, "Akun demo hanya memiliki izin baca.")
     return operator

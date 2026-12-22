@@ -1471,6 +1471,66 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /assistant/chat:
+    post:
+      tags: [Bot]
+      summary: Percakapan asisten keuangan web terikat RBAC dengan jalur cepat dan graf investigasi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantChatRequest"
+      responses:
+        "200":
+          description: Jawaban asisten teraudit beserta jalur graf dan alat yang digunakan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantChatResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          description: Permintaan sebelumnya masih diproses. Mohon tunggu hingga jawaban selesai.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetailResponse"
+
+  /analysis/investigate:
+    post:
+      tags: [Bot]
+      summary: Penelusuran sebab-akibat keuangan berbasis alat baca-saja Decimal dan audit angka
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalysisInvestigateRequest"
+      responses:
+        "200":
+          description: Ringkasan investigasi teraudit dengan daftar temuan dan sidik jari sumber.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalysisInvestigateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          description: Penelusuran sebelumnya masih diproses. Mohon tunggu hingga selesai.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorDetailResponse"
+
   /admin/llm-config:
     get:
       tags: [Admin]
@@ -5256,3 +5316,149 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LlmTraceItem"
+
+    ErrorDetailResponse:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+
+    AssistantChatRequest:
+      type: object
+      required: [message, company_id, entity_id, cycle, period_id]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]
+        period_id:
+          type: string
+
+    AssistantChatResponse:
+      type: object
+      required:
+        - reply_text
+        - llm_mode
+        - graph_used
+        - tools_called
+        - source_sha256
+        - audit_status
+        - entity_id
+        - period_id
+        - blocked
+        - security_category
+        - memory_turns_count
+      properties:
+        reply_text:
+          type: string
+        llm_mode:
+          type: string
+          enum: [deterministic, gemini, ollama]
+        graph_used:
+          type: string
+          enum: [fast_path, investigation_graph]
+        tools_called:
+          type: array
+          items:
+            type: string
+        source_sha256:
+          type: [string, "null"]
+        audit_status:
+          type: string
+          enum: [verified, blocked_security, blocked_rbac]
+        entity_id:
+          type: string
+        period_id:
+          type: string
+        blocked:
+          type: boolean
+        security_category:
+          type: string
+        memory_turns_count:
+          type: integer
+
+    InvestigationFindingItem:
+      type: object
+      required: [section_key, label, value_idr, delta_idr, delta_pct, explanation]
+      properties:
+        section_key:
+          type: string
+        label:
+          type: string
+        value_idr:
+          type: string
+        delta_idr:
+          type: [string, "null"]
+        delta_pct:
+          type: [string, "null"]
+        explanation:
+          type: string
+
+    AnalysisInvestigateRequest:
+      type: object
+      required: [company_id, entity_id, cycle, period_id]
+      additionalProperties: false
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]
+        period_id:
+          type: string
+        question:
+          type: [string, "null"]
+          maxLength: 2000
+        focus_metric:
+          type: [string, "null"]
+          maxLength: 96
+
+    AnalysisInvestigateResponse:
+      type: object
+      required:
+        - summary_text
+        - findings_used
+        - tools_called
+        - source_sha256
+        - llm_mode
+        - audit_status
+        - entity_id
+        - period_id
+        - cycle
+      properties:
+        summary_text:
+          type: string
+        findings_used:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvestigationFindingItem"
+        tools_called:
+          type: array
+          items:
+            type: string
+        source_sha256:
+          type: string
+        llm_mode:
+          type: string
+          enum: [deterministic, gemini, ollama]
+        audit_status:
+          type: string
+          enum: [verified]
+        entity_id:
+          type: string
+        period_id:
+          type: string
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]

@@ -1,5 +1,8 @@
 import type {
   CorrectionItem,
+  EntityContextNoteCreateRequest,
+  EntityContextNoteType,
+  EntityContextNoteUpdateRequest,
   FindingCandidate,
   FindingPriority,
   PeriodProgressMeta,
@@ -41,6 +44,370 @@ export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers, Con
   onCloseDrilldown?: () => void;
   onUpdateCloseStep?: (targetEntity: string, stepKey: string, nextStatus: "pending" | "done") => Promise<void>;
   onToggleCloseChecklist?: (collapsed: boolean) => void;
+  onInvestigateAnomaly?: () => Promise<void>;
+  onCloseInvestigation?: () => void;
+  onToggleEntityNotes?: (collapsed: boolean) => void;
+  onReloadEntityNotes?: () => Promise<void>;
+  onStartEditEntityNote?: (noteId: string | null) => void;
+  onCreateEntityNote?: (payload: EntityContextNoteCreateRequest) => Promise<void>;
+  onUpdateEntityNote?: (noteId: string, payload: EntityContextNoteUpdateRequest) => Promise<void>;
+  onDeleteEntityNote?: (noteId: string) => Promise<void>;
+}
+
+const NOTE_TYPE_LABELS: Record<EntityContextNoteType, string> = {
+  operational: "Operasional",
+  variance: "Varians",
+  policy: "Kebijakan Unit",
+  event: "Kejadian Khusus",
+};
+
+const INVESTIGATION_TOOL_LABELS: Record<string, string> = {
+  get_pnl_summary: "Ringkasan Laba Rugi",
+  get_cash_status: "Status Kas",
+  get_variance_drivers: "Pemicu Varians",
+  get_entity_notes: "Catatan Unit",
+  get_company_context: "Konteks Perusahaan",
+  get_payables_aging: "Umur Utang",
+  get_receivables_aging: "Umur Piutang",
+  run_audit_check: "Audit Decimal",
+  get_tie_outs: "Cek Rekonsiliasi",
+};
+
+function renderInvestigationPanelHtml(state: AppState): string {
+  if (!state.investigatingAnomaly && !state.investigationResult && !state.investigationError) {
+    return "";
+  }
+
+  if (state.investigatingAnomaly) {
+    return `
+      <article class="card investigation-card no-print" id="card-investigation-result" aria-busy="true" aria-live="polite">
+        <div class="card-head">
+          <div>
+            <h2>Penelusuran Anomali</h2>
+            <p class="subline">Membaca laporan Decimal, memeriksa varians utama, dan memverifikasi catatan unit.</p>
+          </div>
+          <span class="badge">Memproses...</span>
+        </div>
+        <div class="skel-stack" aria-hidden="true">
+          <div class="skel skel-line w-85"></div>
+          <div class="skel skel-line w-65"></div>
+          <div class="skel skel-block"></div>
+        </div>
+      </article>
+    `;
+  }
+
+  if (state.investigationError) {
+    return `
+      <article class="card investigation-card is-error no-print" id="card-investigation-result" role="alert">
+        <div class="card-head">
+          <div>
+            <h2>Penelusuran Anomali Gagal</h2>
+            <p class="subline">${esc(state.investigationError)}</p>
+          </div>
+          <div class="investigation-actions">
+            <button type="button" class="btn btn-primary" id="btn-retry-investigation">Coba Lagi</button>
+            <button type="button" class="btn" id="btn-close-investigation">Tutup</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  const res = state.investigationResult;
+  if (!res) return "";
+
+  const auditBadge =
+    res.audit_status === "verified"
+      ? `<span class="badge is-ok">Teraudit Decimal</span>`
+      : `<span class="badge is-warn">${esc(res.audit_status || "Perlu Tinjauan")}</span>`;
+
+  const toolsHtml =
+    res.tools_called && res.tools_called.length > 0
+      ? `<div class="investigation-tools" aria-label="Alat penelusuran yang dipanggil">
+          <span class="investigation-tools-lbl">Alat dipanggil:</span>
+          ${res.tools_called
+            .map((t) => `<span class="badge is-accent">${esc(INVESTIGATION_TOOL_LABELS[t] ?? t.replace(/_/g, " "))}</span>`)
+            .join("")}
+        </div>`
+      : "";
+
+  const findingsHtml =
+    res.findings_used && res.findings_used.length > 0
+      ? `<div class="table-wrap" style="margin-top:10px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Bagian & Pos</th>
+                <th class="num">Nilai Aktual</th>
+                <th class="num">Selisih (Rp)</th>
+                <th class="num">Selisih (%)</th>
+                <th>Penjelasan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${res.findings_used
+                .map((f) => {
+                  const dVal = parseNumeric(f.delta_idr);
+                  const dPct = parseNumeric(f.delta_pct);
+                  const ref = dVal !== null ? dVal : dPct;
+                  const cls = ref !== null ? versusClass(ref, true, true) : "";
+                  const deltaMoney = dVal !== null ? `${dVal > 0 ? "+" : ""}${fmtMoney(f.delta_idr)}` : "n.a.";
+                  const deltaPct = dPct !== null ? fmtCompactPercent(dPct, true) : "n.a.";
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${esc(f.label)}</strong>
+                        <div class="subline" style="margin:2px 0 0; font-size:0.74rem;">${esc(f.section_key.replace(/_/g, " "))}</div>
+                      </td>
+                      <td class="num">${f.value_idr !== null ? esc(fmtMoney(f.value_idr)) : `<span class="val-na">n.a.</span>`}</td>
+                      <td class="num ${dVal !== null ? cls : "val-na"}">${esc(deltaMoney)}</td>
+                      <td class="num ${dPct !== null ? cls : "val-na"}">${esc(deltaPct)}</td>
+                      <td>${esc(f.explanation)}</td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>`
+      : `<p class="subline" style="margin-top:8px;">Tidak ada anomali signifikan yang tercatat pada periode ini.</p>`;
+
+  const shaShort = res.source_sha256 ? res.source_sha256.slice(0, 8) : "";
+
+  return `
+    <article class="card investigation-card no-print" id="card-investigation-result" aria-labelledby="inv-result-title">
+      <div class="card-head">
+        <div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <h2 id="inv-result-title">Hasil Penelusuran Anomali</h2>
+            ${auditBadge}
+            ${shaShort ? `<span class="badge tabular" title="Hash sumber ${esc(res.source_sha256 ?? "")}">SHA-256: ${esc(shaShort)}</span>` : ""}
+          </div>
+          <p class="subline">Periode ${esc(res.period_id)} | Mode: ${esc(res.llm_mode || "deterministic")}</p>
+        </div>
+        <div class="investigation-actions">
+          <button type="button" class="btn" id="btn-retry-investigation">Muat Ulang</button>
+          <button type="button" class="btn" id="btn-close-investigation">Tutup</button>
+        </div>
+      </div>
+      <p class="investigation-summary tabular">${esc(res.summary_text)}</p>
+      ${toolsHtml}
+      ${findingsHtml}
+    </article>
+  `;
+}
+
+function bindInvestigationSlotEvents(host: HTMLElement, handlers: AnalystHandlers): void {
+  host.querySelector("#btn-retry-investigation")?.addEventListener("click", () => {
+    void handlers.onInvestigateAnomaly?.();
+  });
+  host.querySelector("#btn-close-investigation")?.addEventListener("click", () => {
+    handlers.onCloseInvestigation?.();
+  });
+}
+
+export function syncInvestigationSlotDom(state: AppState, handlers: AnalystHandlers): boolean {
+  const host = document.getElementById("analyst-investigation-slot");
+  const triggerBtn = document.getElementById("btn-investigate-anomaly") as HTMLButtonElement | null;
+  if (triggerBtn) {
+    triggerBtn.disabled = state.investigatingAnomaly;
+    triggerBtn.textContent = state.investigatingAnomaly ? "Menelusuri..." : "Telusuri Anomali";
+  }
+  if (!host) return false;
+  host.innerHTML = renderInvestigationPanelHtml(state);
+  bindInvestigationSlotEvents(host, handlers);
+  return true;
+}
+
+function renderEntityNotesCardHtml(state: AppState): string {
+  const canEdit = hasPerm(state, "edit") && !state.session?.is_demo;
+  const collapsed = state.entityNotesCollapsed;
+  const notes = state.entityContextNotes;
+  const editingNote = state.entityNoteEditingId
+    ? notes.find((n) => n.note_id === state.entityNoteEditingId) ?? null
+    : null;
+  const activePeriod = /^\d{4}-\d{2}$/.test(state.period) ? state.period : "";
+  const toggleLabel = collapsed ? "Buka Catatan Konteks Unit" : "Lipat Catatan Konteks Unit";
+
+  const formHtml = canEdit
+    ? `
+      <form class="entity-note-form" id="entity-note-form" data-editing-id="${esc(editingNote?.note_id ?? "")}" novalidate>
+        <div class="entity-note-form-grid">
+          <div class="field">
+            <label for="en-note-type">Jenis Catatan</label>
+            <select id="en-note-type" name="note_type">
+              ${(Object.keys(NOTE_TYPE_LABELS) as EntityContextNoteType[])
+                .map(
+                  (k) =>
+                    `<option value="${k}" ${(editingNote?.note_type ?? "operational") === k ? "selected" : ""}>${esc(NOTE_TYPE_LABELS[k])}</option>`,
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label for="en-period-id">Periode (Kosongkan untuk semua periode)</label>
+            <input id="en-period-id" name="period_id" type="text" placeholder="YYYY-MM" pattern="^[1-9]\\d{3}-(0[1-9]|1[0-2])$" value="${esc(editingNote ? editingNote.period_id ?? "" : activePeriod)}">
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label for="en-content">Isi Catatan Konteks Unit</label>
+          <textarea id="en-content" name="content" maxlength="2000" required placeholder="Contoh: Renovasi dapur pusat menyebabkan penutupan sementara 3 hari pada minggu kedua.">${esc(editingNote?.content ?? "")}</textarea>
+        </div>
+        <div class="entity-note-form-actions">
+          ${editingNote ? `<button type="button" class="btn" id="btn-cancel-entity-note">Batal Ubah</button>` : ""}
+          <button type="submit" class="btn btn-primary" id="btn-submit-entity-note" ${state.entityNotesSaving ? "disabled" : ""}>${state.entityNotesSaving ? "Menyimpan..." : editingNote ? "Simpan Perubahan" : "Tambah Catatan Unit"}</button>
+        </div>
+      </form>
+    `
+    : `<p class="subline" style="margin:0 0 12px;">Mode baca saja. Catatan konteks operasional hanya dapat ditambah atau diubah oleh operator berwenang di luar Mode Demo.</p>`;
+
+  const listHtml = state.entityNotesLoading && notes.length === 0
+    ? `<div class="skel-stack" aria-busy="true"><div class="skel skel-line w-85"></div><div class="skel skel-line w-65"></div></div>`
+    : state.entityNotesError
+      ? `<div class="feedback-banner is-error" role="alert"><span>${esc(state.entityNotesError)}</span><button type="button" class="btn" id="btn-reload-entity-notes">Muat Ulang</button></div>`
+      : notes.length === 0
+        ? `<div class="state-box"><p>Belum ada catatan konteks unit aktif untuk entitas dan periode ini.</p></div>`
+        : `<div class="entity-notes-list">
+            ${notes
+              .map(
+                (n) => `
+                  <div class="entity-note-item" data-entity-note-id="${esc(n.note_id)}">
+                    <div class="entity-note-item-head">
+                      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                        <span class="badge is-accent">${esc(NOTE_TYPE_LABELS[n.note_type] ?? n.note_type)}</span>
+                        <span class="badge tabular">${n.period_id ? esc(n.period_id) : "Semua Periode"}</span>
+                        ${!n.is_active ? `<span class="badge is-warn">Nonaktif</span>` : ""}
+                      </div>
+                      ${
+                        canEdit
+                          ? `<div class="entity-note-item-actions">
+                              <button type="button" class="btn" data-edit-entity-note="${esc(n.note_id)}">Ubah</button>
+                              <button type="button" class="btn admin-btn-danger" data-delete-entity-note="${esc(n.note_id)}">Hapus</button>
+                            </div>`
+                          : ""
+                      }
+                    </div>
+                    <p class="entity-note-content">${esc(n.content)}</p>
+                    <p class="subline" style="margin:4px 0 0; font-size:0.74rem;">Diperbarui oleh ${esc(n.updated_by)}</p>
+                  </div>
+                `,
+              )
+              .join("")}
+          </div>`;
+
+  return `
+    <article class="card entity-notes-card no-print ${collapsed ? "is-collapsed" : ""}" id="card-entity-notes" style="margin-top:16px;" aria-labelledby="entity-notes-title">
+      <div class="card-head">
+        <div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <h2 id="entity-notes-title">Catatan Konteks Unit (Lapis 2)</h2>
+            <span class="badge tabular">${notes.length} catatan</span>
+          </div>
+          <p class="subline">Catatan operasional dan kejadian khusus untuk memperkaya jawaban Asisten veriFAT dan Penelusuran Anomali.</p>
+        </div>
+        <button
+          type="button"
+          class="btn collapse-chevron-btn"
+          id="btn-toggle-entity-notes"
+          aria-expanded="${!collapsed}"
+          aria-controls="entity-notes-body"
+          aria-label="${toggleLabel}"
+          title="${toggleLabel}"
+        >
+          ${CHEVRON_TOGGLE_SVG}
+        </button>
+      </div>
+      <div class="collapse-panel-wrap" id="entity-notes-body" aria-hidden="${collapsed}">
+        <div class="collapse-panel-inner">
+          ${formHtml}
+          ${listHtml}
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function bindEntityNotesEvents(host: HTMLElement, state: AppState, handlers: AnalystHandlers): void {
+  host.querySelector("#btn-toggle-entity-notes")?.addEventListener("click", () => {
+    const next = !state.entityNotesCollapsed;
+    if (handlers.onToggleEntityNotes) {
+      handlers.onToggleEntityNotes(next);
+    } else {
+      state.entityNotesCollapsed = next;
+      syncEntityNotesCollapseDom(next);
+    }
+  });
+
+  host.querySelector("#btn-reload-entity-notes")?.addEventListener("click", () => {
+    void handlers.onReloadEntityNotes?.();
+  });
+
+  host.querySelector("#btn-cancel-entity-note")?.addEventListener("click", () => {
+    handlers.onStartEditEntityNote?.(null);
+  });
+
+  host.querySelectorAll<HTMLButtonElement>("[data-edit-entity-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nid = btn.dataset.editEntityNote ?? null;
+      handlers.onStartEditEntityNote?.(nid);
+    });
+  });
+
+  host.querySelectorAll<HTMLButtonElement>("[data-delete-entity-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nid = btn.dataset.deleteEntityNote;
+      if (nid) void handlers.onDeleteEntityNote?.(nid);
+    });
+  });
+
+  const form = host.querySelector<HTMLFormElement>("#entity-note-form");
+  form?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(form);
+    const content = String(fd.get("content") ?? "").trim();
+    if (!content) return;
+    const noteType = String(fd.get("note_type") ?? "operational") as EntityContextNoteType;
+    const rawPeriod = String(fd.get("period_id") ?? "").trim();
+    const periodId = rawPeriod ? rawPeriod : null;
+    const editingId = form.dataset.editingId ?? "";
+    if (editingId) {
+      void handlers.onUpdateEntityNote?.(editingId, {
+        note_type: noteType,
+        period_id: periodId,
+        content,
+      });
+    } else {
+      void handlers.onCreateEntityNote?.({
+        note_type: noteType,
+        period_id: periodId,
+        content,
+        is_active: true,
+      });
+    }
+  });
+}
+
+export function syncEntityNotesCollapseDom(collapsed: boolean): boolean {
+  const card = document.getElementById("card-entity-notes");
+  const btn = document.getElementById("btn-toggle-entity-notes");
+  const body = document.getElementById("entity-notes-body");
+  if (!card || !btn || !body) return false;
+  card.classList.toggle("is-collapsed", collapsed);
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  body.setAttribute("aria-hidden", String(collapsed));
+  const label = collapsed ? "Buka Catatan Konteks Unit" : "Lipat Catatan Konteks Unit";
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  return true;
+}
+
+export function syncEntityNotesSlotDom(state: AppState, handlers: AnalystHandlers): boolean {
+  const host = document.getElementById("analyst-entity-notes-slot");
+  if (!host) return false;
+  host.innerHTML = renderEntityNotesCardHtml(state);
+  bindEntityNotesEvents(host, state, handlers);
+  return true;
 }
 
 const REPORT_SECTION_TABS: Array<{ key: AnalystSubTab; label: string }> = [
@@ -1110,6 +1477,7 @@ export function renderAnalystView(
         </div>
         <div class="analyst-toolbar-actions">
           ${canEdit ? `<button type="button" class="btn btn-primary" id="btn-save-draft" ${Boolean(state.conflict409) ? "disabled" : ""}>Simpan Draf</button>` : ""}
+          <button type="button" class="btn btn-soft" id="btn-investigate-anomaly" ${state.investigatingAnomaly ? "disabled aria-busy=\"true\"" : ""}>${state.investigatingAnomaly ? "Menelusuri..." : "Telusuri Anomali"}</button>
           <button type="button" class="btn" id="btn-open-analyst-drawer" style="${isFatTableTab ? "" : "display:none;"}">Inspeksi</button>
           <button type="button" class="btn" id="btn-reload-work">Muat Ulang</button>
         </div>
@@ -1204,8 +1572,10 @@ export function renderAnalystView(
     ${conflictHtml}
     ${closeBoardHtml}
     ${actionToolbar}
+    <div id="analyst-investigation-slot">${renderInvestigationPanelHtml(state)}</div>
     ${subTabsHtml}
     <div id="analyst-body-slot" class="analyst-body-slot"></div>
+    <div id="analyst-entity-notes-slot">${renderEntityNotesCardHtml(state)}</div>
     ${renderDrilldownDrawerHtml(state)}
   `;
 
@@ -1231,12 +1601,26 @@ export function renderAnalystView(
   });
 
   slot.querySelector("#btn-save-draft")?.addEventListener("click", () => void handlers.onSaveDraft());
+  slot.querySelector("#btn-investigate-anomaly")?.addEventListener("click", () => {
+    if (state.investigatingAnomaly) return;
+    void handlers.onInvestigateAnomaly?.();
+  });
   slot.querySelector("#btn-reload-work")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
   slot.querySelector("#btn-reload-conflict")?.addEventListener("click", () => void handlers.onReloadWorkspace(true));
   slot.querySelector("#btn-open-analyst-drawer")?.addEventListener("click", () => handlers.onOpenAnalystDrawer());
   slot.querySelectorAll<HTMLButtonElement>("[data-an-sub]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onSelectSubTab(btn.dataset.anSub as AnalystSubTab));
   });
+
+  const invSlot = slot.querySelector<HTMLElement>("#analyst-investigation-slot");
+  if (invSlot) {
+    bindInvestigationSlotEvents(invSlot, handlers);
+  }
+
+  const notesSlot = slot.querySelector<HTMLElement>("#analyst-entity-notes-slot");
+  if (notesSlot) {
+    bindEntityNotesEvents(notesSlot, state, handlers);
+  }
 
   const activeSubBtn = slot.querySelector<HTMLButtonElement>('[data-an-sub][aria-selected="true"]');
   if (activeSubBtn && typeof activeSubBtn.scrollIntoView === "function") {

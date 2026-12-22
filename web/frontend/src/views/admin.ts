@@ -14,6 +14,9 @@ import type {
   AlertRuleItem,
   AlertRuleItemInput,
   AlertRuleKey,
+  CompanyContextCategory,
+  CompanyContextEntryCreateRequest,
+  CompanyContextEntryUpdateRequest,
   LlmProfileRole,
   LlmProviderKey,
   Permission,
@@ -22,12 +25,25 @@ import type {
   WaRecipientRoleProfile,
 } from "../api/types";
 import { renderCardBlockSkeleton, renderTableRowsSkeleton } from "../components/skeleton";
-import type { AdminAlertsSubTab, AdminDrawerState, AdminModalState, AppState } from "../state";
+import type {
+  AdminAlertsSubTab,
+  AdminDrawerState,
+  AdminLlmSubTab,
+  AdminModalState,
+  AppState,
+} from "../state";
 import { esc, parseNumeric } from "../utils/format";
 
 export interface AdminHandlers {
   onSelectAdminTab: (tab: "users" | "entities" | "llm" | "alerts") => void;
   onSelectAdminAlertsSubTab: (subTab: AdminAlertsSubTab) => void;
+  onSelectAdminLlmSubTab: (subTab: AdminLlmSubTab) => void;
+  onReloadAdminContext: () => Promise<void>;
+  onStartEditAdminContext: (entryId: string | null) => void;
+  onCreateAdminContext: (payload: CompanyContextEntryCreateRequest) => Promise<void>;
+  onUpdateAdminContext: (entryId: string, payload: CompanyContextEntryUpdateRequest) => Promise<void>;
+  onDeleteAdminContext: (entryId: string) => Promise<void>;
+  onReloadAdminTraces: () => Promise<void>;
   onReloadAdmin: () => Promise<void>;
   onFilterUsers: (patch: {
     q?: string;
@@ -952,7 +968,14 @@ function renderEntitiesTab(state: AppState): string {
   `;
 }
 
-function renderLlmTab(state: AppState): string {
+const CONTEXT_CATEGORY_LABELS: Record<CompanyContextCategory, string> = {
+  company_profile: "Profil Perusahaan",
+  policy: "Kebijakan Internal",
+  glossary: "Glosarium Istilah",
+  business_rule: "Aturan Bisnis",
+};
+
+function renderLlmSubTabProfiles(state: AppState): string {
   const profiles: AdminLlmProfileItem[] = state.adminLlmProfiles;
   const chainSteps = state.adminLlmChain;
   const chainHtml = chainSteps.length
@@ -1054,6 +1077,240 @@ function renderLlmTab(state: AppState): string {
         </table>
       </div>
     </div>
+  `;
+}
+
+function renderLlmSubTabContext(state: AppState): string {
+  const entries = state.adminContextEntries;
+  const editing = state.adminContextEditingId
+    ? entries.find((e) => e.entry_id === state.adminContextEditingId) ?? null
+    : null;
+
+  const rowsHtml = state.adminContextLoading && entries.length === 0
+    ? renderTableRowsSkeleton(6, 3)
+    : state.adminContextError
+      ? `<tr><td colspan="6"><div class="feedback-banner is-error" role="alert"><span>${esc(state.adminContextError)}</span><button class="btn" type="button" id="btn-reload-admin-context">Muat Ulang</button></div></td></tr>`
+      : entries.length === 0
+        ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada entri konteks perusahaan. Tambahkan profil, kebijakan, glosarium, atau aturan bisnis melalui formulir di atas.</td></tr>`
+        : entries
+            .map(
+              (entry) => `
+                <tr data-admin-ctx-row="${esc(entry.entry_id)}">
+                  <td><span class="admin-pill-active">${esc(CONTEXT_CATEGORY_LABELS[entry.category] ?? entry.category)}</span></td>
+                  <td>
+                    <strong>${esc(entry.title)}</strong>
+                    <div class="muted" style="font-size:0.74rem; margin-top:2px;">Diperbarui oleh ${esc(entry.updated_by)}</div>
+                  </td>
+                  <td><div class="admin-context-content-cell">${esc(entry.content)}</div></td>
+                  <td class="num tabular">${esc(String(entry.sort_order))}</td>
+                  <td>${entry.is_active ? `<span class="admin-pill-ok">Aktif</span>` : `<span class="admin-pill-neutral">Nonaktif</span>`}</td>
+                  <td>
+                    <div class="admin-action-group">
+                      <button class="btn" type="button" data-admin-ctx-edit="${esc(entry.entry_id)}">Ubah</button>
+                      <button class="btn admin-btn-danger" type="button" data-admin-ctx-delete="${esc(entry.entry_id)}">Hapus</button>
+                    </div>
+                  </td>
+                </tr>
+              `,
+            )
+            .join("");
+
+  return `
+    <div class="admin-section-card" id="admin-context-panel">
+      <div class="admin-toolbar">
+        <div>
+          <h3 style="margin:0; font-family:var(--font-display); font-weight:500;">Konteks Perusahaan (Lapis 1)</h3>
+          <p class="admin-form-hint" style="margin:2px 0 0;">Referensi kebijakan, profil usaha, glosarium, dan aturan bisnis yang berlaku untuk seluruh unit perusahaan.</p>
+        </div>
+        <button class="btn" type="button" id="btn-reload-admin-context" ${state.adminContextLoading ? "disabled" : ""}>${state.adminContextLoading ? "Memuat..." : "Muat Ulang"}</button>
+      </div>
+
+      <form id="admin-context-form" class="admin-context-form" data-editing-id="${esc(editing?.entry_id ?? "")}" novalidate>
+        <div class="admin-form-grid">
+          <div class="admin-form-field">
+            <label for="adm-ctx-category">Kategori</label>
+            <select id="adm-ctx-category" name="category">
+              ${(Object.keys(CONTEXT_CATEGORY_LABELS) as CompanyContextCategory[])
+                .map(
+                  (cat) =>
+                    `<option value="${cat}" ${(editing?.category ?? "company_profile") === cat ? "selected" : ""}>${esc(CONTEXT_CATEGORY_LABELS[cat])}</option>`,
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="admin-form-field">
+            <label for="adm-ctx-sort">Urutan Prioritas</label>
+            <input id="adm-ctx-sort" name="sort_order" type="number" min="0" max="10000" value="${esc(String(editing?.sort_order ?? 100))}" />
+          </div>
+          <div class="admin-form-field" style="grid-column: 1 / -1;">
+            <label for="adm-ctx-title">Judul Entri</label>
+            <input id="adm-ctx-title" name="title" type="text" maxlength="160" required placeholder="Contoh: Kebijakan Batas Aman Kas Grup" value="${esc(editing?.title ?? "")}" />
+          </div>
+          <div class="admin-form-field" style="grid-column: 1 / -1;">
+            <label for="adm-ctx-content">Isi Konteks (tanpa PII atau rahasia)</label>
+            <textarea id="adm-ctx-content" name="content" maxlength="2000" required placeholder="Tuliskan aturan bisnis, definisi istilah, atau kebijakan perusahaan...">${esc(editing?.content ?? "")}</textarea>
+          </div>
+        </div>
+        <div class="admin-context-form-foot">
+          <label class="admin-check-row" style="gap:6px;">
+            <input type="checkbox" name="is_active" ${editing ? (editing.is_active ? "checked" : "") : "checked"} />
+            <span>Aktif digunakan asisten</span>
+          </label>
+          <div class="admin-action-group">
+            ${editing ? `<button class="btn" type="button" id="btn-cancel-admin-context">Batal Ubah</button>` : ""}
+            <button class="btn btn-primary" type="submit" id="btn-submit-admin-context" ${state.adminContextSaving ? "disabled" : ""}>${state.adminContextSaving ? "Menyimpan..." : editing ? "Simpan Perubahan" : "Tambah Konteks"}</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
+          <thead>
+            <tr>
+              <th>Kategori</th>
+              <th>Judul</th>
+              <th>Isi</th>
+              <th class="num">Urutan</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderLlmSubTabTraces(state: AppState): string {
+  const data = state.adminLlmTraces;
+  if (state.adminTracesLoading && !data) {
+    return `<div class="admin-section-card">${renderCardBlockSkeleton(3, "Memuat kuota dan jejak LLM...")}</div>`;
+  }
+  if (state.adminTracesError && !data) {
+    return `
+      <div class="admin-section-card">
+        <div class="feedback-banner is-error" role="alert">
+          <span>${esc(state.adminTracesError)}</span>
+          <button class="btn" type="button" id="btn-reload-admin-traces">Muat Ulang</button>
+        </div>
+      </div>
+    `;
+  }
+  if (!data) {
+    return `
+      <div class="admin-section-card">
+        <div class="state-box">
+          <p>Data kuota dan jejak LLM belum dimuat.</p>
+          <button class="btn btn-primary" type="button" id="btn-reload-admin-traces">Muat Data Jejak</button>
+        </div>
+      </div>
+    `;
+  }
+
+  const q = data.quota;
+  const s = data.summary;
+  const quotaStatusPill = q.allowed
+    ? `<span class="admin-pill-ok">Kuota Tersedia</span>`
+    : `<span class="admin-pill-err">Batas Tercapai</span>`;
+
+  const rowsHtml = data.traces.length === 0
+    ? `<tr><td colspan="9" class="muted" style="text-align:center;padding:20px;">Belum ada jejak panggilan LLM yang tercatat.</td></tr>`
+    : data.traces.slice(0, 50)
+        .map(
+          (t) => `
+            <tr>
+              <td class="tabular" style="white-space:nowrap;">${esc(fmtIsoShort(t.created_at))}</td>
+              <td>${esc(t.channel)}</td>
+              <td>
+                <div>${esc(t.provider)}</div>
+                <div class="muted" style="font-size:0.72rem;">${esc(t.model_name)}</div>
+              </td>
+              <td>${esc(t.graph_name)}</td>
+              <td class="num tabular">${esc(String(t.latency_ms))}</td>
+              <td class="num tabular">${esc(String(t.prompt_tokens_est))} / ${esc(String(t.completion_tokens_est))}</td>
+              <td>${t.audit_passed ? `<span class="admin-pill-ok">Lolos</span>` : `<span class="admin-pill-err">Gagal</span>`}</td>
+              <td>${t.fallback_used ? `<span class="admin-pill-warn">Ya</span>` : `<span class="admin-pill-neutral">Tidak</span>`}</td>
+              <td class="muted">${t.error_code ? esc(t.error_code) : "n.a."}</td>
+            </tr>
+          `,
+        )
+        .join("");
+
+  return `
+    <div class="admin-section-card" id="admin-traces-panel">
+      <div class="admin-toolbar">
+        <div>
+          <h3 style="margin:0; font-family:var(--font-display); font-weight:500;">Kuota & Jejak LLM (Tanpa PII)</h3>
+          <p class="admin-form-hint" style="margin:2px 0 0;">Ringkasan kuota harian (${esc(q.timezone)}), rasio lolos audit angka, dan maksimal 50 log panggilan terbaru.</p>
+        </div>
+        <div class="admin-toolbar-actions">
+          ${quotaStatusPill}
+          <button class="btn" type="button" id="btn-reload-admin-traces" ${state.adminTracesLoading ? "disabled" : ""}>${state.adminTracesLoading ? "Memuat..." : "Muat Ulang"}</button>
+        </div>
+      </div>
+
+      <div class="admin-traces-kpi-grid">
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-label">Kuota Harian (${esc(q.timezone)})</div>
+          <div class="admin-kpi-value tabular">${esc(String(q.used_today))} / ${esc(String(q.daily_limit))}</div>
+          <div class="muted" style="font-size:0.74rem;">Sisa ${esc(String(q.remaining))} panggilan</div>
+        </div>
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-label">Rasio Lolos Audit</div>
+          <div class="admin-kpi-value tabular">${esc(s.audit_pass_rate_pct.toFixed(1).replace(".", ","))}%</div>
+          <div class="muted" style="font-size:0.74rem;">Dari ${esc(String(s.total_traces))} jejak</div>
+        </div>
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-label">Rasio Fallback</div>
+          <div class="admin-kpi-value tabular">${esc(s.fallback_rate_pct.toFixed(1).replace(".", ","))}%</div>
+          <div class="muted" style="font-size:0.74rem;">Beralih ke cadangan atau deterministik</div>
+        </div>
+        <div class="admin-kpi-card">
+          <div class="admin-kpi-label">Latensi Rata-rata</div>
+          <div class="admin-kpi-value tabular">${esc(Math.round(s.avg_latency_ms).toString())} ms</div>
+          <div class="muted" style="font-size:0.74rem;">Waktu respons panggilan</div>
+        </div>
+      </div>
+
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table">
+          <thead>
+            <tr>
+              <th>Waktu</th>
+              <th>Kanal</th>
+              <th>Penyedia & Model</th>
+              <th>Alur Grafik</th>
+              <th class="num">Latensi (ms)</th>
+              <th class="num">Token (In/Out)</th>
+              <th>Audit</th>
+              <th>Fallback</th>
+              <th>Kode Galat</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderLlmTab(state: AppState): string {
+  const sub = state.adminLlmSubTab;
+  const subContent =
+    sub === "profiles"
+      ? renderLlmSubTabProfiles(state)
+      : sub === "context"
+        ? renderLlmSubTabContext(state)
+        : renderLlmSubTabTraces(state);
+
+  return `
+    <div class="admin-subtabs" role="tablist" aria-label="Pengaturan LLM, Konteks, dan Jejak">
+      <button class="admin-subtab-btn ${sub === "profiles" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "profiles" ? "true" : "false"}" data-admin-llm-subtab="profiles">Profil Penyedia</button>
+      <button class="admin-subtab-btn ${sub === "context" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "context" ? "true" : "false"}" data-admin-llm-subtab="context">Konteks Perusahaan (Lapis 1)</button>
+      <button class="admin-subtab-btn ${sub === "traces" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "traces" ? "true" : "false"}" data-admin-llm-subtab="traces">Kuota & Jejak LLM</button>
+    </div>
+    ${subContent}
   `;
 }
 
@@ -1404,6 +1661,60 @@ export function renderAdminView(container: HTMLElement, state: AppState, handler
     btn.addEventListener("click", () => {
       handlers.onSelectAdminAlertsSubTab(btn.dataset.adminAlertSubtab as AdminAlertsSubTab);
     });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-llm-subtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onSelectAdminLlmSubTab(btn.dataset.adminLlmSubtab as AdminLlmSubTab);
+    });
+  });
+  container.querySelector("#btn-reload-admin-context")?.addEventListener("click", () => {
+    void handlers.onReloadAdminContext();
+  });
+  container.querySelector("#btn-cancel-admin-context")?.addEventListener("click", () => {
+    handlers.onStartEditAdminContext(null);
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-ctx-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handlers.onStartEditAdminContext(btn.dataset.adminCtxEdit ?? null);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-ctx-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.adminCtxDelete;
+      if (id) void handlers.onDeleteAdminContext(id);
+    });
+  });
+  const ctxForm = container.querySelector<HTMLFormElement>("#admin-context-form");
+  ctxForm?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ctxForm);
+    const title = String(fd.get("title") ?? "").trim();
+    const content = String(fd.get("content") ?? "").trim();
+    if (!title || !content) return;
+    const category = String(fd.get("category") ?? "company_profile") as CompanyContextCategory;
+    const sortOrder = Math.max(0, Math.min(10000, Number(fd.get("sort_order") ?? 100)));
+    const isActive = fd.get("is_active") === "on";
+    const editingId = ctxForm.dataset.editingId ?? "";
+    if (editingId) {
+      void handlers.onUpdateAdminContext(editingId, {
+        category,
+        title,
+        content,
+        sort_order: sortOrder,
+        is_active: isActive,
+      });
+    } else {
+      void handlers.onCreateAdminContext({
+        category,
+        title,
+        content,
+        sort_order: sortOrder,
+        is_active: isActive,
+      });
+    }
+  });
+  container.querySelector("#btn-reload-admin-traces")?.addEventListener("click", () => {
+    void handlers.onReloadAdminTraces();
   });
   container.querySelector("#btn-reload-admin")?.addEventListener("click", () => void handlers.onReloadAdmin());
 

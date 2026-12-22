@@ -11,6 +11,7 @@ import type {
   AdminLlmProfileTestResponse,
   AdminLlmTestRequest,
   AdminLlmTestResponse,
+  AdminLlmTracesResponse,
   AdminSchedulerResponse,
   AdminSchedulerRunNowRequest,
   AdminSchedulerRunNowResponse,
@@ -31,8 +32,12 @@ import type {
   AlertRulesUpdateRequest,
   AnalyzeFindingsRequest,
   AnalyzeFindingsResponse,
+  AnomalyInvestigationRequest,
+  AnomalyInvestigationResponse,
   ApproveRequest,
   ApproveResponse,
+  AssistantChatRequest,
+  AssistantChatResponse,
   AutoFillScenarioRequest,
   AutoFillScenarioResponse,
   BotInvoiceDraftItem,
@@ -41,9 +46,20 @@ import type {
   CommitPlanningResponse,
   CommitUploadRequest,
   CommitUploadResponse,
+  CompanyContextCategory,
+  CompanyContextDeleteResponse,
+  CompanyContextEntryCreateRequest,
+  CompanyContextEntryResponse,
+  CompanyContextEntryUpdateRequest,
+  CompanyContextListResponse,
   ContextSummaryResponse,
   Cycle,
   DemoStatusResponse,
+  EntityContextNoteCreateRequest,
+  EntityContextNoteDeleteResponse,
+  EntityContextNoteResponse,
+  EntityContextNotesListResponse,
+  EntityContextNoteUpdateRequest,
   ErpSyncRequest,
   ErpSyncResponse,
   LiveSourceSyncRequest,
@@ -141,6 +157,7 @@ function fallbackErrorMessage(status: number): string {
   if (status === 404) return "Data yang diminta tidak ditemukan.";
   if (status === 409) return "Terjadi konflik revisi atau sumber data berubah. Periksa sebelum menyimpan.";
   if (status === 422) return "Masukan belum memenuhi ketentuan validasi atau masih tertahan.";
+  if (status === 429) return "Permintaan sebelumnya masih diproses. Mohon tunggu hingga selesai.";
   if (status === 503) return "Sumber data sedang dibaca atau belum siap. Ulangi beberapa saat lagi.";
   return `Permintaan gagal dengan kode status ${status}.`;
 }
@@ -1121,5 +1138,116 @@ export const api = {
 
   getAdminAuditLogs(limit = 50): Promise<AdminAuditLogsResponse> {
     return requestJson<AdminAuditLogsResponse>(`/admin/audit-logs?limit=${encodeURIComponent(String(limit))}`);
+  },
+
+  sendAssistantChat(payload: AssistantChatRequest): Promise<AssistantChatResponse> {
+    return requestJson<AssistantChatResponse>("/assistant/chat", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  runAnomalyInvestigation(payload: AnomalyInvestigationRequest): Promise<AnomalyInvestigationResponse> {
+    return requestJson<AnomalyInvestigationResponse>("/analysis/investigate", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  listAdminContext(params?: { category?: CompanyContextCategory; include_inactive?: boolean }): Promise<CompanyContextListResponse> {
+    const q = new URLSearchParams();
+    if (params?.category) q.set("category", params.category);
+    if (params?.include_inactive !== undefined) q.set("include_inactive", String(params.include_inactive));
+    const qs = q.toString();
+    return requestJson<CompanyContextListResponse>(`/admin/context${qs ? `?${qs}` : ""}`);
+  },
+
+  createAdminContext(payload: CompanyContextEntryCreateRequest): Promise<CompanyContextEntryResponse> {
+    return requestJson<CompanyContextEntryResponse>("/admin/context", {
+      method: "POST",
+      body: payload,
+      lockKey: "admin:context:create",
+    });
+  },
+
+  updateAdminContext(
+    entryId: string,
+    payload: CompanyContextEntryUpdateRequest,
+  ): Promise<CompanyContextEntryResponse> {
+    return requestJson<CompanyContextEntryResponse>(`/admin/context/${encodeURIComponent(entryId)}`, {
+      method: "PUT",
+      body: payload,
+      lockKey: `admin:context:upd:${entryId}`,
+    });
+  },
+
+  deleteAdminContext(entryId: string): Promise<CompanyContextDeleteResponse> {
+    return requestJson<CompanyContextDeleteResponse>(`/admin/context/${encodeURIComponent(entryId)}`, {
+      method: "DELETE",
+      lockKey: `admin:context:del:${entryId}`,
+    });
+  },
+
+  listAdminLlmTraces(limit = 50): Promise<AdminLlmTracesResponse> {
+    return requestJson<AdminLlmTracesResponse>(`/admin/llm-traces?limit=${encodeURIComponent(String(limit))}`);
+  },
+
+  listEntityContextNotes(
+    company: string,
+    entity: string,
+    params?: { period_id?: string; include_inactive?: boolean },
+  ): Promise<EntityContextNotesListResponse> {
+    const q = new URLSearchParams();
+    if (params?.period_id) q.set("period_id", params.period_id);
+    if (params?.include_inactive !== undefined) q.set("include_inactive", String(params.include_inactive));
+    const qs = q.toString();
+    return requestJson<EntityContextNotesListResponse>(
+      `/work/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/context-notes${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  createEntityContextNote(
+    company: string,
+    entity: string,
+    payload: EntityContextNoteCreateRequest,
+  ): Promise<EntityContextNoteResponse> {
+    return requestJson<EntityContextNoteResponse>(
+      `/work/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/context-notes`,
+      {
+        method: "POST",
+        body: payload,
+        lockKey: `work:note:create:${entity}`,
+      },
+    );
+  },
+
+  updateEntityContextNote(
+    company: string,
+    entity: string,
+    noteId: string,
+    payload: EntityContextNoteUpdateRequest,
+  ): Promise<EntityContextNoteResponse> {
+    return requestJson<EntityContextNoteResponse>(
+      `/work/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/context-notes/${encodeURIComponent(noteId)}`,
+      {
+        method: "PUT",
+        body: payload,
+        lockKey: `work:note:upd:${noteId}`,
+      },
+    );
+  },
+
+  deleteEntityContextNote(
+    company: string,
+    entity: string,
+    noteId: string,
+  ): Promise<EntityContextNoteDeleteResponse> {
+    return requestJson<EntityContextNoteDeleteResponse>(
+      `/work/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/context-notes/${encodeURIComponent(noteId)}`,
+      {
+        method: "DELETE",
+        lockKey: `work:note:del:${noteId}`,
+      },
+    );
   },
 };

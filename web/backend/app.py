@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from web.backend.api.deps import AppContext, get_context
 from web.backend.api.routes_admin import router as admin_router
+from web.backend.api.routes_assistant import router as assistant_router
 from web.backend.api.routes_auth import router as auth_router
 from web.backend.api.routes_bot import router as bot_router
 from web.backend.api.routes_monitoring import bot_bridge_router
@@ -35,6 +36,10 @@ from web.backend.db import (
     get_dsn,
 )
 from web.backend.services.automation_scheduler import WibAutomationScheduler
+from web.backend.services.bot_ai.graphs.checkpointer import (
+    close_langgraph_checkpointer,
+    init_langgraph_checkpointer,
+)
 from web.backend.services.duckdb_snapshot import SourceConflict
 from web.backend.services.duckdb_sync_worker import DuckDBSyncScheduler
 from web.backend.services.wa_transport import probe_gowa_status
@@ -111,6 +116,7 @@ def create_app(
         if run_migrations:
             apply_migrations(resolved_dsn)
         pool.open()
+        init_langgraph_checkpointer(resolved_dsn)
         scheduler.start()
         wib_scheduler.start()
         if not os.getenv("PYTEST_CURRENT_TEST"):
@@ -133,6 +139,7 @@ def create_app(
         finally:
             wib_scheduler.stop()
             scheduler.stop()
+            close_langgraph_checkpointer()
             pool.close()
 
     app = FastAPI(
@@ -199,6 +206,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(assistant_router)
     app.include_router(bot_router)
     app.include_router(bot_bridge_router)
     app.include_router(monitoring_router)

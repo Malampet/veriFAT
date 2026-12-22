@@ -88,13 +88,14 @@
 
 ## `06` Komponen Inti
 
-1. **Navigasi Atas & Lonceng (`header.focus-nav`):** Latar `#141D2E` (`64 px` desktop, `56 px` ponsel), 4 tab utama + Ruang Admin, ikon Lonceng Notifikasi kotak masuk murni (tanpa kotak chat), pemilih unit, dan tombol keluar.
-2. **Tombol & Segmen:** `.btn-primary` (`#5266EB`), `.btn-soft` (`#EDECFB`), segmen aktif `#141D2E`, target sentuh minimal `44 x 44 px`.
-3. **Kartu KPI 60:40 (`.kpi-split-60-40`):** Kiri 60% gradasi biru malam dengan animasi balik 3D atas-bawah (`rotateX(180deg)`); kanan 40% tiga baris `.kpi-compact-row` berlatar `#FFFFFF` dengan lencana 1 baris (`white-space: nowrap`) dan menu terapung pemilihan metrik.
-4. **Kartu Ringkasan Konteks:** Panel lipat otomatis di atas tabel Ruang Analis berisi 1 kalimat teraudit, maksimal 3 sorotan *versus*, dan lencana `Terverifikasi SHA-256`.
-5. **Laci Geser Kanan (`.plan-side-dock`):** Lebar `400 px` (`max-width: 92vw`) pada `Anggaran & Prakiraan`, memuat 2 tab (`4 Pendorong`, `Sumber Data`), dapat ditutup lewat `Escape`.
-6. **Grafik *Dark Glass & Spotlight*:** Gradien Mercury, garis panduan vertikal *crosshair*, peredupan batang non-aktif (`0.38`), dan tooltip kaca gelap (`rgba(20, 29, 46, 0.94)`).
-7. **Halaman Masuk *Frosted Glass*:** Latar putih penuh `#FFFFFF` berpendar biru-indigo tipis, kartu kaca buram `22 px`, dan pilihan akun Mode Demo Baca-Saja.
+1. **Navigasi Atas & Lonceng (`header.focus-nav`):** Latar `#141D2E` (`64 px` desktop, `56 px` ponsel), 4 tab utama + Ruang Admin, ikon Lonceng Notifikasi kotak masuk murni, pemilih unit, dan tombol keluar.
+2. **Kotak Obrolan Asisten Gelap (Obsidian Dock):** Panel melayang kanan-bawah solid `#0E1522` berkepala `#141D2E` dan gelembung bot `#1A253B`, terikat otomatis pada `(entity_id, period_id)` aktif, animasi *Spring Lift & Unfold*, *Ledger Step Tracker* 3 tahap, *Crisp Dock Collapse*, pembatasan kirim pesan saat jawaban diproses, tersembunyi pada `@media print`, dan aman di atas bilah bawah ponsel `390 x 844`.
+3. **Tombol & Segmen:** `.btn-primary` (`#5266EB`), `.btn-soft` (`#EDECFB`), segmen aktif `#141D2E`, target sentuh minimal `44 x 44 px`.
+4. **Kartu KPI 60:40 (`.kpi-split-60-40`):** Kiri 60% gradasi biru malam dengan animasi balik 3D atas-bawah (`rotateX(180deg)`); kanan 40% tiga baris `.kpi-compact-row` berlatar `#FFFFFF` dengan lencana 1 baris (`white-space: nowrap`) dan menu terapung pemilihan metrik.
+5. **Kartu Ringkasan Konteks:** Panel lipat otomatis di atas tabel Ruang Analis berisi 1 kalimat teraudit, maksimal 3 sorotan *versus*, dan lencana `Terverifikasi SHA-256`.
+6. **Laci Geser Kanan (`.plan-side-dock`):** Lebar `400 px` (`max-width: 92vw`) pada `Anggaran & Prakiraan`, memuat 2 tab (`4 Pendorong`, `Sumber Data`), dapat ditutup lewat `Escape`.
+7. **Grafik *Dark Glass & Spotlight*:** Gradien Mercury, garis panduan vertikal *crosshair*, peredupan batang non-aktif (`0.38`), dan tooltip kaca gelap (`rgba(20, 29, 46, 0.94)`).
+8. **Halaman Masuk *Frosted Glass*:** Latar putih penuh `#FFFFFF` berpendar biru-indigo tipis, kartu kaca buram `22 px`, dan pilihan akun Mode Demo Baca-Saja.
 
 ---
 

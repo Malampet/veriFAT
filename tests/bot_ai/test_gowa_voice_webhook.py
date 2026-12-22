@@ -41,6 +41,7 @@ def _build_env(tmp_path: Path, monkeypatch: Any) -> dict[str, Any]:
         conn.execute(
             """
             TRUNCATE TABLE
+                wa_webhook_dedup_events,
                 admin_audit_logs,
                 llm_provider_profiles,
                 company_profiles,

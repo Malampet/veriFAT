@@ -1765,3 +1765,197 @@ export interface AdminBotStatusResponse {
   checked_at: string;
   message: string;
 }
+
+export interface AssistantChatRequest {
+  message: string;
+  company_id: string;
+  entity_id: string;
+  cycle: Cycle;
+  period_id: string;
+}
+
+export interface AssistantChatResponse {
+  reply_text: string;
+  llm_mode: string;
+  graph_used: string;
+  tools_called: string[];
+  source_sha256: string | null;
+  audit_status: string;
+  entity_id: string;
+  period_id: string;
+  blocked: boolean;
+  security_category: string | null;
+  memory_turns_count: number;
+}
+
+export interface AssistantMessageItem {
+  id: string;
+  role: "user" | "bot";
+  text: string;
+  timestamp: string;
+  entity_id: string;
+  period_id: string;
+  llm_mode?: string;
+  graph_used?: string;
+  tools_called?: string[];
+  source_sha256?: string | null;
+  audit_status?: string;
+  blocked?: boolean;
+  security_category?: string | null;
+}
+
+export interface AnomalyInvestigationRequest {
+  company_id: string;
+  entity_id: string;
+  cycle: Cycle;
+  period_id: string;
+  question?: string;
+  focus_metric?: string;
+}
+
+export interface InvestigationFindingItem {
+  section_key: string;
+  label: string;
+  value_idr: NullableMoneyString;
+  delta_idr: NullableMoneyString;
+  delta_pct: NullableMoneyString;
+  explanation: string;
+}
+
+export interface AnomalyInvestigationResponse {
+  summary_text: string;
+  findings_used: InvestigationFindingItem[];
+  tools_called: string[];
+  source_sha256: string | null;
+  llm_mode: string;
+  audit_status: string;
+  entity_id: string;
+  period_id: string;
+  cycle: Cycle;
+}
+
+export type CompanyContextCategory = "company_profile" | "policy" | "glossary" | "business_rule";
+
+export interface CompanyContextEntry {
+  entry_id: string;
+  company_id: string;
+  category: CompanyContextCategory;
+  title: string;
+  content: string;
+  sort_order: number;
+  is_active: boolean;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompanyContextEntryCreateRequest {
+  category: CompanyContextCategory;
+  title: string;
+  content: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface CompanyContextEntryUpdateRequest {
+  category?: CompanyContextCategory | null;
+  title?: string | null;
+  content?: string | null;
+  sort_order?: number | null;
+  is_active?: boolean | null;
+}
+
+export interface CompanyContextListResponse {
+  company_id: string;
+  entries: CompanyContextEntry[];
+}
+
+export interface CompanyContextEntryResponse {
+  entry: CompanyContextEntry;
+}
+
+export interface CompanyContextDeleteResponse {
+  deleted: boolean;
+  entry_id: string;
+}
+
+export type EntityContextNoteType = "operational" | "variance" | "policy" | "event";
+
+export interface EntityContextNote {
+  note_id: string;
+  company_id: string;
+  entity_id: string;
+  period_id: string | null;
+  note_type: EntityContextNoteType;
+  content: string;
+  is_active: boolean;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EntityContextNoteCreateRequest {
+  note_type: EntityContextNoteType;
+  content: string;
+  period_id?: string | null;
+  is_active?: boolean;
+}
+
+export interface EntityContextNoteUpdateRequest {
+  note_type?: EntityContextNoteType | null;
+  content?: string | null;
+  period_id?: string | null;
+  is_active?: boolean | null;
+}
+
+export interface EntityContextNotesListResponse {
+  company_id: string;
+  entity_id: string;
+  notes: EntityContextNote[];
+}
+
+export interface EntityContextNoteResponse {
+  note: EntityContextNote;
+}
+
+export interface EntityContextNoteDeleteResponse {
+  deleted: boolean;
+  note_id: string;
+}
+
+export interface LlmTraceItem {
+  trace_id: string;
+  company_id: string;
+  entity_id: string | null;
+  channel: string;
+  provider: string;
+  model_name: string;
+  graph_name: string;
+  latency_ms: number;
+  prompt_tokens_est: number;
+  completion_tokens_est: number;
+  audit_passed: boolean;
+  fallback_used: boolean;
+  error_code: string;
+  source_sha256: string | null;
+  created_at: string;
+}
+
+export interface AdminLlmTracesResponse {
+  company_id: string;
+  quota: {
+    timezone: string;
+    used_today: number;
+    daily_limit: number;
+    remaining: number;
+    allowed: boolean;
+  };
+  summary: {
+    total_traces: number;
+    audit_pass_rate_pct: number;
+    fallback_rate_pct: number;
+    avg_latency_ms: number;
+  };
+  traces: LlmTraceItem[];
+}

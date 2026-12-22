@@ -402,6 +402,24 @@ _SKIP_FUZZY_WORDS: frozenset[str] = (
 _ANALYTICAL_TRIGGERS_RE = re.compile(
     r"\b(?:apakah|kenapa|mengapa|bagaimana|gimana|aman|cukup|risiko|bahaya|sehat|saran|rekomendasi|banding|bandingkan|penyebab|alasannya|evaluasi|analisis|analisa|terbesar|tertinggi|paling)\b"
 )
+_INVESTIGATION_ESCALATION_RE = re.compile(
+    r"\b(?:kenapa|mengapa|penyebab|akar\s+masalah|telusuri|investigasi|anomali|lonjakan|bandingkan|perbandingan)\b"
+)
+_SIMPLE_CASH_EXPLAIN_BLOCKER_RE = re.compile(
+    r"\b(?:laba|rugi|omzet|pendapatan|biaya|beban|opex|hpp|margin|neraca|piutang|utang|pajak|akar\s+masalah|telusuri|investigasi|anomali|lonjakan|bandingkan|perbandingan)\b"
+)
+
+
+def _should_escalate_to_investigation(
+    clean_text: str,
+    *,
+    waiting: str,
+    is_avail_query: bool,
+) -> bool:
+    """Menentukan apakah pertanyaan perlu dieskalasi ke graf investigasi multi-alat."""
+    if waiting != "" or is_avail_query:
+        return False
+    return bool(_INVESTIGATION_ESCALATION_RE.search(clean_text or ""))
 
 
 @dataclass(frozen=True)
@@ -1162,9 +1180,11 @@ def handle_incoming_message(
     channel: str = "whatsapp",
     entity_hint: str | None = None,
     period_hint: str | None = None,
+    cycle_hint: str | None = None,
+    stateless: bool = False,
     http_client: Any = None,
 ) -> dict[str, Any]:
-    """Menjalankan state-graph tetap: agent-orchestra -> agent-finance -> verifat-bot Core."""
+    """Menjalankan state-graph tetap: agent-orchestra -> agent-finance -> verifat-bot Core atau graf investigasi."""
     # 1. agent-orchestra: pemeriksaan keamanan llm-security & normalisasi maksud kanonik.
     verdict = inspect_user_input(message, check_pii=True)
     if not verdict.allowed:
@@ -1177,6 +1197,8 @@ def handle_incoming_message(
             "source_sha256": None,
             "audit_status": "blocked_security",
             "llm_mode": "deterministic",
+            "graph_used": "fast_path",
+            "tools_called": [],
             "memory_turns_count": 0,
         }
 
@@ -1191,6 +1213,8 @@ def handle_incoming_message(
             "source_sha256": None,
             "audit_status": "blocked_rbac",
             "llm_mode": "deterministic",
+            "graph_used": "fast_path",
+            "tools_called": [],
             "memory_turns_count": 0,
         }
 
@@ -1256,6 +1280,8 @@ def handle_incoming_message(
             "source_sha256": None,
             "audit_status": "blocked_rbac",
             "llm_mode": "deterministic",
+            "graph_used": "fast_path",
+            "tools_called": [],
             "memory_turns_count": len(turns),
         }
 
@@ -1270,6 +1296,8 @@ def handle_incoming_message(
     )
     resolved_period = period_hint or explicit_period or canonical.period_id
     cycle_override = explicit_cycle or _detect_cycle(clean)
+    if cycle_override is None and cycle_hint in ("monthly", "quarterly", "annual"):
+        cycle_override = cycle_hint
     detected_section = _detect_report_section(clean)
     report_section = detected_section
     sub_filter = _detect_ap_filter(clean) if resolved_intent == "ap_payables" else ""
@@ -1280,6 +1308,99 @@ def handle_incoming_message(
     is_avail_query = _is_availability_only_query(clean)
     wants_analyst_lead_in = bool(_ANALYTICAL_TRIGGERS_RE.search(clean)) and not is_avail_query
     availability_check = False
+
+    # Pertahankan alur cepat untuk penjelasan singkat saldo/kas agar kontrak dua arah tidak berubah.
+    is_simple_cash_explain = (
+        canonical.intent == "cash_explain"
+        and bool(re.search(r"\b(?:saldo|kas)\b", clean))
+        and not _SIMPLE_CASH_EXPLAIN_BLOCKER_RE.search(clean)
+    )
+    if (
+        _should_escalate_to_investigation(clean, waiting=waiting, is_avail_query=is_avail_query)
+        and not is_simple_cash_explain
+        and canonical.intent != "guarded_mutation_notice"
+    ):
+        from web.backend.services.bot_ai.graphs.investigation_graph import (
+            run_investigation_graph,
+        )
+        from web.backend.services.bot_ai.graphs.tools import ToolRuntimeContext
+
+        inv_cycle = cycle_override if cycle_override in ("monthly", "quarterly", "annual") else "monthly"
+        inv_period = resolved_period
+        if not period_hint and explicit_period is None:
+            inv_period = str(period_catalog["default_by_cycle"][inv_cycle])
+        elif (inv_cycle == "quarterly" and int(inv_period[-2:]) % 3 != 0) or (
+            inv_cycle == "annual" and int(inv_period[-2:]) != 12
+        ):
+            inv_cycle = "monthly"
+
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=root,
+            db_path=db_path,
+            operator=operator,
+            company_id=operator.company_id,
+            entity_id=resolved_entity,
+            cycle=inv_cycle,
+            period_id=inv_period,
+            stateless=stateless,
+        )
+        inv_res = run_investigation_graph(
+            rt,
+            question=verdict.normalized_text,
+            channel=channel,
+            http_client=http_client,
+        )
+        inv_canonical = CanonicalIntent(
+            intent="investigation",
+            company_id=operator.company_id,
+            entity_id=resolved_entity,
+            period_id=inv_period,
+            channel=channel,
+            context_pointer=f"ctx://{operator.company_id}/{resolved_entity}/{inv_period}/investigation",
+        )
+        inv_turns_count = min(len(turns), MAX_MEMORY_TURNS)
+        if not stateless and not inv_res["blocked"]:
+            inv_turns = list(turns)
+            inv_turns.append(
+                {
+                    "ts": utc_now_iso(),
+                    "intent": inv_canonical.intent,
+                    "entity_id": resolved_entity,
+                    "period_id": inv_period,
+                    "context_pointer": inv_canonical.context_pointer,
+                    "source_sha256": inv_res["source_sha256"] or None,
+                    "waiting": "",
+                    "last_data_intent": last_data_intent,
+                    "last_cycle": inv_cycle,
+                    "last_sub_filter": "",
+                    "last_report_section": "",
+                    "has_detail": False,
+                }
+            )
+            _save_memory(
+                conn,
+                operator.user_id,
+                operator.company_id,
+                inv_turns,
+                resolved_entity,
+                inv_period,
+                channel=channel,
+            )
+            inv_turns_count = min(len(inv_turns), MAX_MEMORY_TURNS)
+        return {
+            "blocked": bool(inv_res["blocked"]),
+            "security_category": str(inv_res["security_category"]),
+            "canonical_intent": inv_canonical.to_dict(),
+            "metrics": {},
+            "reply_text": inv_res["summary_text"],
+            "source_sha256": inv_res["source_sha256"] or None,
+            "audit_status": str(inv_res["audit_status"]),
+            "llm_mode": str(inv_res["llm_mode"]),
+            "graph_used": "investigation_graph",
+            "tools_called": list(inv_res["tools_called"]),
+            "memory_turns_count": inv_turns_count,
+        }
 
     if resolved_intent == "report_menu" and (
         explicit_period is not None or explicit_entity is not None or detected_section != ""
@@ -1403,7 +1524,7 @@ def handle_incoming_message(
             availability_check = True
 
     # 3b. Lapis 2 LLM Router untuk pertanyaan bahasa bebas yang belum cocok dengan aturan Lapis 1.
-    if prompt_reply is None and resolved_intent == "unknown" and not waiting:
+    if prompt_reply is None and resolved_intent == "unknown" and not waiting and not stateless:
         routed = route_freeform_intent(
             conn,
             operator.company_id,
@@ -1519,25 +1640,28 @@ def handle_incoming_message(
         next_has_detail = False
     else:
         # 4. verifat-bot Core: eksekusi Decimal teraudit & penyimpanan memori terisolasi 3-5 giliran.
-        result = answer_canonical_intent(
-            conn,
-            root,
-            db_path,
-            intent=resolved_intent,
-            company_id=operator.company_id,
-            entity_id=resolved_entity,
-            period_id=resolved_period,
-            channel=channel,
-            detail=is_detail,
-            cycle_override=cycle_override,
-            report_section=report_section,
-            availability_check=availability_check,
-            sub_filter=sub_filter,
-            user_question=verdict.normalized_text,
-            include_analyst_lead_in=wants_analyst_lead_in,
-            operator=operator,
-            http_client=http_client,
-        )
+        from web.backend.services.bot_ai.graphs.tools import _stateless_savepoint
+
+        with _stateless_savepoint(conn, stateless):
+            result = answer_canonical_intent(
+                conn,
+                root,
+                db_path,
+                intent=resolved_intent,
+                company_id=operator.company_id,
+                entity_id=resolved_entity,
+                period_id=resolved_period,
+                channel=channel,
+                detail=is_detail,
+                cycle_override=cycle_override,
+                report_section=report_section,
+                availability_check=availability_check,
+                sub_filter=sub_filter,
+                user_question=verdict.normalized_text,
+                include_analyst_lead_in=wants_analyst_lead_in,
+                operator=operator,
+                http_client=http_client,
+            )
         reply_text = sanitize_llm_output(result["answer_text"], channel=channel)
         metrics = result["metrics"]
         source_sha256 = result["source_sha256"]
@@ -1560,7 +1684,7 @@ def handle_incoming_message(
 
     target_turns = turns
     if resolved_entity != prelim_entity:
-        if waiting == "unit" and turns:
+        if waiting == "unit" and turns and not stateless:
             cleared_turns = [dict(t) for t in turns]
             cleared_turns[-1]["waiting"] = ""
             _save_memory(
@@ -1581,31 +1705,32 @@ def handle_incoming_message(
         )
         target_turns = list(target_memory["turns"])
 
-    target_turns.append(
-        {
-            "ts": utc_now_iso(),
-            "intent": effective_canonical.intent,
-            "entity_id": resolved_entity,
-            "period_id": resolved_period,
-            "context_pointer": effective_canonical.context_pointer,
-            "source_sha256": source_sha256,
-            "waiting": next_waiting,
-            "last_data_intent": next_data_intent,
-            "last_cycle": next_cycle,
-            "last_sub_filter": next_sub_filter,
-            "last_report_section": next_report_section,
-            "has_detail": next_has_detail,
-        }
-    )
-    _save_memory(
-        conn,
-        operator.user_id,
-        operator.company_id,
-        target_turns,
-        resolved_entity,
-        resolved_period,
-        channel=channel,
-    )
+    if not stateless:
+        target_turns.append(
+            {
+                "ts": utc_now_iso(),
+                "intent": effective_canonical.intent,
+                "entity_id": resolved_entity,
+                "period_id": resolved_period,
+                "context_pointer": effective_canonical.context_pointer,
+                "source_sha256": source_sha256,
+                "waiting": next_waiting,
+                "last_data_intent": next_data_intent,
+                "last_cycle": next_cycle,
+                "last_sub_filter": next_sub_filter,
+                "last_report_section": next_report_section,
+                "has_detail": next_has_detail,
+            }
+        )
+        _save_memory(
+            conn,
+            operator.user_id,
+            operator.company_id,
+            target_turns,
+            resolved_entity,
+            resolved_period,
+            channel=channel,
+        )
 
     return {
         "blocked": False,
@@ -1616,5 +1741,7 @@ def handle_incoming_message(
         "source_sha256": source_sha256,
         "audit_status": "verified",
         "llm_mode": llm_mode,
+        "graph_used": "fast_path",
+        "tools_called": [],
         "memory_turns_count": min(len(target_turns), MAX_MEMORY_TURNS),
     }

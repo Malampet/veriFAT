@@ -45,7 +45,7 @@
 
 1. **Monitoring Harian:** KPI 60:40, batas kas 14 hari, utang pemasok (AP + antrean OCR WA), piutang 5 kelompok umur (AR Aging), dan rekonsiliasi mutasi bank (`CSV`/`MT940`).
 2. **Anggaran & Prakiraan (9 Metode):** Matriks 12 bulan (`2025` sampai `2028`), 4 metode anggaran (`Driver-Based`, `Incremental`, `Zero-Based`, `Flexible`), 5 metode prakiraan (`Driver-Based`, `Holt-Winters`, `Hybrid`, `Linear Trend`, `Moving Average 3M`), 4 pendorong berbobot 100, serta unggah `CSV`/`XLSX` dan OAuth 2.0 `Accurate Online` / `Mekari Jurnal`.
-3. **Ruang Analis 5 FAT:** Daftar Periksa Tutup Buku 4 tahap, Kartu Ringkasan Konteks otomatis terverifikasi `SHA-256` (tanpa kotak chat di Web), *drill-down* jurnal `Rp 0`, koreksi atomik, simulasi *What-If*, dan kurasi 4 temuan.
+3. **Ruang Analis 5 FAT:** Daftar Periksa Tutup Buku 4 tahap, Kartu Ringkasan Konteks otomatis terverifikasi `SHA-256`, tombol **Telusuri Anomali** (`investigation_graph` maks 5 alat baca-saja `Decimal`), panel kolapsibel **Catatan Konteks Unit (Lapis 2)**, *drill-down* jurnal `Rp 0`, koreksi atomik, simulasi *What-If*, dan kurasi 4 temuan.
 4. **Laporan Resmi Direksi (6 Bab):** Arsip terkunci permanen di PostgreSQL 16 (Ringkasan, Laba Rugi, Arus Kas PSAK 2, Neraca 13 pos, Proyeksi Kas 6 Bulan, Pajak), cetak PDF A4 skala `1,00` (Potret dan Lanskap), dan ekspor lokal `.xlsx` 6 lembar.
 5. **Konsolidasi Grup & Hierarki 3 Tingkat:** Penggabungan kinerja grup, unit bisnis, dan cabang (termasuk cabang `full_5_fat` serta `pnl_cash_only` dengan sub-konsolidasi ke Unit Induk tanpa penghitungan ganda) serta eliminasi transaksi antarunit otomatis dan blokir terbit jika status `blocked_mismatch`.
 6. **Pengingat WA, Lonceng & Admin:** Lonceng Notifikasi Web (kotak masuk murni), 5 aturan pengingat WIB (AP, AR, kas, lonjakan >5%, ringkasan harian), tanya-jawab teks/suara WA terikat RBAC, Ruang Admin 4 sub-tab, dan Mode Demo Baca-Saja (`HTTP 403`).
@@ -59,7 +59,7 @@
 - 4 ruang kerja utama, 1 Ruang Admin 4 sub-tab, dan Lonceng Notifikasi bergaya Mercury.
 - DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (13 migrasi, pemicu arsip permanen, log audit Admin, memori 3 lapis, dan jejak LLM).
 - Mesin 5 FAT (`11` modul `engine/`), 9 metode perencanaan, konsolidasi grup, cetak PDF A4 6 halaman, dan ekspor Excel 6 lembar.
-- Runtime `verifat-bot` 3 agen (`agent-orchestra`, `agent-finance`, `verifat-bot Core`), Dual-LLM (Gemini/Ollama/Deterministik), OWASP `llm-security`, antrean suara `faster-whisper`, dan transport `GoWA` / `Meta Cloud API`.
+- Runtime `verifat-bot` 3 agen (`agent-orchestra`, `agent-finance`, `verifat-bot Core`), memori 3 lapis, `investigation_graph` LangGraph (`PostgresSaver`, `LANGGRAPH_STRICT_MSGPACK=true`, 6 alat baca-saja `Decimal`), Kotak Obrolan Web kanan-bawah bergaya **Obsidian Dock** (dengan kunci kirim saat proses berlangsung), Dual-LLM (Gemini/Ollama/Deterministik), OWASP `llm-security`, antrean suara `faster-whisper`, dan transport `GoWA` / `Meta Cloud API`.
 
 ### Tahap Lanjut (Ekspansi)
 - Konektor ERP tambahan di luar `Accurate Online` dan `Mekari Jurnal`.

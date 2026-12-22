@@ -1195,6 +1195,194 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       if (pathname === "/api/v1/admin/llm-config/test" && req.method === "POST") {
         return reply(200, { ok: true, provider: body.provider || fx.adminLlm.provider, model_name: body.model_name || fx.adminLlm.model_name, latency_ms: 142, message: "Koneksi penyedia LLM terverifikasi dengan fallback deterministik siaga." });
       }
+      if (pathname === "/api/v1/assistant/chat" && req.method === "POST") {
+        fx.assistantRequests = (fx.assistantRequests || 0) + 1;
+        const msg = String(body.message || "");
+        if (msg.includes("__429__")) {
+          return reply(429, { detail: "Permintaan sebelumnya masih diproses. Mohon tunggu hingga jawaban selesai." });
+        }
+        if (msg.includes("__DELAY__")) {
+          await new Promise((r) => setTimeout(r, 650));
+        }
+        return reply(200, {
+          reply_text: `Ringkasan untuk ${body.entity_id} (${body.period_id}): Laba usaha tercatat Rp 282.400.000 (+6,6% BvA).`,
+          llm_mode: "deterministic",
+          graph_used: "investigation_graph",
+          tools_called: ["get_pnl_summary", "get_variance_drivers", "run_audit_check"],
+          source_sha256: "a1b2c3d4e5f67890",
+          audit_status: "verified",
+          entity_id: body.entity_id,
+          period_id: body.period_id,
+          blocked: false,
+          security_category: null,
+          memory_turns_count: fx.assistantRequests,
+        });
+      }
+      if (pathname === "/api/v1/analysis/investigate" && req.method === "POST") {
+        await new Promise((r) => setTimeout(r, 120));
+        return reply(200, {
+          summary_text: `Penelusuran selesai untuk ${body.entity_id} periode ${body.period_id}: beban operasional naik Rp 43.000.000 (+8,1% BvA), tetapi tertutup kenaikan pendapatan Rp 80.000.000.`,
+          findings_used: [
+            { section_key: "Laba_Rugi", label: "Pendapatan usaha", value_idr: "1480000000.00", delta_idr: "80000000.00", delta_pct: "5.71", explanation: "Kenaikan volume katering akhir tahun." },
+            { section_key: "Laba_Rugi", label: "Beban operasional (OpEx)", value_idr: "576000000.00", delta_idr: "43000000.00", delta_pct: "8.07", explanation: "Lembur gerai dan biaya distribusi meningkat." },
+          ],
+          tools_called: ["get_pnl_summary", "get_entity_notes", "run_audit_check"],
+          source_sha256: "deadbeef12345678",
+          llm_mode: "deterministic",
+          audit_status: "verified",
+          entity_id: body.entity_id,
+          period_id: body.period_id,
+          cycle: body.cycle,
+        });
+      }
+      if (/^\/api\/v1\/work\/[^/]+\/[^/]+\/context-notes$/.test(pathname) && req.method === "GET") {
+        const parts = pathname.split("/");
+        const entId = decodeURIComponent(parts[5]);
+        fx.entityContextNotes = fx.entityContextNotes || [
+          {
+            note_id: "note_1",
+            company_id: "induk_group_01",
+            entity_id: "unit_01",
+            period_id: "2026-12",
+            note_type: "operational",
+            content: "Penutupan parsial dapur utama selama 2 hari untuk perawatan alat.",
+            is_active: true,
+            created_by: "analis_uji",
+            updated_by: "analis_uji",
+            created_at: "2026-12-10T08:00:00Z",
+            updated_at: "2026-12-10T08:00:00Z",
+          },
+        ];
+        return reply(200, {
+          company_id: "induk_group_01",
+          entity_id: entId,
+          notes: fx.entityContextNotes.filter((n) => n.entity_id === entId),
+        });
+      }
+      if (/^\/api\/v1\/work\/[^/]+\/[^/]+\/context-notes$/.test(pathname) && req.method === "POST") {
+        const parts = pathname.split("/");
+        const entId = decodeURIComponent(parts[5]);
+        fx.entityContextNotes = fx.entityContextNotes || [];
+        const created = {
+          note_id: `note_${Date.now()}`,
+          company_id: "induk_group_01",
+          entity_id: entId,
+          period_id: body.period_id ?? null,
+          note_type: body.note_type || "operational",
+          content: body.content,
+          is_active: body.is_active !== false,
+          created_by: "analis_uji",
+          updated_by: "analis_uji",
+          created_at: "2026-12-15T08:00:00Z",
+          updated_at: "2026-12-15T08:00:00Z",
+        };
+        fx.entityContextNotes.unshift(created);
+        return reply(200, { note: created });
+      }
+      if (/^\/api\/v1\/work\/[^/]+\/[^/]+\/context-notes\/[^/]+$/.test(pathname) && req.method === "PUT") {
+        const nid = decodeURIComponent(pathname.split("/").pop());
+        const target = (fx.entityContextNotes || []).find((n) => n.note_id === nid);
+        if (!target) return reply(404, { detail: "Catatan tidak ditemukan." });
+        if (body.note_type !== undefined && body.note_type !== null) target.note_type = body.note_type;
+        if (body.content !== undefined && body.content !== null) target.content = body.content;
+        if (body.period_id !== undefined) target.period_id = body.period_id;
+        target.updated_at = "2026-12-15T09:00:00Z";
+        return reply(200, { note: target });
+      }
+      if (/^\/api\/v1\/work\/[^/]+\/[^/]+\/context-notes\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const nid = decodeURIComponent(pathname.split("/").pop());
+        fx.entityContextNotes = (fx.entityContextNotes || []).filter((n) => n.note_id !== nid);
+        return reply(200, { deleted: true, note_id: nid });
+      }
+      if (pathname === "/api/v1/admin/context" && req.method === "GET") {
+        fx.adminContextEntries = fx.adminContextEntries || [
+          {
+            entry_id: "ctx_1",
+            company_id: "induk_group_01",
+            category: "policy",
+            title: "Batas Aman Kas Grup",
+            content: "Saldo kas likuid minimum setara 14 hari pengeluaran puncak.",
+            sort_order: 10,
+            is_active: true,
+            updated_by: "admin",
+            created_at: "2026-12-01T08:00:00Z",
+            updated_at: "2026-12-01T08:00:00Z",
+          },
+        ];
+        return reply(200, { company_id: "induk_group_01", entries: fx.adminContextEntries });
+      }
+      if (pathname === "/api/v1/admin/context" && req.method === "POST") {
+        fx.adminContextEntries = fx.adminContextEntries || [];
+        const created = {
+          entry_id: `ctx_${Date.now()}`,
+          company_id: "induk_group_01",
+          category: body.category || "company_profile",
+          title: body.title,
+          content: body.content,
+          sort_order: body.sort_order ?? 100,
+          is_active: body.is_active !== false,
+          updated_by: "admin",
+          created_at: "2026-12-15T08:00:00Z",
+          updated_at: "2026-12-15T08:00:00Z",
+        };
+        fx.adminContextEntries.push(created);
+        return reply(200, { entry: created });
+      }
+      if (/^\/api\/v1\/admin\/context\/[^/]+$/.test(pathname) && req.method === "PUT") {
+        const id = decodeURIComponent(pathname.split("/").pop());
+        const target = (fx.adminContextEntries || []).find((e) => e.entry_id === id);
+        if (!target) return reply(404, { detail: "Entri konteks tidak ditemukan." });
+        Object.assign(target, body, { updated_at: "2026-12-15T09:00:00Z" });
+        return reply(200, { entry: target });
+      }
+      if (/^\/api\/v1\/admin\/context\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const id = decodeURIComponent(pathname.split("/").pop());
+        fx.adminContextEntries = (fx.adminContextEntries || []).filter((e) => e.entry_id !== id);
+        return reply(200, { deleted: true, entry_id: id });
+      }
+      if (pathname === "/api/v1/admin/llm-traces" && req.method === "GET") {
+        return reply(200, {
+          company_id: "induk_group_01",
+          quota: { timezone: "WIB", used_today: 18, daily_limit: 250, remaining: 232, allowed: true },
+          summary: { total_traces: 2, audit_pass_rate_pct: 100.0, fallback_rate_pct: 50.0, avg_latency_ms: 215.5 },
+          traces: [
+            {
+              trace_id: "tr_1",
+              company_id: "induk_group_01",
+              entity_id: "unit_01",
+              channel: "web_assistant",
+              provider: "gemini",
+              model_name: "gemini-2.5-flash-lite",
+              graph_name: "investigation_graph",
+              latency_ms: 340,
+              prompt_tokens_est: 420,
+              completion_tokens_est: 180,
+              audit_passed: true,
+              fallback_used: false,
+              error_code: "",
+              source_sha256: "a1b2c3d4",
+              created_at: "2026-12-20T09:00:00Z",
+            },
+            {
+              trace_id: "tr_2",
+              company_id: "induk_group_01",
+              entity_id: "unit_01",
+              channel: "web_investigate",
+              provider: "deterministic",
+              model_name: "deterministic",
+              graph_name: "investigation_graph",
+              latency_ms: 91,
+              prompt_tokens_est: 0,
+              completion_tokens_est: 120,
+              audit_passed: true,
+              fallback_used: true,
+              error_code: "timeout_fallback",
+              source_sha256: "deadbeef",
+              created_at: "2026-12-20T08:45:00Z",
+            },
+          ],
+        });
+      }
       if (pathname.endsWith("/invoice-drafts") && req.method === "GET") {
         return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", pending_count: 0, drafts: [] });
       }
@@ -2522,6 +2710,241 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.deepEqual(adminLlmCheck, { tabCount: 4, hasChain: true, hasTestPass: true }, "Tab Konfigurasi LLM wajib menampilkan urutan penyedia dan hasil uji profil");
 
+    // 3b. Sub-tab Konteks Perusahaan (Lapis 1): daftar, tambah, ubah, hapus
+    await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="context"]').click();`);
+    await waitMs(250);
+    const ctxInitialOk = await cdp.evalJS(`return document.getElementById("admin-context-panel")?.innerText.includes("Batas Aman Kas Grup") === true;`);
+    assert.equal(ctxInitialOk, true, "Sub-tab Konteks Perusahaan wajib memuat entri awal");
+    await cdp.evalJS(`
+      document.getElementById("adm-ctx-category").value = "glossary";
+      document.getElementById("adm-ctx-title").value = "Definisi Margin Kontribusi";
+      document.getElementById("adm-ctx-content").value = "Pendapatan bersih dikurangi biaya variabel langsung.";
+      document.getElementById("admin-context-form").requestSubmit();
+    `);
+    await waitMs(250);
+    const ctxAddedOk = await cdp.evalJS(`return document.getElementById("admin-context-panel")?.innerText.includes("Definisi Margin Kontribusi") === true;`);
+    assert.equal(ctxAddedOk, true, "Entri Konteks Perusahaan baru wajib tampil setelah disimpan");
+    await cdp.evalJS(`
+      const editBtn = Array.from(document.querySelectorAll("[data-admin-ctx-edit]")).pop();
+      editBtn?.click();
+    `);
+    await waitMs(150);
+    await cdp.evalJS(`
+      document.getElementById("adm-ctx-title").value = "Definisi Margin Kontribusi Bersih";
+      document.getElementById("admin-context-form").requestSubmit();
+    `);
+    await waitMs(250);
+    const ctxEditedOk = await cdp.evalJS(`return document.getElementById("admin-context-panel")?.innerText.includes("Definisi Margin Kontribusi Bersih") === true;`);
+    assert.equal(ctxEditedOk, true, "Perubahan entri Konteks Perusahaan wajib tersimpan");
+    await cdp.evalJS(`
+      const delBtn = Array.from(document.querySelectorAll("[data-admin-ctx-delete]")).pop();
+      delBtn?.click();
+    `);
+    await waitMs(250);
+    const ctxDeletedOk = await cdp.evalJS(`return document.getElementById("admin-context-panel")?.innerText.includes("Definisi Margin Kontribusi Bersih") === false;`);
+    assert.equal(ctxDeletedOk, true, "Entri Konteks Perusahaan yang dihapus wajib hilang dari tabel");
+
+    // 3c. Sub-tab Kuota & Jejak LLM
+    await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="traces"]').click();`);
+    await waitMs(250);
+    const tracesCheck = await cdp.evalJS(`
+      const txt = document.getElementById("admin-traces-panel")?.innerText || "";
+      return {
+        hasQuota: txt.includes("18 / 250"),
+        hasAuditRate: txt.includes("100,0%"),
+        hasFallbackRate: txt.includes("50,0%"),
+        hasAvgLatency: txt.includes("216 ms"),
+        rows: document.querySelectorAll("#admin-traces-panel tbody tr").length,
+      };
+    `);
+    assert.deepEqual(tracesCheck, { hasQuota: true, hasAuditRate: true, hasFallbackRate: true, hasAvgLatency: true, rows: 2 }, "Sub-tab Kuota & Jejak LLM wajib menampilkan ringkasan kuota WIB, metrik, dan tabel log");
+
+    // 3d. Uji Ruang Analis: Telusuri Anomali & Catatan Konteks Unit (Lapis 2)
+    await cdp.evalJS(`
+      const btns = Array.from(document.querySelectorAll('[data-ws="analyst"]'));
+      const vis = btns.find((b) => b.offsetParent !== null);
+      if (vis) vis.click();
+    `);
+    await waitMs(350);
+    await cdp.evalJS(`document.getElementById("btn-investigate-anomaly").click();`);
+    await waitMs(40);
+    const invLoadingCheck = await cdp.evalJS(`
+      return {
+        disabled: document.getElementById("btn-investigate-anomaly")?.disabled === true,
+        busyCard: document.getElementById("card-investigation-result")?.getAttribute("aria-busy") === "true",
+      };
+    `);
+    assert.deepEqual(invLoadingCheck, { disabled: true, busyCard: true }, "Telusuri Anomali wajib menampilkan skeleton dan menonaktifkan klik ganda");
+    await waitMs(320);
+    const invResultCheck = await cdp.evalJS(`
+      const card = document.getElementById("card-investigation-result")?.innerText || "";
+      return {
+        hasBadge: card.includes("Teraudit Decimal"),
+        hasSummary: card.includes("beban operasional naik"),
+        hasToolChip: card.includes("Catatan Unit"),
+      };
+    `);
+    assert.deepEqual(invResultCheck, { hasBadge: true, hasSummary: true, hasToolChip: true }, "Hasil penelusuran anomali wajib menampilkan lencana Teraudit Decimal, ringkasan, dan daftar alat");
+    await cdp.evalJS(`document.getElementById("btn-close-investigation").click();`);
+    await waitMs(100);
+    const invClosed = await cdp.evalJS(`return document.getElementById("card-investigation-result") === null;`);
+    assert.equal(invClosed, true, "Tombol Tutup wajib menyembunyikan kartu hasil penelusuran anomali");
+
+    // Catatan Konteks Unit (Lapis 2): buka, tambah, ubah, hapus
+    await cdp.evalJS(`document.getElementById("btn-toggle-entity-notes").click();`);
+    await waitMs(220);
+    const noteInitOk = await cdp.evalJS(`return document.getElementById("card-entity-notes")?.innerText.includes("Penutupan parsial dapur utama") === true;`);
+    assert.equal(noteInitOk, true, "Panel Catatan Konteks Unit wajib memuat catatan awal");
+    await cdp.evalJS(`
+      document.getElementById("en-note-type").value = "variance";
+      document.getElementById("en-content").value = "Lonjakan biaya pengiriman akibat cuaca ekstrem akhir tahun.";
+      document.getElementById("entity-note-form").requestSubmit();
+    `);
+    await waitMs(260);
+    const noteAddedOk = await cdp.evalJS(`return document.getElementById("card-entity-notes")?.innerText.includes("Lonjakan biaya pengiriman") === true;`);
+    assert.equal(noteAddedOk, true, "Catatan Konteks Unit baru wajib tampil");
+    await cdp.evalJS(`document.querySelector("[data-edit-entity-note]")?.click();`);
+    await waitMs(100);
+    await cdp.evalJS(`
+      document.getElementById("en-content").value = "Lonjakan biaya pengiriman terkendali pada minggu keempat.";
+      document.getElementById("entity-note-form").requestSubmit();
+    `);
+    await waitMs(260);
+    const noteEditedOk = await cdp.evalJS(`return document.getElementById("card-entity-notes")?.innerText.includes("terkendali pada minggu keempat") === true;`);
+    assert.equal(noteEditedOk, true, "Perubahan Catatan Konteks Unit wajib tampil");
+    await cdp.evalJS(`document.querySelector("[data-delete-entity-note]")?.click();`);
+    await waitMs(260);
+    const noteDeletedOk = await cdp.evalJS(`return document.getElementById("card-entity-notes")?.innerText.includes("terkendali pada minggu keempat") === false;`);
+    assert.equal(noteDeletedOk, true, "Catatan Konteks Unit yang dihapus wajib hilang");
+
+    // 3e. Uji Kotak Obrolan Produksi Konsep 1 Obsidian Dock
+    const reqsBeforeChat = fx.assistantRequests || 0;
+    await cdp.evalJS(`document.getElementById("assistant-launcher").click();`);
+    await waitMs(120);
+    const dockOpenCheck = await cdp.evalJS(`
+      const p = document.getElementById("assistant-panel");
+      return {
+        open: p?.classList.contains("is-open") === true,
+        ariaHidden: p?.getAttribute("aria-hidden"),
+        hasNoPrototype: !document.getElementById("assistant-dock-root")?.innerText.includes("PROTOTYPE"),
+      };
+    `);
+    assert.deepEqual(dockOpenCheck, { open: true, ariaHidden: "false", hasNoPrototype: true }, "Panel Asisten Obsidian Dock wajib terbuka tanpa label PROTOTYPE");
+
+    // Uji Escape menutup panel & mengembalikan fokus ke launcher
+    const escCloseOk = await cdp.evalJS(`
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      return {
+        closed: !document.getElementById("assistant-panel")?.classList.contains("is-open"),
+        focusedLauncher: document.activeElement?.id === "assistant-launcher",
+      };
+    `);
+    assert.deepEqual(escCloseOk, { closed: true, focusedLauncher: true }, "Tombol Escape wajib menutup panel asisten dan mengembalikan fokus ke tombol pemicu");
+    await waitMs(260);
+
+    // Uji pembatasan kirim saat proses (delayed response): klik & Enter kedua tetap menghasilkan tepat 1 fetch
+    await cdp.evalJS(`document.getElementById("assistant-launcher").click();`);
+    await waitMs(100);
+    await cdp.evalJS(`
+      const inp = document.getElementById("assistant-input");
+      inp.value = "Uji __DELAY__ varians";
+      document.getElementById("assistant-form").requestSubmit();
+    `);
+    await waitMs(60);
+    const lockStateCheck = await cdp.evalJS(`
+      const inp = document.getElementById("assistant-input");
+      const btn = document.getElementById("assistant-send-btn");
+      const chips = Array.from(document.querySelectorAll(".assistant-chip"));
+      const hint = document.getElementById("assistant-composer-hint")?.textContent || "";
+      // Coba kirim ulang lewat klik, submit, dan Enter saat sedang proses
+      inp.value = "Percobaan ganda";
+      btn.click();
+      document.getElementById("assistant-form").requestSubmit();
+      inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      chips[0]?.click();
+      return {
+        textareaDisabled: inp.disabled === true,
+        textareaBusy: inp.getAttribute("aria-busy") === "true",
+        btnDisabled: btn.disabled === true,
+        btnLabel: btn.textContent?.trim(),
+        allChipsDisabled: chips.length > 0 && chips.every((c) => c.disabled === true),
+        hintMatches: hint.includes("Jawaban sedang diproses"),
+      };
+    `);
+    assert.deepEqual(
+      lockStateCheck,
+      {
+        textareaDisabled: true,
+        textareaBusy: true,
+        btnDisabled: true,
+        btnLabel: "Memproses...",
+        allChipsDisabled: true,
+        hintMatches: true,
+      },
+      "Saat jawaban sedang diproses, input, tombol kirim, dan chip cepat wajib dinonaktifkan dengan pesan status jelas",
+    );
+    await waitMs(750);
+    const afterDelayCheck = await cdp.evalJS(`
+      const rootTxt = document.getElementById("assistant-messages")?.innerText || "";
+      const inp = document.getElementById("assistant-input");
+      const btn = document.getElementById("assistant-send-btn");
+      return {
+        textareaEnabled: inp.disabled === false,
+        btnEnabled: btn.disabled === false,
+        hasVerifiedBadge: rootTxt.includes("Teraudit Decimal"),
+        hasToolChip: rootTxt.includes("Ringkasan Laba Rugi"),
+        hasReply: rootTxt.includes("Rp 282.400.000"),
+      };
+    `);
+    assert.equal((fx.assistantRequests || 0) - reqsBeforeChat, 1, "Percobaan kirim ganda selama respons tertunda wajib tetap mengirim tepat 1 request");
+    assert.deepEqual(
+      afterDelayCheck,
+      { textareaEnabled: true, btnEnabled: true, hasVerifiedBadge: true, hasToolChip: true, hasReply: true },
+      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal dan chip alat",
+    );
+
+    // Uji isolasi riwayat saat pindah entitas (unit_01 -> unit_01_cabang_a)
+    await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01_cabang_a"]')?.click();`);
+    await waitMs(260);
+    const branchIsolationOk = await cdp.evalJS(`
+      const txt = document.getElementById("assistant-messages")?.innerText || "";
+      const ctxTxt = document.getElementById("assistant-context-bar")?.innerText || "";
+      return { noLeakFromUnit1: !txt.includes("Rp 282.400.000"), ctxShowsBranch: ctxTxt.includes("Cabang Kemang") };
+    `);
+    assert.deepEqual(branchIsolationOk, { noLeakFromUnit1: true, ctxShowsBranch: true }, "Riwayat obrolan wajib terisolasi per entityId saat berpindah unit");
+
+    // Uji respons HTTP 429 tidak menghapus riwayat & kembali ke unit_01
+    await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01"]')?.click();`);
+    await waitMs(220);
+    await cdp.evalJS(`
+      const inp = document.getElementById("assistant-input");
+      inp.value = "Uji __429__";
+      document.getElementById("assistant-form").requestSubmit();
+    `);
+    await waitMs(200);
+    const err429Check = await cdp.evalJS(`
+      const txt = document.getElementById("assistant-messages")?.innerText || "";
+      return {
+        keptHistory: txt.includes("Rp 282.400.000"),
+        hasFriendly429: txt.includes("Permintaan sebelumnya masih diproses"),
+      };
+    `);
+    assert.deepEqual(err429Check, { keptHistory: true, hasFriendly429: true }, "HTTP 429 wajib menampilkan pesan ramah tanpa menghapus riwayat percakapan");
+
+    // Uji aturan cetak @media print menyembunyikan .assistant-dock-root
+    await cdp.send("Emulation.setEmulatedMedia", { media: "print" });
+    const hiddenInPrint = await cdp.evalJS(`return getComputedStyle(document.getElementById("assistant-dock-root")).display === "none";`);
+    await cdp.send("Emulation.setEmulatedMedia", { media: "screen" });
+    assert.equal(hiddenInPrint, true, "@media print wajib menyembunyikan .assistant-dock-root");
+
+    // Tutup dock sebelum loop viewport umum dan kembali ke tab Admin untuk alur selanjutnya
+    await cdp.evalJS(`
+      document.getElementById("btn-assistant-close")?.click();
+      const admBtn = Array.from(document.querySelectorAll('[data-ws="admin"]')).find((b) => b.offsetParent !== null);
+      admBtn?.click();
+    `);
+    await waitMs(240);
+
     // 4. Tab Pengingat & WA: 3 sub-tab internal (Aturan Pengingat, Tautan WhatsApp, Gateway & Penjadwal)
     await cdp.evalJS(`document.querySelector('[data-admin-tab="alerts"]').click();`);
     await waitMs(250);
@@ -2574,9 +2997,20 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         `);
         await waitMs(220);
         if (tab === "admin") {
-          for (const sub of ["users", "alerts"]) {
+          for (const sub of ["users", "llm", "alerts"]) {
             await cdp.evalJS(`document.querySelector('[data-admin-tab="${sub}"]')?.click();`);
             await waitMs(150);
+            if (sub === "llm") {
+              for (const llmSub of ["profiles", "context", "traces"]) {
+                await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="${llmSub}"]')?.click();`);
+                await waitMs(150);
+                const ml = await checkLayout();
+                assert.ok(ml.overflow <= 0, `Horizontal overflow pada ${vp.name}/admin-llm-${llmSub}: ${ml.overflow}px`);
+                assert.deepEqual(ml.small, [], `Target sentuh < 44px pada ${vp.name}/admin-llm-${llmSub}: ${JSON.stringify(ml.small)}`);
+                assert.equal(ml.h1, 1, `Jumlah H1 harus tepat 1 pada ${vp.name}/admin-llm-${llmSub}`);
+              }
+              continue;
+            }
             const ma = await checkLayout();
             assert.ok(ma.overflow <= 0, `Horizontal overflow pada ${vp.name}/admin-${sub}: ${ma.overflow}px`);
             assert.deepEqual(ma.small, [], `Target sentuh < 44px pada ${vp.name}/admin-${sub}: ${JSON.stringify(ma.small)}`);
@@ -2619,6 +3053,22 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           return opened && closed;
         `);
         assert.equal(sheetOk, true, "Menu Unit ponsel harus terbuka dan tertutup dengan Escape");
+
+        // Pastikan tombol pemicu dan panel Asisten Obsidian Dock aman di atas nav.mobile-bottom-bar pada 390x844
+        await cdp.evalJS(`document.getElementById("assistant-launcher")?.click();`);
+        await waitMs(180);
+        const mobDockCheck = await cdp.evalJS(`
+          const navRect = document.querySelector("nav.mobile-bottom-bar")?.getBoundingClientRect();
+          const panelRect = document.getElementById("assistant-panel")?.getBoundingClientRect();
+          return {
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+            aboveBottomBar: navRect && panelRect ? panelRect.bottom <= navRect.top + 1 : false,
+          };
+        `);
+        assert.ok(mobDockCheck.overflow <= 0, `Panel asisten memicu overflow pada 390x844: ${mobDockCheck.overflow}px`);
+        assert.equal(mobDockCheck.aboveBottomBar, true, "Panel asisten pada ponsel 390x844 wajib berada di atas nav.mobile-bottom-bar");
+        await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
+        await waitMs(120);
       }
     }
 

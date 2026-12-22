@@ -735,3 +735,20 @@ class EntityContextNoteUpdateRequest(StrictModel):
         ):
             raise ValueError("Jenis catatan unit tidak boleh kosong.")
         return self
+
+
+class AssistantChatRequest(StrictModel):
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    company_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    entity_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    cycle: Literal["monthly", "quarterly", "annual"]
+    period_id: PeriodId
+
+
+class AnalysisInvestigateRequest(StrictModel):
+    company_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    entity_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    cycle: Literal["monthly", "quarterly", "annual"]
+    period_id: PeriodId
+    question: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    focus_metric: Annotated[str, StringConstraints(strip_whitespace=True, max_length=96)] | None = None

@@ -7,14 +7,19 @@ import type {
   AdminLlmConfigResponse,
   AdminLlmProfileItem,
   AdminLlmTestResponse,
+  AdminLlmTracesResponse,
   AdminSchedulerResponse,
   AdminUserItem,
   AlertRuleItem,
+  AnomalyInvestigationResponse,
+  AssistantMessageItem,
   CloseChecklistResponse,
+  CompanyContextEntry,
   ContextSummaryResponse,
   Cycle,
   DemoStatusResponse,
   DraftPayload,
+  EntityContextNote,
   ErpSyncResponse,
   LiveSourceSyncResponse,
   MonitoringArAgingResponse,
@@ -49,6 +54,7 @@ import type {
 } from "./api/types";
 
 export type AdminAlertsSubTab = "rules" | "wa_bindings" | "gateway_scheduler";
+export type AdminLlmSubTab = "profiles" | "context" | "traces";
 
 export interface AdminDrawerState {
   kind:
@@ -208,6 +214,15 @@ export interface AppState {
   onboardingSubmitting: boolean;
   adminTab: "users" | "entities" | "llm" | "alerts";
   adminAlertsSubTab: AdminAlertsSubTab;
+  adminLlmSubTab: AdminLlmSubTab;
+  adminContextEntries: CompanyContextEntry[];
+  adminContextLoading: boolean;
+  adminContextSaving: boolean;
+  adminContextError: string | null;
+  adminContextEditingId: string | null;
+  adminLlmTraces: AdminLlmTracesResponse | null;
+  adminTracesLoading: boolean;
+  adminTracesError: string | null;
   adminUsers: AdminUserItem[];
   adminEntities: AdminEntityItem[];
   adminLoading: boolean;
@@ -266,6 +281,25 @@ export interface AppState {
   drilldownLoading: boolean;
   drilldownData: AccountDrilldownResponse | null;
   closeChecklist: CloseChecklistResponse | null;
+
+  // Penelusuran anomali dan Catatan Konteks Unit (Lapis 2) di Ruang Analis
+  investigatingAnomaly: boolean;
+  investigationResult: AnomalyInvestigationResponse | null;
+  investigationError: string | null;
+  entityContextNotes: EntityContextNote[];
+  entityNotesCollapsed: boolean;
+  entityNotesLoading: boolean;
+  entityNotesSaving: boolean;
+  entityNotesError: string | null;
+  entityNoteEditingId: string | null;
+
+  // Kotak obrolan produksi Obsidian Dock
+  assistantOpen: boolean;
+  assistantClosing: boolean;
+  assistantSending: boolean;
+  assistantStepIndex: number;
+  assistantHistoryByEntity: Record<string, AssistantMessageItem[]>;
+  assistantError: string | null;
 }
 
 export function createInitialState(): AppState {
@@ -363,6 +397,15 @@ export function createInitialState(): AppState {
     onboardingSubmitting: false,
     adminTab: "users",
     adminAlertsSubTab: "rules",
+    adminLlmSubTab: "profiles",
+    adminContextEntries: [],
+    adminContextLoading: false,
+    adminContextSaving: false,
+    adminContextError: null,
+    adminContextEditingId: null,
+    adminLlmTraces: null,
+    adminTracesLoading: false,
+    adminTracesError: null,
     adminUsers: [],
     adminEntities: [],
     adminLoading: false,
@@ -419,6 +462,23 @@ export function createInitialState(): AppState {
     drilldownLoading: false,
     drilldownData: null,
     closeChecklist: null,
+
+    investigatingAnomaly: false,
+    investigationResult: null,
+    investigationError: null,
+    entityContextNotes: [],
+    entityNotesCollapsed: true,
+    entityNotesLoading: false,
+    entityNotesSaving: false,
+    entityNotesError: null,
+    entityNoteEditingId: null,
+
+    assistantOpen: false,
+    assistantClosing: false,
+    assistantSending: false,
+    assistantStepIndex: 0,
+    assistantHistoryByEntity: {},
+    assistantError: null,
   };
 }
 
