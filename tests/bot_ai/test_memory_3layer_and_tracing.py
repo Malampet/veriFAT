@@ -267,12 +267,16 @@ def test_layer3_channel_and_entity_memory_isolation(clean_memory_env: dict[str, 
         assert rtl_state["turns"] == []
         assert web_state["turns"] == []
 
-        # Uji lintas orchestra: pertanyaan menu tagihan di WA Kuliner tidak bocor ke web Kuliner.
+        # Uji lintas orchestra: pertanyaan menu tagihan di WA Kuliner tidak bocor ke web Kuliner maupun WA Ritel.
         r_wa = handle_incoming_message(conn, ROOT, db, operator=op_cfo, message="tagihan kuliner", channel="whatsapp")
         assert r_wa["canonical_intent"]["intent"] == "tagihan_menu"
         r_web = handle_incoming_message(conn, ROOT, db, operator=op_cfo, message="1", channel="web", entity_hint="bu_01_fnb")
-        # Di web bucket kosong, angka "1" dibaca sebagai menu utama (kas harian), bukan submenu AP tagihan.
-        assert r_web["canonical_intent"]["intent"] == "cash_status"
+        # Kanal web langsung merutekan ke graf investigasi tanpa mewarisi menu WA.
+        assert r_web["graph_used"] == "investigation_graph"
+        assert r_web["canonical_intent"]["intent"] == "investigation"
+        r_wa_rtl = handle_incoming_message(conn, ROOT, db, operator=op_cfo, message="1", channel="whatsapp", entity_hint="bu_02_retail")
+        # Di bucket WA Ritel kosong, angka "1" dibaca sebagai menu utama (kas harian), bukan submenu AP tagihan.
+        assert r_wa_rtl["canonical_intent"]["intent"] == "cash_status"
 
 
 def test_daily_quota_enforcement_and_pii_free_tracing(

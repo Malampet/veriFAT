@@ -1,4 +1,4 @@
-"""Enam alat baca-saja berbasis Decimal dengan penjaga RBAC server-side untuk graf investigasi."""
+"""Tujuh alat baca-saja berbasis Decimal dengan penjaga RBAC server-side untuk graf investigasi."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -460,4 +460,127 @@ def get_entity_context_packet(
             }
         ),
         "allowed_numbers": [],
+    }
+
+
+def _require_decimal(raw: Any, field_name: str) -> Decimal:
+    dec = _to_decimal_or_none(raw)
+    if dec is None:
+        raise ValueError(f"Nilai numerik '{field_name}' tidak sah untuk kalkulasi metrik.")
+    return dec
+
+
+def compute_financial_metrics(
+    rt: ToolRuntimeContext,
+    *,
+    operations: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Menghitung metrik turunan deterministik berbasis Decimal dan mendaftarkan seluruh angkanya."""
+    entity_id = _assert_entity_read_access(rt, rt.entity_id)
+    results: list[dict[str, str]] = []
+    allowed_numbers: list[str] = []
+
+    for idx, op_spec in enumerate(operations):
+        op = str(op_spec.get("op") or "").strip().lower()
+        label = str(op_spec.get("label") or f"{op}_{idx + 1}").strip()
+        unit = str(op_spec.get("unit") or "").strip()
+        value_str = "n.a."
+
+        if op == "delta":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            res = (a - b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value_str = format(res, "f")
+            _collect_number(allowed_numbers, res)
+            unit = unit or "IDR"
+        elif op == "growth_pct":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            if b != ZERO_DECIMAL:
+                res = (((a - b) / abs(b)) * Decimal(100)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                value_str = format(res, "f")
+                _collect_number(allowed_numbers, res)
+            unit = unit or "%"
+        elif op == "margin_pct":
+            num_raw = op_spec.get("numerator") if "numerator" in op_spec else op_spec.get("a")
+            den_raw = op_spec.get("denominator") if "denominator" in op_spec else op_spec.get("b")
+            numerator = _require_decimal(num_raw, "numerator")
+            denominator = _require_decimal(den_raw, "denominator")
+            _collect_number(allowed_numbers, numerator)
+            _collect_number(allowed_numbers, denominator)
+            if denominator != ZERO_DECIMAL:
+                res = ((numerator / denominator) * Decimal(100)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                value_str = format(res, "f")
+                _collect_number(allowed_numbers, res)
+            unit = unit or "%"
+        elif op == "ratio":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            if b != ZERO_DECIMAL:
+                res = (a / b).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                value_str = format(res, "f")
+                _collect_number(allowed_numbers, res)
+            unit = unit or "x"
+        elif op == "share_pct":
+            part_raw = (
+                op_spec.get("part")
+                if "part" in op_spec
+                else (op_spec.get("numerator") if "numerator" in op_spec else op_spec.get("a"))
+            )
+            total_raw = (
+                op_spec.get("total")
+                if "total" in op_spec
+                else (op_spec.get("denominator") if "denominator" in op_spec else op_spec.get("b"))
+            )
+            part = _require_decimal(part_raw, "part")
+            total = _require_decimal(total_raw, "total")
+            _collect_number(allowed_numbers, part)
+            _collect_number(allowed_numbers, total)
+            if total != ZERO_DECIMAL:
+                res = ((part / total) * Decimal(100)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                value_str = format(res, "f")
+                _collect_number(allowed_numbers, res)
+            unit = unit or "%"
+        elif op == "sum":
+            raw_values = op_spec.get("values")
+            if raw_values is None:
+                raw_values = [op_spec.get("a"), op_spec.get("b")]
+            if not isinstance(raw_values, list) or not raw_values:
+                raise ValueError("Operasi sum memerlukan daftar values tidak kosong.")
+            total_dec = ZERO_DECIMAL
+            for item in raw_values:
+                d_val = _require_decimal(item, "values")
+                _collect_number(allowed_numbers, d_val)
+                total_dec += d_val
+            res = total_dec.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value_str = format(res, "f")
+            _collect_number(allowed_numbers, res)
+            unit = unit or "IDR"
+        else:
+            raise ValueError(f"Operasi metrik tidak dikenal: {op}")
+
+        results.append({"label": label, "op": op, "value": value_str, "unit": unit})
+
+    return {
+        "tool_name": "compute_financial_metrics",
+        "entity_id": entity_id,
+        "cycle": rt.cycle,
+        "period_id": rt.period_id,
+        "results": results,
+        "source_sha256": digest(
+            {"entity_id": entity_id, "period_id": rt.period_id, "results": results}
+        ),
+        "allowed_numbers": list(dict.fromkeys(allowed_numbers)),
     }

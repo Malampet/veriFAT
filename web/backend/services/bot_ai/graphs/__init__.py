@@ -9,6 +9,7 @@ from web.backend.services.bot_ai.graphs.checkpointer import (
 )
 from web.backend.services.bot_ai.graphs.tools import (
     ToolRuntimeContext,
+    compute_financial_metrics,
     get_account_drilldown_lines,
     get_ar_and_bank_recon_status,
     get_cash_and_payables_status,
@@ -20,6 +21,7 @@ from web.backend.services.bot_ai.graphs.tools import (
 __all__ = [
     "ToolRuntimeContext",
     "close_langgraph_checkpointer",
+    "compute_financial_metrics",
     "get_account_drilldown_lines",
     "get_ar_and_bank_recon_status",
     "get_cash_and_payables_status",

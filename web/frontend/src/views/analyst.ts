@@ -62,15 +62,13 @@ const NOTE_TYPE_LABELS: Record<EntityContextNoteType, string> = {
 };
 
 const INVESTIGATION_TOOL_LABELS: Record<string, string> = {
-  get_pnl_summary: "Ringkasan Laba Rugi",
-  get_cash_status: "Status Kas",
-  get_variance_drivers: "Pemicu Varians",
-  get_entity_notes: "Catatan Unit",
-  get_company_context: "Konteks Perusahaan",
-  get_payables_aging: "Umur Utang",
-  get_receivables_aging: "Umur Piutang",
-  run_audit_check: "Audit Decimal",
-  get_tie_outs: "Cek Rekonsiliasi",
+  get_financial_statement_summary: "Ringkasan 5 Laporan",
+  get_variance_findings: "Temuan Varians",
+  get_account_drilldown_lines: "Rincian Jurnal Akun",
+  get_cash_and_payables_status: "Kas & Utang Pemasok",
+  get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
+  get_entity_context_packet: "Konteks Entitas",
+  compute_financial_metrics: "Kalkulator Metrik Decimal",
 };
 
 function renderInvestigationPanelHtml(state: AppState): string {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from web.backend.services.financial_reports import calculate
 from web.backend.tools.seed_2026_jan_sep import (
     ALL_ENTITY_IDS,
     COMPANY_ID,
+    TARGET_AS_OF,
     UNIT_IDS,
     _build_weekly_and_daily_series,
     _load_snapshot_and_csv,
@@ -23,7 +25,6 @@ from web.backend.tools.seed_2026_jan_sep import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-DB_PATH = ROOT / "state" / "analytics" / "verifat_history.duckdb"
 SNAPSHOT_PATH = ROOT / "verifat-bot" / "examples" / "duckdb_snapshot.json"
 JAN_SEP_PERIODS = tuple(f"2026-{m:02d}" for m in range(1, 10))
 ALL_2026_PERIODS = tuple(f"2026-{m:02d}" for m in range(1, 13))
@@ -31,9 +32,26 @@ ALL_2026_PERIODS = tuple(f"2026-{m:02d}" for m in range(1, 13))
 
 @pytest.fixture(scope="module")
 def seeded_db() -> Path:
-    if not DB_PATH.is_file():
-        seed_verifat_2026(root=ROOT, db_path=DB_PATH)
-    return DB_PATH
+    seed_dir = ROOT / ".pytest_cache" / f"verifat_seed_{TARGET_AS_OF.isoformat()}"
+    seed_db_path = seed_dir / "verifat_history.duckdb"
+    seed_csv = seed_dir / "daily_transactions_2026_full.csv"
+    ready_flag = seed_dir / ".ready"
+    if ready_flag.is_file() and seed_db_path.is_file() and seed_csv.is_file():
+        return seed_db_path
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    if ready_flag.exists():
+        ready_flag.unlink()
+    prev_profile = os.environ.get("VERIFAT_CONFIG_PROFILE")
+    os.environ["VERIFAT_CONFIG_PROFILE"] = "demo"
+    try:
+        seed_verifat_2026(root=ROOT, db_path=seed_db_path, target_as_of=TARGET_AS_OF)
+    finally:
+        if prev_profile is None:
+            os.environ.pop("VERIFAT_CONFIG_PROFILE", None)
+        else:
+            os.environ["VERIFAT_CONFIG_PROFILE"] = prev_profile
+    ready_flag.write_text(TARGET_AS_OF.isoformat(), encoding="utf-8")
+    return seed_db_path
 
 
 def test_seeded_duckdb_has_three_units_and_complete_12_month_tables(seeded_db: Path):

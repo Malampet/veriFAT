@@ -1348,17 +1348,21 @@ def handle_incoming_message(
     wants_analyst_lead_in = bool(_ANALYTICAL_TRIGGERS_RE.search(clean)) and not is_avail_query
     availability_check = False
 
-    # Pertahankan alur cepat untuk penjelasan singkat saldo/kas agar kontrak dua arah tidak berubah.
+    # Kanal web langsung diarahkan ke graf investigasi untuk seluruh pertanyaan non-mutasi.
+    # Kanal WhatsApp mempertahankan alur cepat, menu dua arah, dan eskalasi selektif.
     is_simple_cash_explain = (
         canonical.intent == "cash_explain"
         and bool(re.search(r"\b(?:saldo|kas)\b", clean))
         and not _SIMPLE_CASH_EXPLAIN_BLOCKER_RE.search(clean)
     )
-    if (
-        _should_escalate_to_investigation(clean, waiting=waiting, is_avail_query=is_avail_query)
-        and not is_simple_cash_explain
-        and canonical.intent != "guarded_mutation_notice"
-    ):
+    route_to_investigation = canonical.intent != "guarded_mutation_notice" and (
+        channel == "web"
+        or (
+            _should_escalate_to_investigation(clean, waiting=waiting, is_avail_query=is_avail_query)
+            and not is_simple_cash_explain
+        )
+    )
+    if route_to_investigation:
         from web.backend.services.bot_ai.graphs.investigation_graph import (
             run_investigation_graph,
         )

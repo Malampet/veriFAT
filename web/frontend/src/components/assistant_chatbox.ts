@@ -32,6 +32,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_cash_and_payables_status: "Kas & Utang Pemasok",
   get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
   get_entity_context_packet: "Konteks Entitas",
+  compute_financial_metrics: "Kalkulator Metrik Decimal",
 };
 
 function toolLabel(raw: string): string {

@@ -336,7 +336,21 @@ def test_investigation_graph_step_limit_audit_fallback_and_escalation(stage2_env
         assert esc["graph_used"] == "investigation_graph"
         assert esc["tools_called"]
 
-        fast = handle_incoming_message(
+        fast_wa = handle_incoming_message(
+            conn,
+            ROOT,
+            db,
+            operator=op,
+            message="cek kas hari ini",
+            channel="whatsapp",
+            entity_hint="bu_01_fnb",
+            period_hint="2026-11",
+            stateless=True,
+        )
+        assert fast_wa["graph_used"] == "fast_path"
+        assert fast_wa["tools_called"] == []
+
+        web_direct = handle_incoming_message(
             conn,
             ROOT,
             db,
@@ -347,8 +361,8 @@ def test_investigation_graph_step_limit_audit_fallback_and_escalation(stage2_env
             period_hint="2026-11",
             stateless=True,
         )
-        assert fast["graph_used"] == "fast_path"
-        assert fast["tools_called"] == []
+        assert web_direct["graph_used"] == "investigation_graph"
+        assert web_direct["tools_called"]
 
 
 def test_assistant_and_investigate_routes_429_and_demo_stateless(stage2_env: dict[str, Any]) -> None:

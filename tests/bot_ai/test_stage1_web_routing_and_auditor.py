@@ -1,0 +1,227 @@
+"""Pengujian Tahap 1 LLM: perutean langsung kanal web, auditor pembulatan ganda dan persen, serta alat compute_financial_metrics."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from tests.bot_ai.test_consistency_and_security import ROOT, bot_runtime_env  # noqa: F401
+from web.backend.db import transaction
+from web.backend.services.auth import Operator, OperatorScope, create_user
+from web.backend.services.bot_ai.graphs.tools import (
+    ToolRuntimeContext,
+    compute_financial_metrics,
+)
+from web.backend.services.bot_ai.orchestra import handle_incoming_message
+from web.backend.services.bot_ai.security_guard import audit_numbers_against_source
+from web.backend.tools.seed_2026_jan_sep import COMPANY_ID, UNIT_IDS
+
+
+def _make_op(
+    conn: Any,
+    username: str,
+    entities: list[str],
+    *,
+    allow_group: bool = False,
+) -> Operator:
+    create_user(
+        conn,
+        username=username,
+        full_name=f"Operator {username}",
+        company_id=COMPANY_ID,
+        password="SandiStage1Llm2026!",
+        entities=entities,
+        permissions=["read"],
+        allow_group=allow_group,
+    )
+    row = conn.execute(
+        "SELECT id, username, full_name, company_id FROM app_users WHERE username = %s",
+        (username,),
+    ).fetchone()
+    scopes = [
+        OperatorScope(
+            company_id=COMPANY_ID,
+            entity_id=eid,
+            is_group_scope=False,
+            permissions=frozenset({"read"}),
+        )
+        for eid in entities
+    ]
+    if allow_group:
+        scopes.append(
+            OperatorScope(
+                company_id=COMPANY_ID,
+                entity_id=COMPANY_ID,
+                is_group_scope=True,
+                permissions=frozenset({"read"}),
+            )
+        )
+    return Operator(
+        user_id=str(row["id"]),
+        username=str(row["username"]),
+        full_name=str(row["full_name"]),
+        company_id=str(row["company_id"]),
+        scopes=tuple(scopes),
+    )
+
+
+def test_web_freeform_routes_directly_to_investigation_graph(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "stage1_web_cfo", list(UNIT_IDS), allow_group=True)
+
+        for query in (
+            "gimana kondisi unit kuliner?",
+            "ringkas performa bulan ini",
+            "bagaimana arus kas dan margin",
+        ):
+            res = handle_incoming_message(
+                conn,
+                ROOT,
+                db,
+                operator=op,
+                message=query,
+                channel="web",
+                entity_hint="bu_01_fnb",
+                period_hint="2026-11",
+                stateless=True,
+            )
+            assert res["blocked"] is False
+            assert res["graph_used"] == "investigation_graph", query
+            assert res["tools_called"], query
+            assert 'Ketik "menu"' not in res["reply_text"]
+            assert "\u2014" not in res["reply_text"] and "\u2013" not in res["reply_text"]
+
+        # Pertanyaan laba rugi memanfaatkan compute_financial_metrics dalam batas langkah.
+        pnl_res = handle_incoming_message(
+            conn,
+            ROOT,
+            db,
+            operator=op,
+            message="ringkas performa laba rugi bulan ini",
+            channel="web",
+            entity_hint="bu_01_fnb",
+            period_hint="2026-11",
+            stateless=True,
+        )
+        assert pnl_res["graph_used"] == "investigation_graph"
+        assert "compute_financial_metrics" in pnl_res["tools_called"]
+
+        # Perintah mutasi terlarang di web tetap ditolak pagar guarded_mutation_notice.
+        guarded = handle_incoming_message(
+            conn,
+            ROOT,
+            db,
+            operator=op,
+            message="terbitkan laporan sekarang",
+            channel="web",
+            entity_hint="bu_01_fnb",
+            period_hint="2026-11",
+            stateless=True,
+        )
+        assert guarded["graph_used"] == "fast_path"
+        assert guarded["metrics"].get("requires_web_confirmation") is True
+
+        # Kanal WhatsApp tetap mempertahankan alur fast_path dan menu dua arah.
+        wa_menu = handle_incoming_message(
+            conn,
+            ROOT,
+            db,
+            operator=op,
+            message="menu",
+            channel="whatsapp",
+            stateless=True,
+        )
+        assert wa_menu["graph_used"] == "fast_path"
+        assert "mau cek apa" in wa_menu["reply_text"].lower()
+
+
+def test_auditor_dual_rounding_and_percent_scaling() -> None:
+    assert audit_numbers_against_source("Margin laba bersih tercatat 18,4%.", [Decimal("0.184")]) is True
+    assert audit_numbers_against_source("Margin negatif sebesar -18,4%.", [Decimal("-0.184")]) is True
+    assert audit_numbers_against_source("Penurunan rasio sebesar 18,4%.", [Decimal("-0.184")]) is True
+    assert audit_numbers_against_source("Nilai pembulatan atas adalah 15,3.", [Decimal("15.25")]) is True
+    assert audit_numbers_against_source("Nilai pembulatan genap adalah 15,2.", [Decimal("15.25")]) is True
+
+    # Angka karangan tetap wajib ditolak.
+    assert audit_numbers_against_source("Margin laba bersih tercatat 47,8%.", [Decimal("0.184")]) is False
+    assert audit_numbers_against_source("Omzet naik menjadi Rp 987.654.321.", [Decimal("15.25")]) is False
+
+
+def test_compute_financial_metrics_all_operations_and_zero_division(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "stage1_calc_fnb", ["bu_01_fnb"])
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+
+        res = compute_financial_metrics(
+            rt,
+            operations=[
+                {"op": "delta", "label": "Selisih", "a": "1200.50", "b": "1000.00"},
+                {"op": "growth_pct", "label": "Pertumbuhan", "a": "1200.00", "b": "1000.00"},
+                {"op": "margin_pct", "label": "Margin", "numerator": "184.00", "denominator": "1000.00"},
+                {"op": "ratio", "label": "Rasio", "a": "300.00", "b": "200.00"},
+                {"op": "share_pct", "label": "Porsi", "part": "250.00", "total": "1000.00"},
+                {"op": "sum", "label": "Total", "values": ["100.25", "200.50", "300.25"]},
+                {"op": "growth_pct", "label": "TumbuhNol", "a": "100", "b": "0"},
+                {"op": "margin_pct", "label": "MarginNol", "numerator": "50", "denominator": "0"},
+                {"op": "ratio", "label": "RasioNol", "a": "50", "b": "0"},
+                {"op": "share_pct", "label": "PorsiNol", "part": "50", "total": "0"},
+            ],
+        )
+
+        by_label = {item["label"]: item["value"] for item in res["results"]}
+        assert by_label["Selisih"] == "200.50"
+        assert by_label["Pertumbuhan"] == "20.00"
+        assert by_label["Margin"] == "18.40"
+        assert by_label["Rasio"] == "1.5000"
+        assert by_label["Porsi"] == "25.00"
+        assert by_label["Total"] == "601.00"
+        assert by_label["TumbuhNol"] == "n.a."
+        assert by_label["MarginNol"] == "n.a."
+        assert by_label["RasioNol"] == "n.a."
+        assert by_label["PorsiNol"] == "n.a."
+
+        allowed = res["allowed_numbers"]
+        for expected_num in ("1200.50", "1000.00", "200.50", "20.00", "18.40", "1.5000", "25.00", "601.00"):
+            assert expected_num in allowed
+        assert audit_numbers_against_source(
+            "Selisih 200,50, tumbuh 20%, margin 18,4%, rasio 1,5, porsi 25%, total 601.",
+            allowed,
+        ) is True
+
+        with pytest.raises(ValueError, match="tidak dikenal"):
+            compute_financial_metrics(rt, operations=[{"op": "modulo", "a": "5", "b": "2"}])
+
+        # Guard RBAC menolak entitas di luar izin operator.
+        rt_forbidden = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_02_retail",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        with pytest.raises(PermissionError, match="hak akses baca"):
+            compute_financial_metrics(rt_forbidden, operations=[{"op": "delta", "a": "10", "b": "5"}])

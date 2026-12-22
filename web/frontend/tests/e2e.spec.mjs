@@ -316,7 +316,7 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
         document.getElementById("btn-unit-popover").click();
         document.querySelector('[data-popover-scope="induk_group_01::${ent}"]').click();
       `);
-      await waitForText(cdp, "Daftar Tagihan Belum Dibayar");
+      await waitForText(cdp, "Operasional Utang, Piutang, dan Rekonsiliasi Bank");
       const monCheck = await cdp.evalJS(`
         const txt = document.querySelector("main").innerText;
         return {

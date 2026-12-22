@@ -1476,7 +1476,7 @@ paths:
   /assistant/chat:
     post:
       tags: [Bot]
-      summary: Percakapan asisten keuangan web terikat RBAC dengan jalur cepat dan graf investigasi
+      summary: Percakapan asisten keuangan web terikat RBAC yang dirutekan langsung ke graf investigasi dan alat metrik Decimal
       requestBody:
         required: true
         content:
@@ -1485,7 +1485,7 @@ paths:
               $ref: "#/components/schemas/AssistantChatRequest"
       responses:
         "200":
-          description: Jawaban asisten teraudit beserta jalur graf dan alat yang digunakan.
+          description: Jawaban asisten teraudit berbasis investigation_graph dan kalkulasi deterministik compute_financial_metrics beserta daftar alat yang digunakan.
           content:
             application/json:
               schema:

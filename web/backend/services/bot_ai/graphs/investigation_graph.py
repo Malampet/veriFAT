@@ -15,6 +15,7 @@ from web.backend.services.bot_ai.graphs.checkpointer import get_langgraph_checkp
 from web.backend.services.bot_ai.graphs.tools import (
     ToolRuntimeContext,
     _assert_entity_read_access,
+    compute_financial_metrics,
     get_account_drilldown_lines,
     get_ar_and_bank_recon_status,
     get_cash_and_payables_status,
@@ -194,6 +195,7 @@ def _build_graph(rt: ToolRuntimeContext, *, http_client: Any = None):
         approved_context_numbers: list[str] = []
         approved_context_text = ""
         sha_parts: list[tuple[str, str]] = []
+        statement_rows: list[dict[str, Any]] = []
         channel = state["channel"]
 
         for step in state["plan"][:MAX_INVESTIGATION_STEPS]:
@@ -205,6 +207,7 @@ def _build_graph(rt: ToolRuntimeContext, *, http_client: Any = None):
                     tools_called.append(tool_name)
                     sha_parts.append((tool_name, res["source_sha256"]))
                     collected_numbers.extend(res["allowed_numbers"])
+                    statement_rows.extend(res["rows"])
                     for row in res["rows"][:4]:
                         val_txt = _format_num(row["value_idr"], row["unit"])
                         if row["delta_idr"] is not None:
@@ -288,6 +291,50 @@ def _build_graph(rt: ToolRuntimeContext, *, http_client: Any = None):
                 }
             except ValueError:
                 continue
+
+        metric_ops: list[dict[str, Any]] = []
+        rev_row = next(
+            (r for r in statement_rows if "pendapatan" in str(r.get("label") or "").lower()),
+            None,
+        )
+        for key_label, op_label in (
+            ("laba kotor", "Margin laba kotor"),
+            ("laba bersih", "Margin laba bersih"),
+        ):
+            target_row = next(
+                (r for r in statement_rows if key_label in str(r.get("label") or "").lower()),
+                None,
+            )
+            if rev_row is not None and target_row is not None:
+                metric_ops.append(
+                    {
+                        "op": "margin_pct",
+                        "label": op_label,
+                        "numerator": target_row["value"],
+                        "denominator": rev_row["value"],
+                    }
+                )
+        for row in statement_rows[:2]:
+            if row.get("delta") is not None and row.get("value") is not None:
+                prior_val = row["value"] - row["delta"]
+                metric_ops.append(
+                    {
+                        "op": "growth_pct",
+                        "label": f"Perubahan {row['label']}",
+                        "a": row["value"],
+                        "b": prior_val,
+                    }
+                )
+        if metric_ops:
+            calc_res = compute_financial_metrics(rt, operations=metric_ops)
+            if len(tools_called) < MAX_INVESTIGATION_STEPS:
+                tools_called.append("compute_financial_metrics")
+            sha_parts.append(("compute_financial_metrics", calc_res["source_sha256"]))
+            collected_numbers.extend(calc_res["allowed_numbers"])
+            for item in calc_res["results"]:
+                if item["value"] != "n.a.":
+                    val_txt = _format_num(item["value"], item["unit"])
+                    tool_summaries.append(f"Metrik turunan {item['label']} sebesar {val_txt}.")
 
         combined_sha = digest(
             {

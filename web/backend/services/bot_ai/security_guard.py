@@ -7,7 +7,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from engine.pii_guard import find_pii_violations
 
@@ -193,6 +193,13 @@ def sanitize_llm_output(text: str, *, channel: str = "web") -> str:
     return "\n".join(collapsed)
 
 
+def _add_quantized_variants(allowed: set[Decimal], number: Decimal) -> None:
+    allowed.add(number.normalize())
+    for q in (Decimal("0.01"), Decimal("0.1"), Decimal(1)):
+        for mode in (ROUND_HALF_UP, ROUND_HALF_EVEN):
+            allowed.add(number.quantize(q, rounding=mode).normalize())
+
+
 def _canonical_number_tokens(values: Iterable[Decimal | str | int | float]) -> set[Decimal]:
     allowed: set[Decimal] = set()
     for val in values:
@@ -202,22 +209,18 @@ def _canonical_number_tokens(values: Iterable[Decimal | str | int | float]) -> s
             continue
         if not dec.is_finite():
             continue
-        for variant in (
-            dec,
-            abs(dec),
-            dec.quantize(Decimal("0.01")),
-            abs(dec).quantize(Decimal("0.01")),
-            dec.quantize(Decimal("0.1")),
-            abs(dec).quantize(Decimal("0.1")),
-            dec.quantize(Decimal(1)),
-            abs(dec).quantize(Decimal(1)),
-        ):
-            allowed.add(variant.normalize())
-        # Izinkan bentuk ringkas juta / miliar (misal Rp 850,0 jt atau Rp 1,25 M).
+        _add_quantized_variants(allowed, dec)
+        _add_quantized_variants(allowed, abs(dec))
+        # Normalisasi rasio persen (misal 0.184 -> 18,4%) dengan dua mode pembulatan.
+        if abs(dec) <= Decimal(10):
+            _add_quantized_variants(allowed, dec * Decimal(100))
+            _add_quantized_variants(allowed, abs(dec) * Decimal(100))
+        # Izinkan bentuk ringkas ribu / juta / miliar (misal Rp 850,0 jt atau Rp 1,25 M).
         for divisor in (Decimal(1000), Decimal(1000000), Decimal(1000000000)):
             scaled = abs(dec) / divisor
             for q in (Decimal("0.01"), Decimal("0.1"), Decimal(1)):
-                allowed.add(scaled.quantize(q).normalize())
+                for mode in (ROUND_HALF_UP, ROUND_HALF_EVEN):
+                    allowed.add(scaled.quantize(q, rounding=mode).normalize())
     return allowed
 
 
