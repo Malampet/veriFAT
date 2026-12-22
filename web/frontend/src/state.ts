@@ -12,6 +12,7 @@ import type {
   AdminUserItem,
   AlertRuleItem,
   AnomalyInvestigationResponse,
+  ApprovalTicketItem,
   AssistantMessageItem,
   CloseChecklistResponse,
   CompanyContextEntry,
@@ -300,6 +301,11 @@ export interface AppState {
   assistantStepIndex: number;
   assistantHistoryByEntity: Record<string, AssistantMessageItem[]>;
   assistantError: string | null;
+
+  pendingApprovals: ApprovalTicketItem[];
+  approvalsLoading: boolean;
+  approvalBusyCode: string | null;
+  approvalSubmitting: boolean;
 }
 
 export function createInitialState(): AppState {
@@ -479,6 +485,11 @@ export function createInitialState(): AppState {
     assistantStepIndex: 0,
     assistantHistoryByEntity: {},
     assistantError: null,
+
+    pendingApprovals: [],
+    approvalsLoading: false,
+    approvalBusyCode: null,
+    approvalSubmitting: false,
   };
 }
 

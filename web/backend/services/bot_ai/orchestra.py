@@ -17,6 +17,8 @@ from web.backend.services.bot_ai.autonomous_formatter import (
 from web.backend.services.bot_ai.control_plane import (
     GOVERNED_CONTROL_INTENTS,
     execute_governed_command,
+    handle_wa_approval_reply,
+    parse_wa_approval_reply,
 )
 from web.backend.services.bot_ai.core_analyzer import (
     answer_canonical_intent,
@@ -1229,6 +1231,43 @@ def handle_incoming_message(
         )
         for eid in allowed_entities
     }
+
+    if channel == "whatsapp" and not stateless:
+        approval_parsed = parse_wa_approval_reply(verdict.normalized_text)
+        if approval_parsed is not None:
+            wa_res = handle_wa_approval_reply(
+                conn,
+                root,
+                db_path,
+                operator=operator,
+                raw_text=verdict.normalized_text,
+                channel=channel,
+            )
+            _, ticket_code, _ = approval_parsed
+            t_meta = wa_res.get("ticket") or {}
+            ent_id = str(t_meta.get("entity_id") or allowed_entities[0])
+            per_id = str(t_meta.get("period_id") or "")
+            canonical_item = CanonicalIntent(
+                intent="approval_decision",
+                company_id=operator.company_id,
+                entity_id=ent_id,
+                period_id=per_id,
+                channel=channel,
+                context_pointer=f"ctx://{operator.company_id}/{ticket_code}/approval",
+            )
+            return {
+                "blocked": bool(wa_res.get("blocked", False)),
+                "security_category": str(wa_res.get("security_category") or "ok"),
+                "canonical_intent": canonical_item.to_dict(),
+                "metrics": wa_res.get("metrics") or {},
+                "reply_text": wa_res["answer_text"],
+                "source_sha256": t_meta.get("expected_source_sha256"),
+                "audit_status": str(wa_res.get("audit_status") or "verified"),
+                "llm_mode": "deterministic",
+                "graph_used": "approval_graph",
+                "tools_called": [],
+                "memory_turns_count": 0,
+            }
 
     lower_text = verdict.normalized_text.lower()
     clean = _normalize_command_text(lower_text)

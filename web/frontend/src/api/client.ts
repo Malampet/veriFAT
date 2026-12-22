@@ -34,6 +34,11 @@ import type {
   AnalyzeFindingsResponse,
   AnomalyInvestigationRequest,
   AnomalyInvestigationResponse,
+  ApprovalDecisionRequest,
+  ApprovalDecisionResponse,
+  ApprovalPendingListResponse,
+  ApprovalSubmitRequest,
+  ApprovalSubmitResponse,
   ApproveRequest,
   ApproveResponse,
   AssistantChatRequest,
@@ -1247,6 +1252,44 @@ export const api = {
       {
         method: "DELETE",
         lockKey: `work:note:del:${noteId}`,
+      },
+    );
+  },
+
+  submitApprovalTicket(payload: ApprovalSubmitRequest): Promise<ApprovalSubmitResponse> {
+    const slot = `approval:submit:${payload.company_id}:${payload.entity_id}:${payload.cycle}:${payload.period_id}:${payload.action_type}:${payload.expected_revision}:${payload.run_id ?? ""}`;
+    return requestJson<ApprovalSubmitResponse>("/approvals/submit", {
+      method: "POST",
+      body: payload,
+      idempotencySlot: slot,
+      lockKey: `approval:submit:${payload.action_type}`,
+    });
+  },
+
+  listPendingApprovals(params?: {
+    entity_id?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<ApprovalPendingListResponse> {
+    const q = new URLSearchParams();
+    q.set("entity_id", params?.entity_id ?? "");
+    q.set("status", params?.status ?? "pending");
+    q.set("limit", String(params?.limit ?? 50));
+    return requestJson<ApprovalPendingListResponse>(`/approvals/pending?${q.toString()}`);
+  },
+
+  decideApprovalTicket(
+    ticketCode: string,
+    payload: ApprovalDecisionRequest,
+  ): Promise<ApprovalDecisionResponse> {
+    const slot = `approval:decide:${ticketCode}:${payload.decision}`;
+    return requestJson<ApprovalDecisionResponse>(
+      `/approvals/${encodeURIComponent(ticketCode)}/decision`,
+      {
+        method: "POST",
+        body: payload,
+        idempotencySlot: slot,
+        lockKey: `approval:decide:${ticketCode}`,
       },
     );
   },

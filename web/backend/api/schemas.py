@@ -752,3 +752,24 @@ class AnalysisInvestigateRequest(StrictModel):
     period_id: PeriodId
     question: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
     focus_metric: Annotated[str, StringConstraints(strip_whitespace=True, max_length=96)] | None = None
+
+
+ApprovalActionType = Literal["approve_correction", "publish_report"]
+ApprovalDecisionType = Literal["approve", "reject"]
+ApprovalStatusFilter = Literal["pending", "approved", "rejected", "stale_cancelled", "expired", "all"]
+
+
+class ApprovalSubmitRequest(StrictModel):
+    company_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    entity_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
+    cycle: Literal["monthly", "quarterly", "annual"]
+    period_id: PeriodId
+    action_type: ApprovalActionType
+    expected_revision: int = Field(ge=0)
+    run_id: str | None = Field(default=None, max_length=128)
+    note: str = Field(default="", max_length=500)
+
+
+class ApprovalDecisionRequest(StrictModel):
+    decision: ApprovalDecisionType
+    note: str = Field(default="", max_length=500)

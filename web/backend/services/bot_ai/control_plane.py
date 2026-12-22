@@ -9,6 +9,7 @@ diarahkan ke konfirmasi eksplisit di veriFAT Web.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,185 @@ from web.backend.services.live_connectors import run_live_source_sync
 GOVERNED_CONTROL_INTENTS: frozenset[str] = frozenset(
     {"source_status", "trigger_sync", "close_status", "guarded_mutation_notice"}
 )
+APPROVAL_REPLY_RE = re.compile(
+    r"^\s*(setuju|tolak)\s+(apr-[a-z0-9]{4,8})(?:\s+(.+))?\s*$",
+    re.IGNORECASE,
+)
+
+
+def parse_wa_approval_reply(text: str) -> tuple[str, str, str] | None:
+    """Memilah balasan persetujuan tiket WhatsApp (SETUJU/TOLAK APR-xxxx [catatan])."""
+    match = APPROVAL_REPLY_RE.match(str(text or ""))
+    if match is None:
+        return None
+    decision = "approve" if match.group(1).lower() == "setuju" else "reject"
+    ticket_code = match.group(2).upper()
+    note = str(match.group(3) or "").strip()[:500]
+    return (decision, ticket_code, note)
+
+
+def handle_wa_approval_reply(
+    conn: Any,
+    root: Path,
+    db_path: Path,
+    *,
+    operator: Operator,
+    raw_text: str,
+    channel: str = "whatsapp",
+) -> dict[str, Any]:
+    """Memproses balasan persetujuan tiket APR-xxxx dari kanal WhatsApp."""
+    parsed = parse_wa_approval_reply(raw_text)
+    if parsed is None:
+        notice = handle_guarded_mutation_notice(entity_label=operator.company_id, channel=channel)
+        return {
+            **notice,
+            "blocked": True,
+            "security_category": "ok",
+            "audit_status": "guarded",
+            "ticket": None,
+        }
+
+    decision, ticket_code, note = parsed
+    from fastapi import HTTPException
+
+    from web.backend.api.deps import AppContext
+    from web.backend.services.bot_ai.graphs.approval_graph import (
+        ApprovalConflictError,
+        ApprovalNotFoundError,
+        ApprovalValidationError,
+        decide_approval_ticket,
+    )
+    from web.backend.services.duckdb_snapshot import SourceConflict
+
+    ctx = AppContext(root=root, db_path=db_path, pg_dsn="", pool=None)  # type: ignore[arg-type]
+    try:
+        result = decide_approval_ticket(
+            conn,
+            ctx,
+            operator=operator,
+            ticket_code=ticket_code,
+            decision=decision,
+            note=note,
+            channel=channel,
+        )
+    except PermissionError as exc:
+        lines = [
+            "Keputusan Tiket Ditolak",
+            f"Tiket: {ticket_code}",
+            f"Alasan: {exc}",
+            "Status tiket tetap menunggu peninjau berwenang.",
+        ]
+        return {
+            "answer_text": sanitize_llm_output("\n".join(lines), channel=channel),
+            "metrics": {"ticket_code": ticket_code, "status": "forbidden"},
+            "blocked": True,
+            "security_category": "rbac_denied",
+            "audit_status": "blocked_rbac",
+            "ticket": None,
+        }
+    except ApprovalNotFoundError:
+        lines = [
+            "Tiket Tidak Ditemukan",
+            f"Tiket: {ticket_code}",
+            "Periksa kembali kode tiket pada pesan permintaan persetujuan atau veriFAT Web.",
+        ]
+        return {
+            "answer_text": sanitize_llm_output("\n".join(lines), channel=channel),
+            "metrics": {"ticket_code": ticket_code, "status": "not_found"},
+            "blocked": True,
+            "security_category": "ok",
+            "audit_status": "not_found",
+            "ticket": None,
+        }
+    except ApprovalConflictError as exc:
+        lines = [
+            "Tiket Sudah Diproses",
+            f"Tiket: {ticket_code}",
+            f"Keterangan: {exc}",
+            "Tidak ada perubahan baru yang dijalankan.",
+        ]
+        return {
+            "answer_text": sanitize_llm_output("\n".join(lines), channel=channel),
+            "metrics": {"ticket_code": ticket_code, "status": "conflict"},
+            "blocked": True,
+            "security_category": "ok",
+            "audit_status": "conflict",
+            "ticket": None,
+        }
+    except (ApprovalValidationError, SourceConflict, HTTPException) as exc:
+        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        lines = [
+            "Keputusan Tiket Belum Dapat Diproses",
+            f"Tiket: {ticket_code}",
+            f"Keterangan: {detail}",
+        ]
+        return {
+            "answer_text": sanitize_llm_output("\n".join(lines), channel=channel),
+            "metrics": {"ticket_code": ticket_code, "status": "error"},
+            "blocked": True,
+            "security_category": "ok",
+            "audit_status": "error",
+            "ticket": None,
+        }
+
+    ticket = result["ticket"]
+    status = str(ticket["status"])
+    if result.get("expired_now") or status == "expired":
+        lines = [
+            "Tiket Kedaluwarsa",
+            f"Tiket: {ticket['ticket_code']}",
+            f"Entitas: {ticket['entity_id']}",
+            f"Periode: {ticket['period_id']}",
+            "Status: kedaluwarsa",
+            f"Keterangan: {result['message']}",
+            "Ajukan ulang dari veriFAT Web bila masih diperlukan.",
+        ]
+        audit_status = "expired"
+    elif status == "approved":
+        lines = [
+            "Persetujuan Berhasil",
+            f"Tiket: {ticket['ticket_code']}",
+            f"Entitas: {ticket['entity_id']}",
+            f"Periode: {ticket['period_id']}",
+            "Status: disetujui",
+            f"Kanal: {channel}",
+            f"Ringkasan: {result['message']}",
+        ]
+        audit_status = "verified"
+    elif status == "rejected":
+        lines = [
+            "Tiket Ditolak",
+            f"Tiket: {ticket['ticket_code']}",
+            f"Entitas: {ticket['entity_id']}",
+            f"Periode: {ticket['period_id']}",
+            "Status: ditolak",
+            f"Kanal: {channel}",
+            f"Ringkasan: {result['message']}",
+        ]
+        audit_status = "verified"
+    else:
+        lines = [
+            "Tiket Dibatalkan Otomatis",
+            f"Tiket: {ticket['ticket_code']}",
+            f"Entitas: {ticket['entity_id']}",
+            f"Periode: {ticket['period_id']}",
+            "Status: dibatalkan otomatis karena data berubah",
+            f"Ringkasan: {result['message']}",
+        ]
+        audit_status = "stale_cancelled"
+
+    return {
+        "answer_text": sanitize_llm_output("\n".join(lines), channel=channel),
+        "metrics": {
+            "ticket_code": ticket["ticket_code"],
+            "status": status,
+            "decision_channel": ticket.get("decision_channel"),
+        },
+        "blocked": False,
+        "security_category": "ok",
+        "audit_status": audit_status,
+        "ticket": ticket,
+    }
 
 _STEP_LABELS: dict[str, str] = {
     "actuals_uploaded": "1. Data aktual diunggah",

@@ -33,6 +33,8 @@ tags:
     description: Lonceng Notifikasi Web dan panel pengaturan 5 aturan pengingat AP, AR, batas aman kas 14 hari, lonjakan biaya, dan ringkasan harian.
   - name: Bot
     description: Pintu masuk runtime verifat-bot WhatsApp terikat RBAC akun PostgreSQL, pagar llm-security, dan dual-provider LLM.
+  - name: Approvals
+    description: Alur persetujuan manusia dua kanal (web dan WhatsApp) berbasis tiket APR dan pemisahan pengaju-penyetuju.
   - name: Sistem
     description: Pemeriksaan kesehatan layanan PostgreSQL, DuckDB, dan gateway WhatsApp veriFAT-bot.
 
@@ -1530,6 +1532,101 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorDetailResponse"
+
+  /approvals/submit:
+    post:
+      tags: [Approvals]
+      summary: Ajukan tiket persetujuan manusia (HITL) untuk koreksi saldo atau penerbitan laporan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalSubmitRequest"
+      responses:
+        "200":
+          description: Tiket persetujuan berhasil dibuat dan dijeda hingga peninjau memberi keputusan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalSubmitResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /approvals/pending:
+    get:
+      tags: [Approvals]
+      summary: Daftar tiket persetujuan yang dapat dibaca oleh operator aktif
+      parameters:
+        - name: entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected, stale_cancelled, expired, all]
+            default: pending
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Daftar tiket persetujuan beserta jumlah tiket berstatus pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /approvals/{ticket_code}/decision:
+    post:
+      tags: [Approvals]
+      summary: Putuskan tiket persetujuan (setuju atau tolak) dengan pemisahan pengaju-penyetuju
+      parameters:
+        - name: ticket_code
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecisionRequest"
+      responses:
+        "200":
+          description: Keputusan tiket berhasil dicatat dan tindakan terkait dijalankan bila disetujui.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalDecisionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/llm-config:
     get:
@@ -5462,3 +5559,149 @@ components:
         cycle:
           type: string
           enum: [monthly, quarterly, annual]
+
+    ApprovalSubmitRequest:
+      type: object
+      required: [company_id, entity_id, cycle, period_id, action_type, expected_revision]
+      additionalProperties: false
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]
+        period_id:
+          type: string
+        action_type:
+          type: string
+          enum: [approve_correction, publish_report]
+        expected_revision:
+          type: integer
+          minimum: 0
+        run_id:
+          type: [string, "null"]
+          maxLength: 128
+        note:
+          type: string
+          maxLength: 500
+          default: ""
+
+    ApprovalDecisionRequest:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum: [approve, reject]
+        note:
+          type: string
+          maxLength: 500
+          default: ""
+
+    ApprovalTicketItem:
+      type: object
+      required:
+        - ticket_id
+        - ticket_code
+        - thread_id
+        - company_id
+        - entity_id
+        - cycle
+        - period_id
+        - action_type
+        - expected_revision
+        - expected_source_sha256
+        - status
+        - requested_by
+        - decided_by
+        - decision_channel
+        - decision_note
+        - expires_at
+        - created_at
+        - decided_at
+        - summary_label
+        - can_decide
+        - cannot_decide_reason
+      properties:
+        ticket_id:
+          type: string
+        ticket_code:
+          type: string
+        thread_id:
+          type: string
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]
+        period_id:
+          type: string
+        action_type:
+          type: string
+          enum: [approve_correction, publish_report]
+        expected_revision:
+          type: integer
+        expected_source_sha256:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, stale_cancelled, expired]
+        requested_by:
+          type: string
+        decided_by:
+          type: [string, "null"]
+        decision_channel:
+          type: [string, "null"]
+          enum: [web, whatsapp, system, null]
+        decision_note:
+          type: string
+        expires_at:
+          type: string
+        created_at:
+          type: string
+        decided_at:
+          type: [string, "null"]
+        summary_label:
+          type: string
+        can_decide:
+          type: boolean
+        cannot_decide_reason:
+          type: [string, "null"]
+
+    ApprovalSubmitResponse:
+      type: object
+      required: [ticket, wa_notified_count]
+      properties:
+        ticket:
+          $ref: "#/components/schemas/ApprovalTicketItem"
+        wa_notified_count:
+          type: integer
+          minimum: 0
+
+    ApprovalListResponse:
+      type: object
+      required: [items, pending_count]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApprovalTicketItem"
+        pending_count:
+          type: integer
+          minimum: 0
+
+    ApprovalDecisionResponse:
+      type: object
+      required: [ticket, execution_result, message]
+      properties:
+        ticket:
+          $ref: "#/components/schemas/ApprovalTicketItem"
+        execution_result:
+          type: [object, "null"]
+        message:
+          type: string

@@ -1959,3 +1959,63 @@ export interface AdminLlmTracesResponse {
   };
   traces: LlmTraceItem[];
 }
+
+export type ApprovalActionType = "approve_correction" | "publish_report";
+export type ApprovalTicketStatus = "pending" | "approved" | "rejected" | "expired" | "failed";
+export type ApprovalDecision = "approve" | "reject";
+
+export interface ApprovalTicketItem {
+  ticket_id: string;
+  ticket_code: string;
+  thread_id: string | null;
+  company_id: string;
+  entity_id: string;
+  cycle: Cycle;
+  period_id: string;
+  action_type: ApprovalActionType;
+  expected_revision: number;
+  expected_source_sha256: string | null;
+  status: ApprovalTicketStatus;
+  requested_by: string;
+  decided_by: string | null;
+  decision_channel: string | null;
+  decision_note: string | null;
+  expires_at: string;
+  created_at: string;
+  decided_at: string | null;
+  summary_label: string;
+  can_decide: boolean;
+  cannot_decide_reason: string | null;
+}
+
+export interface ApprovalSubmitRequest {
+  company_id: string;
+  entity_id: string;
+  cycle: Cycle;
+  period_id: string;
+  action_type: ApprovalActionType;
+  expected_revision: number;
+  run_id?: string | null;
+  note?: string | null;
+}
+
+export interface ApprovalSubmitResponse {
+  ticket: ApprovalTicketItem;
+  wa_notified_count: number;
+}
+
+export interface ApprovalPendingListResponse {
+  items: ApprovalTicketItem[];
+  pending_count: number;
+}
+
+export interface ApprovalDecisionRequest {
+  decision: ApprovalDecision;
+  note?: string | null;
+}
+
+export interface ApprovalDecisionResponse {
+  ticket: ApprovalTicketItem;
+  execution_result: Record<string, unknown> | null;
+  message: string;
+}

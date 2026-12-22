@@ -1,10 +1,13 @@
 import type {
+  ApprovalActionType,
+  ApprovalDecision,
+  ApprovalTicketItem,
   NotificationActionRequest,
   NotificationFilterCategory,
   NotificationFilterStatus,
 } from "../api/types";
 import type { AppState } from "../state";
-import { esc, fmtMoney, parseNumeric } from "../utils/format";
+import { esc, fmtCycleLabel, fmtCyclePeriodLabel, fmtDateId, fmtMoney, parseNumeric } from "../utils/format";
 import { renderCardBlockSkeleton } from "./skeleton";
 
 export interface NotificationHandlers {
@@ -12,6 +15,23 @@ export interface NotificationHandlers {
   onChangeNotifFilter: (status: NotificationFilterStatus, category: NotificationFilterCategory) => Promise<void>;
   onActNotification: (notificationId: string, payload: NotificationActionRequest) => Promise<void>;
   onEvaluateAlerts: () => Promise<void>;
+  onDecideApproval: (ticketCode: string, decision: ApprovalDecision, note: string) => Promise<void>;
+}
+
+function approvalActionLabel(actionType: ApprovalActionType): string {
+  return actionType === "publish_report" ? "Penerbitan Laporan Resmi" : "Pengesahan Koreksi";
+}
+
+function fmtApprovalExpiry(iso: string | null | undefined): string {
+  if (!iso) return "n.a.";
+  const datePart = fmtDateId(iso);
+  const timeMatch = /T(\d{2}:\d{2})/.exec(iso);
+  return timeMatch ? `${datePart} ${timeMatch[1]}` : datePart;
+}
+
+function resolveScopeEntityName(state: AppState, entityId: string): string {
+  const matched = state.session?.scopes.find((s) => s.entity_id === entityId);
+  return matched?.entity_name ?? entityId;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -28,7 +48,9 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export function renderNotificationBellButtonHtml(state: AppState): string {
   const unread = Math.max(0, state.notifUnreadCount);
-  const badgeLabel = unread > 99 ? "99+" : String(unread);
+  const pendingCount = state.pendingApprovals.length;
+  const totalBadge = unread + pendingCount;
+  const badgeLabel = totalBadge > 99 ? "99+" : String(totalBadge);
   return `
     <button
       type="button"
@@ -37,14 +59,14 @@ export function renderNotificationBellButtonHtml(state: AppState): string {
       aria-expanded="${state.notifDrawerOpen}"
       aria-haspopup="dialog"
       aria-controls="notif-drawer"
-      aria-label="Kotak masuk notifikasi (${unread} belum dibaca)"
+      aria-label="Kotak masuk notifikasi (${unread} belum dibaca, ${pendingCount} menunggu persetujuan)"
       title="Kotak Masuk Notifikasi"
     >
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
         <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
       </svg>
-      <span class="bell-badge ${unread === 0 ? "is-zero" : ""}" id="bell-badge-count">${esc(badgeLabel)}</span>
+      <span class="bell-badge ${totalBadge === 0 ? "is-zero" : ""}" id="bell-badge-count">${esc(badgeLabel)}</span>
     </button>
   `;
 }
@@ -74,7 +96,75 @@ export function renderNotificationDrawerHtml(state: AppState): string {
     { key: "resolved", label: "Selesai" },
   ];
 
-  const itemsHtml = state.notifLoading && state.notifItems.length === 0
+  const renderApprovalCardHtml = (ticket: ApprovalTicketItem): string => {
+    const isBusy = state.approvalBusyCode === ticket.ticket_code;
+    const isDisabled = isDemo || !ticket.can_decide || isBusy;
+    const safeId = ticket.ticket_code.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const entityLabel = resolveScopeEntityName(state, ticket.entity_id);
+    const reasonText = isDemo
+      ? "Mode Demo baca-saja"
+      : !ticket.can_decide
+        ? ticket.cannot_decide_reason || "Anda tidak dapat memutuskan tiket ini."
+        : "";
+
+    return `
+      <article class="notif-approval-card" data-approval-card="${esc(ticket.ticket_code)}">
+        <div class="notif-item-top">
+          <span class="notif-approval-code tabular">${esc(ticket.ticket_code)}</span>
+          <span class="badge is-accent">${esc(approvalActionLabel(ticket.action_type))}</span>
+        </div>
+        <div class="notif-title">${esc(ticket.summary_label)}</div>
+        <div class="notif-approval-meta">
+          <span><strong>Entitas:</strong> ${esc(entityLabel)} (${esc(fmtCycleLabel(ticket.cycle))} ${esc(fmtCyclePeriodLabel(ticket.period_id, ticket.cycle))})</span>
+          <span><strong>Pengaju:</strong> ${esc(ticket.requested_by)}</span>
+          <span><strong>Batas waktu:</strong> <span class="tabular">${esc(fmtApprovalExpiry(ticket.expires_at))}</span></span>
+        </div>
+        ${reasonText ? `<p class="notif-approval-reason" role="note">${esc(reasonText)}</p>` : ""}
+        <div class="field notif-approval-note-field">
+          <label for="apr-note-${esc(safeId)}">Catatan Keputusan (Opsional)</label>
+          <input
+            id="apr-note-${esc(safeId)}"
+            type="text"
+            maxlength="500"
+            placeholder="Tambahkan catatan persetujuan atau penolakan..."
+            data-approval-note="${esc(ticket.ticket_code)}"
+            ${isDisabled ? "disabled" : ""}
+          >
+        </div>
+        <div class="notif-actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-approval-decision="approve"
+            data-ticket-code="${esc(ticket.ticket_code)}"
+            ${isDisabled ? "disabled" : ""}
+            ${isBusy ? 'aria-busy="true"' : ""}
+          >${isBusy ? "Memproses..." : "Setujui"}</button>
+          <button
+            type="button"
+            class="btn admin-btn-danger"
+            data-approval-decision="reject"
+            data-ticket-code="${esc(ticket.ticket_code)}"
+            ${isDisabled ? "disabled" : ""}
+            ${isBusy ? 'aria-busy="true"' : ""}
+          >${isBusy ? "Memproses..." : "Tolak"}</button>
+        </div>
+      </article>
+    `;
+  };
+
+  const approvalsSectionHtml =
+    state.pendingApprovals.length > 0
+      ? `<section class="notif-approval-section" id="notif-approval-section" aria-labelledby="notif-approval-heading">
+          <div class="notif-approval-section-head">
+            <h3 id="notif-approval-heading" class="notif-approval-heading">Menunggu Persetujuan</h3>
+            <span class="badge is-warn tabular">${state.pendingApprovals.length} tiket</span>
+          </div>
+          ${state.pendingApprovals.map(renderApprovalCardHtml).join("")}
+        </section>`
+      : "";
+
+  const itemsHtml = (state.notifLoading || state.approvalsLoading) && state.notifItems.length === 0 && state.pendingApprovals.length === 0
     ? renderCardBlockSkeleton(4, "Memuat daftar notifikasi...")
     : state.notifItems.length === 0
       ? `<div class="state-box"><p>Tidak ada notifikasi pada penyaring status dan kategori ini.</p></div>`
@@ -183,6 +273,7 @@ export function renderNotificationDrawerHtml(state: AppState): string {
       </div>
 
       <div class="notif-list-body">
+        ${approvalsSectionHtml}
         ${itemsHtml}
       </div>
     </aside>
@@ -229,6 +320,18 @@ export function bindNotificationDrawer(
       const act = btn.dataset.notifAct as "mark_read" | "resolve" | "snooze";
       if (!nid || !act) return;
       void handlers.onActNotification(nid, act === "snooze" ? { action: "snooze", snooze_hours: 24 } : { action: act });
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>("[data-approval-decision]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ticketCode = btn.dataset.ticketCode;
+      const decision = btn.dataset.approvalDecision as ApprovalDecision;
+      if (!ticketCode || (decision !== "approve" && decision !== "reject")) return;
+      const card = btn.closest("[data-approval-card]");
+      const noteInput = card?.querySelector<HTMLInputElement>("[data-approval-note]");
+      const note = noteInput?.value.trim() ?? "";
+      void handlers.onDecideApproval(ticketCode, decision, note);
     });
   });
 }

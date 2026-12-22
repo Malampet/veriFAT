@@ -7,7 +7,7 @@ import logging
 import os
 import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -994,6 +994,75 @@ def get_scheduler_overview(conn: Any, db_path: Path, company_id: str) -> dict[st
     }
 
 
+def expire_stale_approval_tickets(
+    conn: Any,
+    company_id: str,
+    *,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Menandai tiket persetujuan yang melewati batas 7 hari sebagai kedaluwarsa dan mencatat notifikasi web."""
+    cutoff = now_utc if now_utc is not None else datetime.now(UTC)
+    if cutoff.tzinfo is None:
+        cutoff = cutoff.replace(tzinfo=UTC)
+    note = "Kedaluwarsa otomatis setelah 7 hari."
+    rows = conn.execute(
+        """
+        UPDATE approval_workflow_tickets
+        SET status = 'expired',
+            decision_channel = 'system',
+            decision_note = %s,
+            decided_at = %s
+        WHERE company_id = %s
+          AND status = 'pending'
+          AND expires_at <= %s
+        RETURNING ticket_code, thread_id, entity_id, cycle, period_id, action_type, requested_by
+        """,
+        (note, cutoff, company_id, cutoff),
+    ).fetchall()
+    ticket_codes: list[str] = []
+    if rows:
+        from web.backend.services.bot_ai.graphs.approval_graph import (
+            resume_approval_graph_decision,
+        )
+
+        for row in rows:
+            code = str(row["ticket_code"])
+            ticket_codes.append(code)
+            action_label = "pengesahan koreksi" if row["action_type"] == "approve_correction" else "penerbitan laporan"
+            target_route = f"/work/{company_id}/{row['entity_id']}/{row['cycle']}/{row['period_id']}"
+            summary = sanitize_llm_output(
+                f"Tiket {code} ({action_label} periode {row['period_id']}) dari {row['requested_by']} kedaluwarsa otomatis setelah 7 hari. Ajukan ulang dari veriFAT Web bila diperlukan.",
+                channel="web",
+            )
+            conn.execute(
+                """
+                INSERT INTO web_notifications (
+                    id, company_id, entity_id, category, severity, title, summary,
+                    amount_idr, due_date, target_route, status, dedup_key
+                )
+                VALUES (%s, %s, %s, 'sync_warning', 'warning', %s, %s, NULL, NULL, %s, 'unread', %s)
+                ON CONFLICT (dedup_key) DO NOTHING
+                """,
+                (
+                    uuid.uuid4().hex,
+                    company_id,
+                    str(row["entity_id"]),
+                    f"Tiket persetujuan kedaluwarsa: {code}",
+                    summary,
+                    target_route,
+                    f"approval_expired:{company_id}:{code}",
+                ),
+            )
+            resume_approval_graph_decision(
+                str(row["thread_id"]),
+                status="expired",
+                decided_by="system",
+                decision_channel="system",
+                decision_note=note,
+            )
+    return {"expired_count": len(ticket_codes), "ticket_codes": ticket_codes}
+
+
 class WibAutomationScheduler:
     """Thread latar belakang ringan (detak 60 detik) untuk seluruh jadwal otomatisasi WIB."""
 
@@ -1120,6 +1189,7 @@ class WibAutomationScheduler:
                 trigger_mode="scheduled",
                 wa_transport=wa_transport,
             )
+            jobs["approval_expiry"] = expire_stale_approval_tickets(conn, active_company)
             return {"enabled": True, "now_wib": local_wib.isoformat(), "jobs": jobs}
 
     def _loop(self) -> None:

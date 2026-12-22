@@ -1,3 +1,4 @@
+import type { ApprovalActionType } from "../api/types";
 import type { AppState } from "../state";
 import { hasPerm } from "../state";
 import { esc, fmtMoney, versusClass } from "../utils/format";
@@ -7,6 +8,7 @@ export interface ChecksHandlers {
   onApproveCorrections: () => Promise<void>;
   onRunChecks: () => Promise<void>;
   onOpenReporting: () => void;
+  onSubmitApproval: (actionType: ApprovalActionType, runId?: string | null) => Promise<void>;
 }
 
 export function renderChecksSection(
@@ -21,8 +23,12 @@ export function renderChecksSection(
   const deps = work.dependencies ?? [];
   const pendingCorr = state.draft?.corrections ?? [];
   const approvedAdj = work.adjustments ?? [];
+  const isDemo = Boolean(state.session?.is_demo);
+  const canEdit = hasPerm(state, "edit");
   const canApprove = hasPerm(state, "approve");
   const canRun = hasPerm(state, "run");
+  const canSubmitApproval = !isDemo && (canEdit || canRun);
+  const submitDisabled = state.draftDirty || Boolean(state.conflict409) || state.approvalSubmitting;
   const issues = state.lastRun?.issues ?? [];
 
   const matchingRun =
@@ -92,6 +98,7 @@ export function renderChecksSection(
             <span>Izinkan cetak PDF untuk edisi ini</span>
           </label>
           ${canRun ? `<button type="button" class="btn btn-primary" id="btn-run-checks" ${state.draftDirty || Boolean(state.conflict409) ? "disabled" : ""}>Jalankan Rekonsiliasi</button>` : ""}
+          ${matchingRun && matchingRun.ready && canSubmitApproval ? `<button type="button" class="btn btn-soft" id="btn-submit-pub-approval" ${submitDisabled ? "disabled" : ""} ${state.approvalSubmitting ? 'aria-busy="true"' : ""}>${state.approvalSubmitting ? "Mengajukan..." : "Ajukan Penerbitan (Web & WA)"}</button>` : ""}
           <button type="button" class="btn" id="btn-go-reporting">Buka Laporan Resmi</button>
         </div>
       </div>
@@ -133,7 +140,11 @@ export function renderChecksSection(
                   </tbody>
                 </table>
               </div>
-              ${canApprove ? `<button type="button" class="btn btn-primary" id="btn-approve-corr" ${state.draftDirty || Boolean(state.conflict409) ? "disabled" : ""}>Sahkan Paket Koreksi</button>` : `<p class="subline">Akun Anda tidak memiliki izin pengesahan koreksi.</p>`}`
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                ${canApprove ? `<button type="button" class="btn btn-primary" id="btn-approve-corr" ${state.draftDirty || Boolean(state.conflict409) ? "disabled" : ""}>Sahkan Paket Koreksi</button>` : ""}
+                ${canSubmitApproval ? `<button type="button" class="btn btn-soft" id="btn-submit-corr-approval" ${submitDisabled ? "disabled" : ""} ${state.approvalSubmitting ? 'aria-busy="true"' : ""}>${state.approvalSubmitting ? "Mengajukan..." : "Ajukan Persetujuan (Web & WA)"}</button>` : ""}
+                ${!canApprove && !canSubmitApproval ? `<p class="subline">Akun Anda tidak memiliki izin pengesahan koreksi.</p>` : ""}
+              </div>`
         }
       </article>
 
@@ -166,6 +177,12 @@ export function renderChecksSection(
     handlers.onTogglePdf((e.target as HTMLInputElement).checked);
   });
   container.querySelector("#btn-approve-corr")?.addEventListener("click", () => void handlers.onApproveCorrections());
+  container.querySelector("#btn-submit-corr-approval")?.addEventListener("click", () => {
+    void handlers.onSubmitApproval("approve_correction", null);
+  });
   container.querySelector("#btn-run-checks")?.addEventListener("click", () => void handlers.onRunChecks());
+  container.querySelector("#btn-submit-pub-approval")?.addEventListener("click", () => {
+    if (matchingRun) void handlers.onSubmitApproval("publish_report", matchingRun.id);
+  });
   container.querySelector("#btn-go-reporting")?.addEventListener("click", () => handlers.onOpenReporting());
 }

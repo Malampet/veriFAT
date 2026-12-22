@@ -1,4 +1,4 @@
-import type { AssistantMessageItem } from "../api/types";
+import type { ApprovalActionType, ApprovalDecision, ApprovalTicketItem, AssistantMessageItem } from "../api/types";
 import type { AppState } from "../state";
 import { activeScope } from "../state";
 import { esc, fmtCycleLabel, fmtCyclePeriodLabel } from "../utils/format";
@@ -6,6 +6,11 @@ import { esc, fmtCycleLabel, fmtCyclePeriodLabel } from "../utils/format";
 export interface AssistantHandlers {
   onToggleAssistant: (open: boolean) => void;
   onSendAssistantMessage: (message: string) => Promise<void>;
+  onDecideApproval: (ticketCode: string, decision: ApprovalDecision, note: string) => Promise<void>;
+}
+
+function approvalActionLabel(actionType: ApprovalActionType): string {
+  return actionType === "publish_report" ? "Penerbitan Laporan Resmi" : "Pengesahan Koreksi";
 }
 
 export const ASSISTANT_LOADING_STEPS = [
@@ -21,15 +26,12 @@ const QUICK_PROMPTS = [
 ];
 
 const TOOL_LABELS: Record<string, string> = {
-  get_pnl_summary: "Ringkasan Laba Rugi",
-  get_cash_status: "Status Kas",
-  get_variance_drivers: "Pemicu Varians",
-  get_entity_notes: "Catatan Unit",
-  get_company_context: "Konteks Perusahaan",
-  get_payables_aging: "Umur Utang",
-  get_receivables_aging: "Umur Piutang",
-  run_audit_check: "Audit Decimal",
-  get_tie_outs: "Cek Rekonsiliasi",
+  get_financial_statement_summary: "Ringkasan 5 Laporan",
+  get_variance_findings: "Temuan Varians",
+  get_account_drilldown_lines: "Rincian Jurnal Akun",
+  get_cash_and_payables_status: "Kas & Utang Pemasok",
+  get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
+  get_entity_context_packet: "Konteks Entitas",
 };
 
 function toolLabel(raw: string): string {
@@ -116,6 +118,62 @@ function renderLoadingStepTrackerHtml(activeIndex: number): string {
           <div class="skel-dark-line h-block"></div>
         </div>
       </div>
+    </div>
+  `;
+}
+
+function renderApprovalStripHtml(state: AppState): string {
+  const isDemo = Boolean(state.session?.is_demo);
+  const items = state.pendingApprovals.filter((t) => t.entity_id === state.entityId);
+  if (items.length === 0) return "";
+
+  const cardsHtml = items
+    .map((ticket: ApprovalTicketItem) => {
+      const isBusy = state.approvalBusyCode === ticket.ticket_code;
+      const isDisabled = isDemo || !ticket.can_decide || isBusy;
+      const reasonText = isDemo
+        ? "Mode Demo baca-saja"
+        : !ticket.can_decide
+          ? ticket.cannot_decide_reason || "Anda tidak dapat memutuskan tiket ini."
+          : "";
+      return `
+        <div class="assistant-approval-card" data-dock-approval-card="${esc(ticket.ticket_code)}">
+          <div class="assistant-approval-top">
+            <span class="assistant-approval-code tabular">${esc(ticket.ticket_code)}</span>
+            <span class="assistant-approval-type">${esc(approvalActionLabel(ticket.action_type))}</span>
+          </div>
+          <p class="assistant-approval-summary">${esc(ticket.summary_label)}</p>
+          ${reasonText ? `<p class="assistant-approval-reason">${esc(reasonText)}</p>` : ""}
+          <div class="assistant-approval-actions">
+            <button
+              type="button"
+              class="assistant-apr-btn is-approve"
+              data-dock-approval-decision="approve"
+              data-ticket-code="${esc(ticket.ticket_code)}"
+              ${isDisabled ? "disabled" : ""}
+              ${isBusy ? 'aria-busy="true"' : ""}
+            >${isBusy ? "Memproses..." : "Setujui"}</button>
+            <button
+              type="button"
+              class="assistant-apr-btn is-reject"
+              data-dock-approval-decision="reject"
+              data-ticket-code="${esc(ticket.ticket_code)}"
+              ${isDisabled ? "disabled" : ""}
+              ${isBusy ? 'aria-busy="true"' : ""}
+            >${isBusy ? "Memproses..." : "Tolak"}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="assistant-approval-strip" id="assistant-approval-strip" role="region" aria-label="Persetujuan tertunda unit aktif">
+      <div class="assistant-approval-head">
+        <span class="assistant-approval-heading">Persetujuan Tertunda</span>
+        <span class="assistant-approval-count tabular">${items.length}</span>
+      </div>
+      ${cardsHtml}
     </div>
   `;
 }
@@ -220,6 +278,8 @@ export function renderAssistantDockHtml(state: AppState): string {
           <span class="assistant-ctx-chip tabular">${esc(periodLabel)}</span>
         </div>
 
+        <div class="assistant-approval-slot" id="assistant-approval-slot">${renderApprovalStripHtml(state)}</div>
+
         <div
           class="assistant-messages assistant-stagger-3"
           id="assistant-messages"
@@ -296,6 +356,11 @@ export function syncAssistantDockDom(state: AppState): boolean {
       <span class="assistant-ctx-chip">${esc(cycleLabel)}</span>
       <span class="assistant-ctx-chip tabular">${esc(periodLabel)}</span>
     `;
+  }
+
+  const approvalSlot = document.getElementById("assistant-approval-slot");
+  if (approvalSlot) {
+    approvalSlot.innerHTML = renderApprovalStripHtml(state);
   }
 
   msgs.innerHTML = renderMessagesInnerHtml(state);
@@ -381,6 +446,16 @@ export function bindAssistantDock(
       if (!prompt) return;
       void handlers.onSendAssistantMessage(prompt);
     });
+  });
+
+  const approvalSlot = container.querySelector<HTMLElement>("#assistant-approval-slot");
+  approvalSlot?.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-dock-approval-decision]");
+    if (!btn || btn.disabled) return;
+    const ticketCode = btn.dataset.ticketCode;
+    const decision = btn.dataset.dockApprovalDecision as ApprovalDecision;
+    if (!ticketCode || (decision !== "approve" && decision !== "reject")) return;
+    void handlers.onDecideApproval(ticketCode, decision, "");
   });
 
   const msgs = container.querySelector<HTMLElement>("#assistant-messages");

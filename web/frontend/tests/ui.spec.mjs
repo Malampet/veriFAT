@@ -396,6 +396,9 @@ function buildMockFixtures() {
       },
     ],
     alertRulesCanEdit: true,
+    pendingApprovals: [],
+    approvalSubmitBodies: [],
+    approvalDecisionCalls: [],
     alertRules: [
       { rule_key: "ap_due_urgent", enabled: true, schedule_wib: "08:00", threshold_days: 7, threshold_pct: null, channels: ["web", "whatsapp"] },
       { rule_key: "ar_due_urgent", enabled: true, schedule_wib: "08:00", threshold_days: 7, threshold_pct: null, channels: ["web", "whatsapp"] },
@@ -935,6 +938,61 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           audit_status: "verified",
         });
       }
+      if (pathname === "/api/v1/approvals/pending" && req.method === "GET") {
+        const entFilter = urlObj.searchParams.get("entity_id") || "";
+        const statusFilter = urlObj.searchParams.get("status") || "pending";
+        const limit = Number(urlObj.searchParams.get("limit") || "50");
+        const items = fx.pendingApprovals
+          .filter((t) => (!statusFilter || t.status === statusFilter) && (!entFilter || t.entity_id === entFilter))
+          .slice(0, limit);
+        return reply(200, { items, pending_count: items.length });
+      }
+      if (pathname === "/api/v1/approvals/submit" && req.method === "POST") {
+        fx.approvalSubmitBodies.push(body);
+        const code = `APR-${1010 + fx.approvalSubmitBodies.length}`;
+        const ticket = {
+          ticket_id: `tid-${code}`,
+          ticket_code: code,
+          thread_id: null,
+          company_id: body.company_id,
+          entity_id: body.entity_id,
+          cycle: body.cycle,
+          period_id: body.period_id,
+          action_type: body.action_type,
+          expected_revision: body.expected_revision,
+          expected_source_sha256: "sha256-mock-001",
+          status: "pending",
+          requested_by: "cfo_uji",
+          decided_by: null,
+          decision_channel: null,
+          decision_note: null,
+          expires_at: "2026-12-23T09:00:00Z",
+          created_at: "2026-12-22T09:00:00Z",
+          decided_at: null,
+          summary_label: body.action_type === "publish_report" ? "Terbitkan edisi laporan resmi periode aktif" : "Sahkan paket koreksi saldo periode aktif",
+          can_decide: false,
+          cannot_decide_reason: "Pengaju tidak dapat mengesahkan tiket sendiri (maker-checker).",
+        };
+        fx.pendingApprovals.unshift(ticket);
+        return reply(200, { ticket, wa_notified_count: 2 });
+      }
+      const aprDecideMatch = /^\/api\/v1\/approvals\/([^/]+)\/decision$/.exec(pathname);
+      if (aprDecideMatch && req.method === "POST") {
+        const ticketCode = decodeURIComponent(aprDecideMatch[1]);
+        fx.approvalDecisionCalls.push({ ticketCode, body });
+        const target = fx.pendingApprovals.find((t) => t.ticket_code === ticketCode);
+        if (!target) return reply(404, { detail: "Tiket persetujuan tidak ditemukan." });
+        target.status = body.decision === "approve" ? "approved" : "rejected";
+        target.decided_by = "cfo_uji";
+        target.decision_channel = "web";
+        target.decision_note = body.note ?? null;
+        target.decided_at = "2026-12-22T10:00:00Z";
+        return reply(200, {
+          ticket: target,
+          execution_result: { ok: true },
+          message: `Tiket ${ticketCode} berhasil ${body.decision === "approve" ? "disetujui" : "ditolak"}.`,
+        });
+      }
       if (/^\/api\/v1\/notifications\/[^/]+\/[^/]+$/.test(pathname) && req.method === "GET") {
         const st = urlObj.searchParams.get("status") || "all";
         const cat = urlObj.searchParams.get("category") || "all";
@@ -1208,7 +1266,14 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           reply_text: `Ringkasan untuk ${body.entity_id} (${body.period_id}): Laba usaha tercatat Rp 282.400.000 (+6,6% BvA).`,
           llm_mode: "deterministic",
           graph_used: "investigation_graph",
-          tools_called: ["get_pnl_summary", "get_variance_drivers", "run_audit_check"],
+          tools_called: [
+            "get_financial_statement_summary",
+            "get_variance_findings",
+            "get_account_drilldown_lines",
+            "get_cash_and_payables_status",
+            "get_ar_and_bank_recon_status",
+            "get_entity_context_packet",
+          ],
           source_sha256: "a1b2c3d4e5f67890",
           audit_status: "verified",
           entity_id: body.entity_id,
@@ -2892,7 +2957,14 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         textareaEnabled: inp.disabled === false,
         btnEnabled: btn.disabled === false,
         hasVerifiedBadge: rootTxt.includes("Teraudit Decimal"),
-        hasToolChip: rootTxt.includes("Ringkasan Laba Rugi"),
+        hasToolChip: [
+          "Ringkasan 5 Laporan",
+          "Temuan Varians",
+          "Rincian Jurnal Akun",
+          "Kas & Utang Pemasok",
+          "Piutang & Rekonsiliasi Bank",
+          "Konteks Entitas",
+        ].every((lbl) => rootTxt.includes(lbl)),
         hasReply: rootTxt.includes("Rp 282.400.000"),
       };
     `);
@@ -2937,9 +3009,210 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await cdp.send("Emulation.setEmulatedMedia", { media: "screen" });
     assert.equal(hiddenInPrint, true, "@media print wajib menyembunyikan .assistant-dock-root");
 
-    // Tutup dock sebelum loop viewport umum dan kembali ke tab Admin untuk alur selanjutnya
+    // Tutup dock sebelum pengujian Tahap 3 Persetujuan Hibrida
+    await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
+    await waitMs(220);
+
+    // Tahap 3: Kartu Persetujuan pada Lonceng Notifikasi, Obsidian Dock, dan Tab Pemeriksaan
+    fx.pendingApprovals = [
+      {
+        ticket_id: "tid-1001",
+        ticket_code: "APR-1001",
+        thread_id: "thr-1",
+        company_id: "induk_group_01",
+        entity_id: "unit_01",
+        cycle: "monthly",
+        period_id: "2026-12",
+        action_type: "approve_correction",
+        expected_revision: fx.work.revision,
+        expected_source_sha256: "sha256-a1",
+        status: "pending",
+        requested_by: "analis_01",
+        decided_by: null,
+        decision_channel: null,
+        decision_note: null,
+        expires_at: "2026-12-23T17:00:00Z",
+        created_at: "2026-12-22T08:00:00Z",
+        decided_at: null,
+        summary_label: "Koreksi saldo kas operasional Rp 2.500.000",
+        can_decide: true,
+        cannot_decide_reason: null,
+      },
+      {
+        ticket_id: "tid-1002",
+        ticket_code: "APR-1002",
+        thread_id: "thr-2",
+        company_id: "induk_group_01",
+        entity_id: "unit_01_cabang_a",
+        cycle: "monthly",
+        period_id: "2026-12",
+        action_type: "publish_report",
+        expected_revision: 0,
+        expected_source_sha256: "sha256-a2",
+        status: "pending",
+        requested_by: "cfo_uji",
+        decided_by: null,
+        decision_channel: null,
+        decision_note: null,
+        expires_at: "2026-12-23T18:00:00Z",
+        created_at: "2026-12-22T08:15:00Z",
+        decided_at: null,
+        summary_label: "Penerbitan Laporan Resmi Cabang Kemang",
+        can_decide: false,
+        cannot_decide_reason: "Pengaju tidak dapat mengesahkan tiket sendiri (maker-checker).",
+      },
+      {
+        ticket_id: "tid-1003",
+        ticket_code: "APR-1003",
+        thread_id: "thr-3",
+        company_id: "induk_group_01",
+        entity_id: "unit_01",
+        cycle: "monthly",
+        period_id: "2026-12",
+        action_type: "publish_report",
+        expected_revision: fx.work.revision,
+        expected_source_sha256: "sha256-a3",
+        status: "pending",
+        requested_by: "analis_02",
+        decided_by: null,
+        decision_channel: null,
+        decision_note: null,
+        expires_at: "2026-12-23T19:00:00Z",
+        created_at: "2026-12-22T08:30:00Z",
+        decided_at: null,
+        summary_label: "Penerbitan Laporan Resmi Unit 01",
+        can_decide: true,
+        cannot_decide_reason: null,
+      },
+    ];
+
+    // 1. Buka Lonceng Notifikasi -> badge menjumlahkan unread (1) + pending (3) = 4
+    await cdp.evalJS(`document.getElementById("btn-notif-bell").click();`);
+    await waitMs(300);
+    const bellAprCheck = await cdp.evalJS(`
+      const badgeText = document.getElementById("bell-badge-count")?.textContent?.trim();
+      const sec = document.getElementById("notif-approval-section");
+      const card1002 = document.querySelector('[data-approval-card="APR-1002"]');
+      const c1002Btns = card1002 ? Array.from(card1002.querySelectorAll('[data-approval-decision]')) : [];
+      return {
+        badgeText,
+        hasSection: Boolean(sec && sec.innerText.includes("Menunggu Persetujuan")),
+        hasApr1001: Boolean(document.querySelector('[data-approval-card="APR-1001"]')),
+        hasApr1002: Boolean(card1002),
+        makerCheckerDisabled: c1002Btns.length === 2 && c1002Btns.every((b) => b.disabled === true),
+        makerCheckerReason: Boolean(card1002?.innerText.includes("maker-checker")),
+      };
+    `);
+    assert.deepEqual(
+      bellAprCheck,
+      {
+        badgeText: "4",
+        hasSection: true,
+        hasApr1001: true,
+        hasApr1002: true,
+        makerCheckerDisabled: true,
+        makerCheckerReason: true,
+      },
+      "Lonceng Notifikasi wajib menampilkan Menunggu Persetujuan, menjumlahkan badge, dan menonaktifkan tiket maker-checker",
+    );
+
+    // Uji aksi Setujui dengan catatan opsional dari Lonceng Notifikasi
     await cdp.evalJS(`
-      document.getElementById("btn-assistant-close")?.click();
+      const noteInp = document.querySelector('[data-approval-note="APR-1001"]');
+      if (noteInp) noteInp.value = "Disetujui CFO";
+      document.querySelector('[data-approval-decision="approve"][data-ticket-code="APR-1001"]')?.click();
+    `);
+    await waitMs(350);
+    const afterApproveBell = await cdp.evalJS(`
+      return {
+        badgeText: document.getElementById("bell-badge-count")?.textContent?.trim(),
+        apr1001Gone: !document.querySelector('[data-approval-card="APR-1001"]'),
+      };
+    `);
+    assert.deepEqual(
+      {
+        ...afterApproveBell,
+        call: fx.approvalDecisionCalls[0],
+      },
+      {
+        badgeText: "3",
+        apr1001Gone: true,
+        call: { ticketCode: "APR-1001", body: { decision: "approve", note: "Disetujui CFO" } },
+      },
+      "Klik Setujui di Lonceng Notifikasi wajib memanggil /decision beserta catatan dan menyinkronkan badge",
+    );
+
+    // 2. Tutup lonceng, buka Obsidian Dock -> hanya tiket unit_01 (APR-1003) yang tampil di strip gelap
+    await cdp.evalJS(`document.getElementById("btn-close-notif")?.click();`);
+    await waitMs(150);
+    await cdp.evalJS(`document.getElementById("assistant-launcher")?.click();`);
+    await waitMs(220);
+    const dockAprCheck = await cdp.evalJS(`
+      const strip = document.getElementById("assistant-approval-strip");
+      return {
+        hasStrip: Boolean(strip),
+        showsApr1003: Boolean(strip?.innerText.includes("APR-1003")),
+        hidesApr1002: Boolean(strip && !strip.innerText.includes("APR-1002")),
+      };
+    `);
+    assert.deepEqual(
+      dockAprCheck,
+      { hasStrip: true, showsApr1003: true, hidesApr1002: true },
+      "Obsidian Dock wajib menampilkan strip Persetujuan Tertunda hanya untuk entityId aktif",
+    );
+
+    // Uji aksi Tolak dari Obsidian Dock
+    await cdp.evalJS(`document.querySelector('[data-dock-approval-decision="reject"][data-ticket-code="APR-1003"]')?.click();`);
+    await waitMs(350);
+    assert.deepEqual(
+      fx.approvalDecisionCalls[1],
+      { ticketCode: "APR-1003", body: { decision: "reject" } },
+      "Klik Tolak di Obsidian Dock wajib memanggil /decision dengan decision=reject",
+    );
+    const dockEmptyAfterReject = await cdp.evalJS(`return !document.getElementById("assistant-approval-strip");`);
+    assert.equal(dockEmptyAfterReject, true, "Strip Persetujuan Tertunda Obsidian Dock wajib hilang saat tidak ada tiket unit aktif");
+
+    // Tutup Obsidian Dock, lalu uji tombol Ajukan Persetujuan & Ajukan Penerbitan di Tab Pemeriksaan (checks.ts)
+    await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
+    await waitMs(200);
+    fx.work.draft.corrections = [
+      { account: "KAS", party: "unit_01", source: "685400000.00", effective: "685400000.00", value: "686400000.00", reason: "Penyesuaian kas kecil", evidence: "BA-001" },
+    ];
+    fx.work.latest_runs = [{ id: "run-apr-01", revision: fx.work.revision, ready: true, pdf: true, issues: [] }];
+    await cdp.evalJS(`
+      const anBtn = Array.from(document.querySelectorAll('[data-ws="analyst"]')).find((b) => b.offsetParent !== null);
+      anBtn?.click();
+    `);
+    await waitMs(250);
+    await cdp.evalJS(`document.getElementById("btn-reload-work")?.click();`);
+    await waitMs(300);
+    await cdp.evalJS(`document.querySelector('[data-an-sub="Pemeriksaan"]')?.click();`);
+    await waitMs(200);
+    const checksAprBtns = await cdp.evalJS(`
+      return {
+        hasCorrBtn: Boolean(document.getElementById("btn-submit-corr-approval")),
+        hasPubBtn: Boolean(document.getElementById("btn-submit-pub-approval")),
+        corrDisabled: document.getElementById("btn-submit-corr-approval")?.disabled,
+        pubDisabled: document.getElementById("btn-submit-pub-approval")?.disabled,
+      };
+    `);
+    assert.deepEqual(
+      checksAprBtns,
+      { hasCorrBtn: true, hasPubBtn: true, corrDisabled: false, pubDisabled: false },
+      "Tab Pemeriksaan wajib menampilkan tombol Ajukan Persetujuan dan Ajukan Penerbitan aktif saat kondisi bersih",
+    );
+
+    await cdp.evalJS(`document.getElementById("btn-submit-corr-approval")?.click();`);
+    await waitMs(300);
+    await cdp.evalJS(`document.getElementById("btn-submit-pub-approval")?.click();`);
+    await waitMs(300);
+    assert.equal(fx.approvalSubmitBodies.length, 2, "Kedua tombol pengajuan wajib memanggil POST /api/v1/approvals/submit");
+    assert.equal(fx.approvalSubmitBodies[0].action_type, "approve_correction");
+    assert.equal(fx.approvalSubmitBodies[1].action_type, "publish_report");
+    assert.equal(fx.approvalSubmitBodies[1].run_id, "run-apr-01");
+
+    // Kembali ke tab Admin untuk alur selanjutnya
+    await cdp.evalJS(`
       const admBtn = Array.from(document.querySelectorAll('[data-ws="admin"]')).find((b) => b.offsetParent !== null);
       admBtn?.click();
     `);
@@ -3023,6 +3296,48 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         assert.deepEqual(m.small, [], `Target sentuh < 44px pada ${vp.name}/${tab}: ${JSON.stringify(m.small)}`);
         assert.equal(m.h1, 1, `Jumlah H1 harus tepat 1 pada ${vp.name}/${tab}`);
       }
+      // Verifikasi reflow & area sentuh pada Lonceng Notifikasi dan Obsidian Dock dengan tiket persetujuan aktif
+      await cdp.evalJS(`document.getElementById("btn-notif-bell")?.click();`);
+      await waitMs(220);
+      const bellLayout = await cdp.evalJS(`
+        const drawer = document.getElementById("notif-drawer");
+        const small = [];
+        for (const el of Array.from(drawer?.querySelectorAll("button, input, select") || [])) {
+          if (el.offsetParent === null) continue;
+          const r = el.getBoundingClientRect();
+          if (r.height < 43.5 || r.width < 43.5) small.push({ tag: el.tagName, id: el.id, w: Math.round(r.width), h: Math.round(r.height) });
+        }
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : 0,
+          small,
+        };
+      `);
+      assert.ok(bellLayout.overflow <= 0 && bellLayout.drawerOverflow <= 1, `Overflow pada Lonceng Notifikasi ${vp.name}: ${JSON.stringify(bellLayout)}`);
+      assert.deepEqual(bellLayout.small, [], `Target sentuh < 44px di Lonceng Notifikasi ${vp.name}: ${JSON.stringify(bellLayout.small)}`);
+      await cdp.evalJS(`document.getElementById("btn-close-notif")?.click();`);
+      await waitMs(120);
+
+      await cdp.evalJS(`document.getElementById("assistant-launcher")?.click();`);
+      await waitMs(220);
+      const dockLayout = await cdp.evalJS(`
+        const panel = document.getElementById("assistant-panel");
+        const small = [];
+        for (const el of Array.from(panel?.querySelectorAll("button, textarea") || [])) {
+          if (el.offsetParent === null) continue;
+          const r = el.getBoundingClientRect();
+          if (r.height < 43.5 || r.width < 43.5) small.push({ tag: el.tagName, id: el.id, w: Math.round(r.width), h: Math.round(r.height) });
+        }
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
+          small,
+        };
+      `);
+      assert.ok(dockLayout.overflow <= 0 && dockLayout.panelOverflow <= 1, `Overflow pada Obsidian Dock ${vp.name}: ${JSON.stringify(dockLayout)}`);
+      assert.deepEqual(dockLayout.small, [], `Target sentuh < 44px di Obsidian Dock ${vp.name}: ${JSON.stringify(dockLayout.small)}`);
+      await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
+      await waitMs(120);
       if (vp.mobile) {
         // Pastikan strip sub-tab Ruang Analis di ponsel 390px tampil 1 baris geser horizontal (flex-wrap: nowrap)
         await cdp.evalJS(`

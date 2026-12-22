@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from web.backend.api.deps import AppContext, get_context
 from web.backend.api.routes_admin import router as admin_router
+from web.backend.api.routes_approvals import router as approvals_router
 from web.backend.api.routes_assistant import router as assistant_router
 from web.backend.api.routes_auth import router as auth_router
 from web.backend.api.routes_bot import router as bot_router
@@ -206,6 +207,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(approvals_router)
     app.include_router(assistant_router)
     app.include_router(bot_router)
     app.include_router(bot_bridge_router)

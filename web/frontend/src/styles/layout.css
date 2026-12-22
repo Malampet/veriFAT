@@ -2703,6 +2703,93 @@ footer.foot {
   font-size: 0.78rem;
 }
 
+.notif-approval-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.notif-approval-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notif-approval-heading {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.notif-approval-card {
+  border: 1px solid var(--warn-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: #FFFDF7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notif-approval-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #FFFFFF;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.notif-approval-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.notif-approval-reason {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-ink);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.notif-approval-note-field {
+  margin: 0;
+  gap: 4px;
+}
+
+.notif-approval-note-field label {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.notif-approval-note-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
 .notif-wa-box {
   background: var(--surface-tonal);
   border: 1px solid var(--border-subtle);
@@ -4634,6 +4721,142 @@ footer.foot {
   white-space: nowrap;
 }
 
+.assistant-approval-slot {
+  flex-shrink: 0;
+  max-height: 190px;
+  overflow-y: auto;
+  background: #0E1522;
+}
+
+.assistant-approval-slot:empty {
+  display: none;
+}
+
+.assistant-approval-strip {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(245, 158, 11, 0.32);
+  background: #141D2E;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assistant-approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.assistant-approval-heading {
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #FDE68A;
+}
+
+.assistant-approval-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #FDE68A;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.assistant-approval-card {
+  background: #1A253B;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.assistant-approval-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.assistant-approval-code {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #0E1522;
+  border: 1px solid rgba(195, 200, 247, 0.28);
+  color: #FFFFFF;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.assistant-approval-type {
+  font-size: 0.7rem;
+  color: #CBD5E1;
+  font-weight: 600;
+}
+
+.assistant-approval-summary {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #E2E8F0;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.assistant-approval-reason {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #FDE68A;
+  line-height: 1.35;
+}
+
+.assistant-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistant-apr-btn {
+  flex: 1 1 0;
+  min-width: 84px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.assistant-apr-btn.is-approve {
+  border: 1px solid var(--blue);
+  background: var(--blue);
+  color: #FFFFFF;
+}
+
+.assistant-apr-btn.is-approve:hover:not(:disabled) {
+  background: #4054D6;
+  border-color: #4054D6;
+}
+
+.assistant-apr-btn.is-reject {
+  border: 1px solid rgba(252, 165, 165, 0.55);
+  background: rgba(180, 35, 24, 0.28);
+  color: #FEE2E2;
+}
+
+.assistant-apr-btn.is-reject:hover:not(:disabled) {
+  background: rgba(180, 35, 24, 0.45);
+}
+
 .assistant-messages {
   flex: 1 1 auto;
   min-height: 0;
@@ -4996,6 +5219,10 @@ footer.foot {
     height: min(560px, calc(100dvh - 148px));
     border-radius: 16px;
     border-color: rgba(195, 200, 247, 0.28);
+  }
+
+  .assistant-approval-slot {
+    max-height: 150px;
   }
 }
 

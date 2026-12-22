@@ -162,6 +162,88 @@ def save_draft(
         return write_draft(conn, ws, rev, draft, actor_name, proposer_user_id=proposer_id)
 
 
+def execute_approve_corrections_in_tx(
+    conn: Any,
+    ctx: AppContext,
+    ws: WorkspaceContext,
+    *,
+    expected_revision: int,
+    source_stamp_value: str = "",
+    approver_override: str | None = None,
+) -> dict[str, Any]:
+    """Mengesahkan paket koreksi draf dalam transaksi PostgreSQL aktif secara atomik."""
+    approver_name = approver_override or ws.operator.username
+    rev, draft, proposer_name = require_current_revision(conn, ws, expected_revision)
+    if ws.is_group or ws.cycle != "monthly" or not draft.get("corrections"):
+        raise HTTPException(422, "Tidak ada paket koreksi unit bulanan untuk disahkan.")
+
+    proposed = [
+        {**item, "entity_id": ws.entity, "period_id": ws.period}
+        for item in draft["corrections"]
+    ]
+    history = load_approved_changes(conn, ctx.root, ws)
+    before_sha = ""
+    if source_stamp_value:
+        before_report, before_sha, _, _ = compute_workspace(ctx, ws, history)
+        if source_stamp(before_report, before_sha, history) != source_stamp_value:
+            raise SourceConflict("Data untuk pemeriksaan berubah. Muat ulang kertas kerja.")
+
+    report, proposed_sha, _, _ = compute_workspace(ctx, ws, history, proposed=proposed)
+    if source_stamp_value and proposed_sha != before_sha:
+        raise SourceConflict("Buku impor berubah saat pengesahan. Ulangi pemeriksaan.")
+    if not report["ready"]:
+        failed = [r["label"] for r in report["checks"] if not r["passed"]]
+        raise HTTPException(422, "Pengesahan tertahan. " + ", ".join(failed or [report["status"]]))
+
+    approved_at = utc_now_iso()
+    receipt = {
+        "scope": ws.key,
+        "revision": rev,
+        "source_sha256": proposed_sha,
+        "checks": report["checks"],
+        "approved_at": approved_at,
+        "approved_by": approver_name,
+        "package_sha256": digest(proposed),
+    }
+    for item in proposed:
+        if Decimal(item["value"]) == Decimal(item["effective"]):
+            raise HTTPException(422, "Nilai koreksi sama dengan saldo pelaporan.")
+        inserted = conn.execute(
+            """
+            INSERT INTO approved_corrections (
+                company_id, entity_id, period_id, local_account_code, counterparty_entity_id,
+                source_amount, effective_amount, corrected_amount, reason, evidence_ref,
+                proposer, approver, approved_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+            """,
+            (
+                ws.company,
+                ws.entity,
+                ws.period,
+                item["account"],
+                item["party"],
+                item["source"],
+                item["effective"],
+                item["value"],
+                item["reason"],
+                item["evidence"],
+                proposer_name or approver_name,
+                approver_name,
+                approved_at,
+            ),
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO correction_audits (correction_id, receipt) VALUES (%s, %s::jsonb)",
+            (inserted["id"], pack(receipt)),
+        )
+
+    draft["corrections"] = []
+    updated = write_draft(conn, ws, rev, draft, approver_name)
+    return {"revision": updated["revision"], "approved_count": len(proposed)}
+
+
 @router.post("/approve")
 def approve_corrections(
     body: ApproveRequest,
@@ -175,75 +257,13 @@ def approve_corrections(
         cached = replay_idempotency(conn, ws.key, "approve", idempotency_key, payload_dict)
         if cached is not None:
             return cached
-        rev, draft, proposer_name = require_current_revision(conn, ws, body.expected_revision)
-        if ws.is_group or ws.cycle != "monthly" or not draft.get("corrections"):
-            raise HTTPException(422, "Tidak ada paket koreksi unit bulanan untuk disahkan.")
-
-        proposed = [
-            {**item, "entity_id": ws.entity, "period_id": ws.period}
-            for item in draft["corrections"]
-        ]
-        history = load_approved_changes(conn, ctx.root, ws)
-        before_sha = ""
-        if body.source_stamp:
-            before_report, before_sha, _, _ = compute_workspace(ctx, ws, history)
-            if source_stamp(before_report, before_sha, history) != body.source_stamp:
-                raise SourceConflict("Data untuk pemeriksaan berubah. Muat ulang kertas kerja.")
-
-        report, proposed_sha, _, _ = compute_workspace(ctx, ws, history, proposed=proposed)
-        if body.source_stamp and proposed_sha != before_sha:
-            raise SourceConflict("Buku impor berubah saat pengesahan. Ulangi pemeriksaan.")
-        if not report["ready"]:
-            failed = [r["label"] for r in report["checks"] if not r["passed"]]
-            raise HTTPException(422, "Pengesahan tertahan. " + ", ".join(failed or [report["status"]]))
-
-        approved_at = utc_now_iso()
-        receipt = {
-            "scope": ws.key,
-            "revision": rev,
-            "source_sha256": proposed_sha,
-            "checks": report["checks"],
-            "approved_at": approved_at,
-            "approved_by": ws.operator.username,
-            "package_sha256": digest(proposed),
-        }
-        for item in proposed:
-            if Decimal(item["value"]) == Decimal(item["effective"]):
-                raise HTTPException(422, "Nilai koreksi sama dengan saldo pelaporan.")
-            inserted = conn.execute(
-                """
-                INSERT INTO approved_corrections (
-                    company_id, entity_id, period_id, local_account_code, counterparty_entity_id,
-                    source_amount, effective_amount, corrected_amount, reason, evidence_ref,
-                    proposer, approver, approved_at
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-                """,
-                (
-                    ws.company,
-                    ws.entity,
-                    ws.period,
-                    item["account"],
-                    item["party"],
-                    item["source"],
-                    item["effective"],
-                    item["value"],
-                    item["reason"],
-                    item["evidence"],
-                    proposer_name or ws.operator.username,
-                    ws.operator.username,
-                    approved_at,
-                ),
-            ).fetchone()
-            conn.execute(
-                "INSERT INTO correction_audits (correction_id, receipt) VALUES (%s, %s::jsonb)",
-                (inserted["id"], pack(receipt)),
-            )
-
-        draft["corrections"] = []
-        updated = write_draft(conn, ws, rev, draft, ws.operator.username)
-        response = {"revision": updated["revision"], "approved_count": len(proposed)}
+        response = execute_approve_corrections_in_tx(
+            conn,
+            ctx,
+            ws,
+            expected_revision=body.expected_revision,
+            source_stamp_value=body.source_stamp,
+        )
         return remember_idempotency(conn, ws.key, "approve", idempotency_key, payload_dict, response)
 
 

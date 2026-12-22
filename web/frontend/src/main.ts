@@ -11,6 +11,8 @@ import type {
   AdminUpdateLlmProfileRequest,
   AdminWhatsappPreferencesRequest,
   AlertRuleItemInput,
+  ApprovalActionType,
+  ApprovalDecision,
   AutoFillStrategy,
   CloseChecklistResponse,
   CompanyContextEntryCreateRequest,
@@ -91,6 +93,7 @@ let srcReqSeq = 0;
 let workReqSeq = 0;
 let pubReqSeq = 0;
 let notifReqSeq = 0;
+let approvalsReqSeq = 0;
 let ctxSumReqSeq = 0;
 let entityNotesReqSeq = 0;
 let investigationReqSeq = 0;
@@ -764,6 +767,55 @@ async function loadNotifications(): Promise<void> {
   }
 }
 
+async function loadPendingApprovals(): Promise<void> {
+  if (!state.session) return;
+  const seq = ++approvalsReqSeq;
+  state.approvalsLoading = true;
+  if (state.notifDrawerOpen && state.pendingApprovals.length === 0) render();
+  try {
+    const res = await api.listPendingApprovals({ entity_id: "", status: "pending", limit: 50 });
+    if (seq !== approvalsReqSeq) return;
+    state.pendingApprovals = Array.isArray(res.items) ? res.items : [];
+  } catch (err) {
+    if (seq !== approvalsReqSeq) return;
+    if (handleAuthFailure(err)) return;
+  } finally {
+    if (seq === approvalsReqSeq) {
+      state.approvalsLoading = false;
+      render();
+    }
+  }
+}
+
+async function handleDecideApproval(
+  ticketCode: string,
+  decision: ApprovalDecision,
+  note: string,
+): Promise<void> {
+  if (!state.session || state.session.is_demo || state.approvalBusyCode) return;
+  state.approvalBusyCode = ticketCode;
+  render();
+  try {
+    const payload = note ? { decision, note } : { decision };
+    const res = await api.decideApprovalTicket(ticketCode, payload);
+    setFeedback(
+      decision === "approve" ? "ok" : "info",
+      res.message || `Tiket ${ticketCode} berhasil ${decision === "approve" ? "disetujui" : "ditolak"}.`,
+    );
+    clearWorkspaceCache();
+    await loadPendingApprovals();
+    if (state.workspace) {
+      await loadWorkspace(true, true);
+    }
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : `Gagal memproses keputusan untuk tiket ${ticketCode}.`);
+  } finally {
+    state.approvalBusyCode = null;
+    render();
+  }
+}
+
 async function loadAlertRules(targetEntityId?: string): Promise<void> {
   const ent = targetEntityId || state.adminAlertEntityId || state.entityId || state.companyId;
   if (!state.session || !state.companyId || !ent) return;
@@ -1060,6 +1112,7 @@ const shellHandlers: ShellHandlers = {
       setFeedback("ok", `Selamat datang, ${res.session.full_name}.`);
       render();
       void loadNotifications();
+      void loadPendingApprovals();
       await loadActiveTabData();
     } catch (err) {
       setFeedback("error", err instanceof Error ? err.message : "Gagal masuk ke sistem.");
@@ -1086,6 +1139,7 @@ const shellHandlers: ShellHandlers = {
       setFeedback("info", `Masuk dalam Mode Demo (Baca Saja): ${res.session.full_name}.`);
       render();
       void loadNotifications();
+      void loadPendingApprovals();
       await loadActiveTabData();
     } catch (err) {
       setFeedback("error", err instanceof Error ? err.message : "Gagal masuk ke mode demo.");
@@ -1118,6 +1172,7 @@ const shellHandlers: ShellHandlers = {
       setFeedback("ok", `Perusahaan ${payload.company_name} berhasil diinisialisasi. Selamat datang, ${res.session.full_name}.`);
       render();
       void loadNotifications();
+      void loadPendingApprovals();
       await loadActiveTabData();
     } catch (err) {
       setFeedback("error", err instanceof Error ? err.message : "Gagal melakukan aktivasi perusahaan baru.");
@@ -1195,6 +1250,7 @@ const shellHandlers: ShellHandlers = {
     render();
     syncAssistantDockDom(state);
     void loadNotifications();
+    void loadPendingApprovals();
     void loadActiveTabData();
   },
 
@@ -1261,6 +1317,7 @@ const shellHandlers: ShellHandlers = {
     syncNotificationDrawerDom(open);
     if (open) {
       void loadNotifications();
+      void loadPendingApprovals();
       document.getElementById("btn-close-notif")?.focus();
     } else {
       document.getElementById("btn-notif-bell")?.focus();
@@ -1427,6 +1484,8 @@ const shellHandlers: ShellHandlers = {
       render();
     }
   },
+
+  onDecideApproval: handleDecideApproval,
 };
 
 const analystHandlers: AnalystHandlers = {
@@ -1899,6 +1958,38 @@ const analystHandlers: AnalystHandlers = {
   },
   onOpenReporting() {
     shellHandlers.onSelectTab("reporting");
+  },
+  async onSubmitApproval(actionType: ApprovalActionType, runId?: string | null) {
+    if (!state.workspace || state.session?.is_demo || state.approvalSubmitting) return;
+    if (state.draftDirty || state.conflict409) return;
+    state.approvalSubmitting = true;
+    render();
+    try {
+      const res = await api.submitApprovalTicket({
+        company_id: state.companyId,
+        entity_id: state.entityId,
+        cycle: state.cycle,
+        period_id: state.period,
+        action_type: actionType,
+        expected_revision: state.workspace.revision,
+        ...(runId ? { run_id: runId } : {}),
+      });
+      const label =
+        actionType === "publish_report"
+          ? "penerbitan laporan resmi"
+          : "pengesahan koreksi";
+      setFeedback(
+        "ok",
+        `Tiket persetujuan ${res.ticket.ticket_code} untuk ${label} berhasil diajukan (${res.wa_notified_count} penerima WhatsApp diberitahu).`,
+      );
+      await loadPendingApprovals();
+    } catch (err) {
+      if (handleAuthFailure(err)) return;
+      setFeedback("error", err instanceof Error ? err.message : "Pengajuan persetujuan gagal dikirim.");
+    } finally {
+      state.approvalSubmitting = false;
+      render();
+    }
   },
 };
 
