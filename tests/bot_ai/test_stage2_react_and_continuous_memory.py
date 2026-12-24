@@ -224,6 +224,7 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
         )
         gem_step = 0
         gem_prompts: list[str] = []
+        gem_user_contents: list[str] = []
 
         def gemini_handler(req: httpx.Request) -> httpx.Response:
             nonlocal gem_step
@@ -232,6 +233,8 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
             raw_tools = json.dumps(body.get("tools") or [])
             assert "$defs" not in raw_tools and "$ref" not in raw_tools
             gem_prompts.append(json.dumps(body.get("systemInstruction") or {}))
+            if gem_step == 0:
+                gem_user_contents.append(json.dumps(body.get("contents") or []))
             gem_step += 1
             if gem_step == 1:
                 return httpx.Response(
@@ -312,6 +315,7 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
         assert len(gem_res["citations"]) == 2
         assert "bu_01_fnb" in gem_res["entities_analyzed"]
         assert "[bu_02_retail | 2026-11]" in gem_prompts[0]
+        assert "Riwayat ringkas:" not in gem_user_contents[0]
 
         # 2. Batas keras 5 iterasi saat Gemini terus mengembalikan functionCall tanpa berhenti.
         loop_calls = 0
@@ -1106,6 +1110,7 @@ def test_arah_a_whatsapp_pii_canary_hard_block_and_max_steps_synthesis(
 def test_executive_bluf_response_style_prompts() -> None:
     import re
 
+    from web.backend.services.bot_ai.context_builder import format_conversation_summary
     from web.backend.services.bot_ai.graphs.investigation_graph import (
         _react_system_prompt,
     )
@@ -1119,11 +1124,12 @@ def test_executive_bluf_response_style_prompts() -> None:
     assert "\u2013" not in EXECUTIVE_RESPONSE_STYLE
     assert emoji_re.search(EXECUTIVE_RESPONSE_STYLE) is None
     lower = EXECUTIVE_RESPONSE_STYLE.lower()
-    assert "kalimat pertama" in lower
-    assert "3 sampai 4 butir" in lower
-    assert "60 sampai 120 kata" in lower
-    assert "tanpa kalimat pembuka klise" in lower
-    assert "tanpa paragraf penutup" in lower
+    assert "tanpa tanda markdown" in lower
+    assert "maksimal 15 kata" in lower
+    assert "dilarang mengulang pertanyaan pengguna" in lower
+    assert "maksimal 3 butir" in lower
+    assert "- label: nilai" in lower
+    assert "35 sampai 60 kata" in lower
 
     base_prompt = build_base_system_prompt()
     assert EXECUTIVE_RESPONSE_STYLE in base_prompt
@@ -1140,6 +1146,25 @@ def test_executive_bluf_response_style_prompts() -> None:
         }
     )
     assert EXECUTIVE_RESPONSE_STYLE in react_prompt
+
+    long_q = ("tanya panjang\n" * 12).strip()
+    long_a = ("ringkas panjang\n" * 12).strip()
+    summary = format_conversation_summary(
+        [
+            {
+                "entity_id": "bu_01_fnb",
+                "period_id": "2026-11",
+                "user_intent_summary": long_q,
+                "assistant_conclusion_summary": long_a,
+            }
+        ]
+    )
+    assert "\n" not in summary
+    assert summary.startswith("- [bu_01_fnb | 2026-11] Pertanyaan: ")
+    after_q, after_a = summary.split("; Ringkasan: ", 1)
+    q_part = after_q.split("Pertanyaan: ", 1)[1]
+    assert len(q_part) <= 80
+    assert len(after_a) <= 80
 
 
 

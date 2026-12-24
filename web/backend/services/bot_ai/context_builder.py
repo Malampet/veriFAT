@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -101,8 +102,12 @@ def format_conversation_summary(recent_turns: list[dict[str, Any]]) -> str:
     for item in recent_turns[-5:]:
         ent = str(item.get("entity_id") or "n.a.")
         per = str(item.get("period_id") or "n.a.")
-        user_sum = str(item.get("user_intent_summary") or item.get("topic") or "").strip()
-        asst_sum = str(item.get("assistant_conclusion_summary") or "").strip()
+        user_sum = re.sub(
+            r"\s+", " ", str(item.get("user_intent_summary") or item.get("topic") or "")
+        ).strip()[:80]
+        asst_sum = re.sub(
+            r"\s+", " ", str(item.get("assistant_conclusion_summary") or "")
+        ).strip()[:80]
         parts: list[str] = []
         if user_sum:
             parts.append(f"Pertanyaan: {user_sum}")

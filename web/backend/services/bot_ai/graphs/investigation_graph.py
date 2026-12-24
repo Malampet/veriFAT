@@ -503,8 +503,6 @@ def _build_graph(
                 _append_unique(collected_init, num_str)
 
         user_prompt = normalized_q or "Telusuri penyebab varians keuangan utama."
-        if state["conversation_summary"]:
-            user_prompt = f"Riwayat ringkas:\n{state['conversation_summary']}\n\nPertanyaan: {user_prompt}"
 
         return {
             "question": normalized_q,
@@ -1332,11 +1330,11 @@ def _build_graph(
                         "role": "user",
                         "content": (
                             "Batas pemanggilan alat tercapai. Susun jawaban akhir formal sesuai EYD "
-                            "berdasarkan seluruh data alat di atas dengan gaya BLUF singkat: mulai "
-                            "kalimat pertama langsung dengan kesimpulan atau status tegas tanpa basa-basi "
-                            "pembuka maupun penutup, sajikan maksimal 3 sampai 4 butir angka kunci yang "
-                            "relevan, tambahkan maksimal 1 kalimat saran bila perlu, dan jaga panjang "
-                            "sekitar 60 sampai 120 kata (kecuali pengguna meminta detail atau rinci)."
+                            "berdasarkan seluruh data alat di atas tanpa tanda Markdown (dilarang "
+                            "memakai **, *, atau #). Baris pertama wajib kesimpulan tegas maksimal "
+                            "15 kata, diikuti maksimal 3 butir pendek berformat - Label: Nilai, "
+                            "tanpa mengulang pertanyaan pengguna maupun basa-basi pembuka/penutup, "
+                            "dengan target total 35 sampai 60 kata (kecuali diminta detail atau rinci)."
                         ),
                     },
                 ],

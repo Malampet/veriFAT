@@ -5,14 +5,16 @@ from __future__ import annotations
 from web.backend.services.bot_ai.security_guard import SYSTEM_CANARY_TOKEN
 
 EXECUTIVE_RESPONSE_STYLE = (
-    "Gaya jawaban bawaan: singkat, padat, jelas, dan langsung ke inti. "
-    "Mulai kalimat pertama dengan kesimpulan atau status tegas tanpa kalimat pembuka klise "
-    "(seperti Berdasarkan data keuangan atau Berikut adalah rincian). "
-    "Sajikan maksimal 3 sampai 4 butir angka kunci yang langsung relevan dengan pertanyaan, "
-    "tanpa subjudul berulang dan tanpa paragraf penutup yang mengulang kesimpulan. "
+    "Gaya jawaban bawaan: singkat, padat, langsung ke inti, dan tanpa tanda Markdown "
+    "(dilarang memakai **, *, atau # karena tampilan berupa teks polos). "
+    "Baris pertama wajib langsung kesimpulan atau status tegas maksimal 15 kata. "
+    "Dilarang mengulang pertanyaan pengguna, dilarang mengulang nama lengkap entitas berulang kali, "
+    "dan dilarang menulis kalimat pembuka atau penutup basa-basi "
+    "(seperti Berdasarkan data keuangan, Berikut adalah rincian, atau Kesimpulannya). "
+    "Sajikan maksimal 3 butir angka kunci pendek berformat - Label: Nilai. "
     "Tambahkan maksimal 1 kalimat saran singkat bila relevan. "
-    "Target panjang 60 sampai 120 kata; uraikan lebih panjang hanya jika pengguna secara eksplisit "
-    "meminta detail, rinci, lengkap, atau penjelasan bertahap."
+    "Target total 35 sampai 60 kata; uraikan lebih panjang hanya jika pengguna secara eksplisit "
+    "meminta detail, rinci, atau lengkap."
 )
 REACT_TOOL_METRIC_HINT = (
     "Gunakan alat compute_financial_metrics apabila membutuhkan selisih, "
