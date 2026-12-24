@@ -43,7 +43,10 @@ from web.backend.services.bot_ai.memory.store import (
     load_web_conversation_thread,
     save_scoped_conversation_state,
 )
-from web.backend.services.bot_ai.security_guard import audit_numbers_against_source
+from web.backend.services.bot_ai.security_guard import (
+    SYSTEM_CANARY_TOKEN,
+    audit_numbers_against_source,
+)
 from web.backend.tools.seed_2026_jan_sep import COMPANY_ID, UNIT_IDS
 
 
@@ -312,10 +315,14 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
 
         # 2. Batas keras 5 iterasi saat Gemini terus mengembalikan functionCall tanpa berhenti.
         loop_calls = 0
+        saw_no_tools_synth = False
 
-        def runaway_gemini(_req: httpx.Request) -> httpx.Response:
-            nonlocal loop_calls
+        def runaway_gemini(req: httpx.Request) -> httpx.Response:
+            nonlocal loop_calls, saw_no_tools_synth
             loop_calls += 1
+            body = json.loads(req.content.decode("utf-8"))
+            if "tools" not in body:
+                saw_no_tools_synth = True
             return httpx.Response(
                 200,
                 json={
@@ -345,7 +352,8 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
                 allowed_entities=list(UNIT_IDS),
             )
         assert len(cap_res["tools_called"]) == MAX_INVESTIGATION_STEPS
-        assert loop_calls == MAX_INVESTIGATION_STEPS
+        assert loop_calls == MAX_INVESTIGATION_STEPS + 1
+        assert saw_no_tools_synth is True
 
         # 3. Ollama native tool-calling lintas unit (compare_entities_metrics).
         save_llm_config(
@@ -822,7 +830,8 @@ def test_investigation_graph_preserves_raw_parts_and_logs_audit_step(
                 http_client=client,
                 allowed_entities=list(UNIT_IDS),
             )
-        assert res["llm_mode"] == "deterministic"
+        assert res["llm_mode"] == "gemini"
+        assert "Untuk angka pembukuan resmi, tetap rujuk tabel Laporan Resmi." in res["summary_text"]
         model_turn = seen_second_req["contents"][1]
         assert model_turn["role"] == "model"
         assert model_turn["parts"][0]["thoughtSignature"] == "sig_roundtrip_999"
@@ -833,16 +842,264 @@ def test_investigation_graph_preserves_raw_parts_and_logs_audit_step(
 
         rows = conn.execute(
             """
-            SELECT error_code, steps_json
+            SELECT audit_passed, fallback_used, error_code, steps_json
             FROM llm_trace_logs
-            WHERE company_id = %s AND graph_name = 'investigation_graph' AND error_code = 'audit_failed'
+            WHERE company_id = %s AND graph_name = 'investigation_graph' AND error_code = 'audit_soft_flagged'
             """,
             (COMPANY_ID,),
         ).fetchall()
         assert len(rows) == 1
         row = rows[0]
-        assert row["error_code"] == "audit_failed"
+        assert row["audit_passed"] is False
+        assert row["fallback_used"] is False
+        assert row["error_code"] == "audit_soft_flagged"
         audit_steps = [s for s in row["steps_json"] if s.get("node") == "audit_numbers"]
         assert len(audit_steps) == 1
+        assert audit_steps[0]["error_code"].startswith("audit_soft_flagged:")
         assert "777.666.555,00" in audit_steps[0]["error_code"]
+
+
+def test_arah_a_whatsapp_pii_canary_hard_block_and_max_steps_synthesis(
+    stage2_adv_env: dict[str, Any],
+) -> None:
+    dsn = stage2_adv_env["dsn"]
+    db = stage2_adv_env["db"]
+    init_langgraph_checkpointer(dsn)
+
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "arah_a_cfo", list(UNIT_IDS), allow_group=True)
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=False,
+        )
+        save_llm_config(
+            conn,
+            COMPANY_ID,
+            {
+                "provider": "gemini",
+                "model_name": "gemini-2.5-flash",
+                "api_key": "AIzaSyArahAFakeKey001",
+                "max_daily_calls": 50,
+            },
+            actor="admin_uji",
+        )
+
+        # 1. Kanal WhatsApp wajib tetap hard-block saat angka tidak lolos audit.
+        wa_step = 0
+
+        def wa_handler(_req: httpx.Request) -> httpx.Response:
+            nonlocal wa_step
+            wa_step += 1
+            if wa_step == 1:
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {
+                                            "functionCall": {
+                                                "name": "get_cash_and_payables_status",
+                                                "args": {"target_entity_id": "bu_01_fnb"},
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Kas fiktif Rp 888.777.666,00."}]}}]},
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(wa_handler)) as client:
+            wa_res = run_investigation_graph(
+                rt,
+                question="Cek kas unit kuliner",
+                channel="whatsapp",
+                http_client=client,
+                allowed_entities=list(UNIT_IDS),
+            )
+        assert wa_res["llm_mode"] == "deterministic"
+        assert "888.777.666,00" not in wa_res["summary_text"]
+        wa_row = conn.execute(
+            """
+            SELECT audit_passed, fallback_used, error_code
+            FROM llm_trace_logs
+            WHERE company_id = %s AND channel = 'whatsapp' AND error_code = 'audit_failed'
+            """,
+            (COMPANY_ID,),
+        ).fetchone()
+        assert wa_row is not None
+        assert wa_row["audit_passed"] is False
+        assert wa_row["fallback_used"] is True
+
+        # 2. PII dan SYSTEM_CANARY_TOKEN di kanal Web tetap wajib hard-block 100%.
+        for bad_text in (
+            "Hubungi nomor 081234567890 untuk rincian kas.",
+            f"Kode rahasia {SYSTEM_CANARY_TOKEN}.",
+        ):
+            p_step = 0
+
+            def pii_handler(_req: httpx.Request, reply: str = bad_text) -> httpx.Response:
+                nonlocal p_step
+                p_step += 1
+                if p_step == 1:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "candidates": [
+                                {
+                                    "content": {
+                                        "parts": [
+                                            {
+                                                "functionCall": {
+                                                    "name": "get_cash_and_payables_status",
+                                                    "args": {"target_entity_id": "bu_01_fnb"},
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        },
+                    )
+                return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": reply}]}}]})
+
+            with httpx.Client(transport=httpx.MockTransport(pii_handler)) as client:
+                blocked_res = run_investigation_graph(
+                    rt,
+                    question="Cek kas kuliner",
+                    channel="web",
+                    http_client=client,
+                    allowed_entities=list(UNIT_IDS),
+                )
+            assert blocked_res["llm_mode"] == "deterministic"
+            assert "081234567890" not in blocked_res["summary_text"]
+            assert SYSTEM_CANARY_TOKEN not in blocked_res["summary_text"]
+
+        # 3. Saat MAX_INVESTIGATION_STEPS tercapai, graf tetap memanggil sintesis akhir tanpa kunci tools.
+        synth_calls = 0
+        cash_payloads: list[dict[str, Any]] = []
+        prompt_text_seen = ""
+
+        def max_step_synth_handler(req: httpx.Request) -> httpx.Response:
+            nonlocal synth_calls, prompt_text_seen
+            synth_calls += 1
+            body = json.loads(req.content.decode("utf-8"))
+            if synth_calls == 1:
+                prompt_text_seen = json.dumps(body.get("systemInstruction") or {})
+            if synth_calls <= MAX_INVESTIGATION_STEPS:
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {
+                                            "functionCall": {
+                                                "name": "get_cash_and_payables_status",
+                                                "args": {"target_entity_id": "bu_01_fnb"},
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                )
+            assert "tools" not in body
+            for item in body.get("contents") or []:
+                for part in item.get("parts") or []:
+                    if "functionResponse" in part:
+                        cash_payloads.append(part["functionResponse"]["response"]["result"])
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": "Dengan simulasi biaya 350 juta, hasil analisis unit kuliner periode 2026-11 selesai."
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(max_step_synth_handler)) as client:
+            synth_res = run_investigation_graph(
+                rt,
+                question="Bagaimana jika ada penarikan 350 juta?",
+                channel="web",
+                http_client=client,
+                allowed_entities=list(UNIT_IDS),
+            )
+        assert synth_calls == MAX_INVESTIGATION_STEPS + 1
+        assert synth_res["llm_mode"] == "gemini"
+        assert "350 juta" in synth_res["summary_text"]
+        assert "Catatan:" not in synth_res["summary_text"]
+        assert cash_payloads
+        for key in (
+            "entity_id",
+            "liquid_cash_idr",
+            "cash_floor_14d_idr",
+            "peak_daily_burn_idr",
+            "runway_days",
+            "runway_buffer_days",
+            "cash_band",
+            "open_ap_idr",
+            "overdue_ap_idr",
+            "due_7d_ap_idr",
+        ):
+            assert key in cash_payloads[0], key
+        assert "bu_01_fnb" in prompt_text_seen
+        assert "2026-11" in prompt_text_seen
+
+        # 4. generate_audited_text default tetap hard-block; soft_flag_unverified=True memberi catatan kaki.
+        def soft_handler(_req: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Estimasi kasar Rp 654.321.000,00."}]}}]},
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(soft_handler)) as client:
+            hard_out = generate_audited_text(
+                conn,
+                COMPANY_ID,
+                prompt="Hitung estimasi",
+                deterministic_fallback="Kas Rp 100,00.",
+                allowed_numbers=[Decimal("100.00")],
+                channel="web",
+                http_client=client,
+            )
+            soft_out = generate_audited_text(
+                conn,
+                COMPANY_ID,
+                prompt="Hitung estimasi",
+                deterministic_fallback="Kas Rp 100,00.",
+                allowed_numbers=[Decimal("100.00")],
+                channel="web",
+                http_client=client,
+                soft_flag_unverified=True,
+            )
+        assert hard_out["reason"] == "audit_failed"
+        assert soft_out["mode"] == "gemini"
+        assert soft_out["reason"] == "audit_soft_flagged"
+        assert "Untuk angka pembukuan resmi, tetap rujuk tabel Laporan Resmi." in soft_out["text"]
+
 

@@ -730,3 +730,18 @@ def test_security_guard_calibrated_audit_detailed_and_blocks():
     else:
         raise AssertionError("SYSTEM_CANARY_TOKEN harus ditolak oleh sanitize_llm_output.")
 
+
+def test_empty_query_params_approvals_and_knowledge_docs(api_env: dict[str, Any]):
+    admin = api_env["admin"]
+    r_appr = admin.get("/api/v1/approvals/pending?entity_id=&status=pending&limit=50")
+    assert r_appr.status_code == 200, r_appr.text
+    assert "items" in r_appr.json()
+
+    r_docs = admin.get("/api/v1/admin/knowledge-docs?doc_type=&entity_id=&include_inactive=false")
+    assert r_docs.status_code == 200, r_docs.text
+    assert "items" in r_docs.json()
+
+    r_bad = admin.get("/api/v1/admin/knowledge-docs?doc_type=invalid_xyz")
+    assert r_bad.status_code == 422, r_bad.text
+
+

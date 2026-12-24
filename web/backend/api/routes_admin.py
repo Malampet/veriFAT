@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -824,17 +824,21 @@ def admin_list_llm_traces(
 def admin_list_knowledge_docs(
     operator: Annotated[Operator, Depends(require_admin)],
     ctx: Annotated[AppContext, Depends(get_context)],
-    doc_type: KnowledgeDocType | None = None,
+    doc_type: str | None = None,
     entity_id: Annotated[str | None, Query(max_length=96)] = None,
     include_inactive: bool = False,
 ) -> dict[str, Any]:
+    clean_doc_type = (doc_type or "").strip() or None
+    if clean_doc_type is not None and clean_doc_type not in get_args(KnowledgeDocType):
+        raise HTTPException(422, "Jenis dokumen tidak valid.")
+    clean_entity_id = (entity_id or "").strip() or None
     with ctx.pool.transaction() as conn:
         try:
             items = list_knowledge_docs(
                 conn,
                 operator.company_id,
-                doc_type=doc_type,
-                entity_id=entity_id,
+                doc_type=clean_doc_type,
+                entity_id=clean_entity_id,
                 include_inactive=include_inactive,
             )
         except ValueError as exc:

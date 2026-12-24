@@ -13,6 +13,7 @@ from web.backend.db import transaction
 from web.backend.services.auth import Operator, OperatorScope, create_user
 from web.backend.services.bot_ai.graphs import tools as bot_tools
 from web.backend.services.bot_ai.graphs.tools import (
+    TOOL_CATALOG,
     ToolRuntimeContext,
     compute_financial_metrics,
     get_cash_and_payables_status,
@@ -386,4 +387,81 @@ def test_web_menu_bantuan_help_fast_path_without_knowledge_search(
             stateless=True,
         )
         assert free["graph_used"] == "investigation_graph"
+
+
+def test_compute_financial_metrics_basic_ops_and_id_number_parsing(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "arah_a_calc_fnb", ["bu_01_fnb"])
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        res = compute_financial_metrics(
+            rt,
+            operations=[
+                {"op": "add", "label": "Tambah", "a": "422.973.833,90", "b": "Rp 350.000.000"},
+                {"op": "subtract", "label": "Kurang", "a": "422.973.833,90", "b": "Rp 350.000.000"},
+                {"op": "multiply", "label": "Kali", "a": "IDR 1.250,50", "b": "2"},
+                {"op": "divide", "label": "Bagi", "a": "1000", "b": "400"},
+                {"op": "divide", "label": "BagiNol", "a": "1000", "b": "0"},
+            ],
+        )
+        by_label = {item["label"]: item["value"] for item in res["results"]}
+        assert by_label["Tambah"] == "772973833.90"
+        assert by_label["Kurang"] == "72973833.90"
+        assert by_label["Kali"] == "2501.00"
+        assert by_label["Bagi"] == "2.5000"
+        assert by_label["BagiNol"] == "n.a."
+        for val in ("772973833.90", "72973833.90", "2501.00", "2.5000"):
+            assert val in res["allowed_numbers"]
+
+        with pytest.raises(ValueError):
+            compute_financial_metrics(rt, operations=[{"op": "add", "a": True, "b": "10"}])
+        with pytest.raises(ValueError):
+            compute_financial_metrics(rt, operations=[{"op": "add", "a": "n.a.", "b": "10"}])
+
+
+def test_cash_and_payables_peak_burn_and_tool_catalog_descriptions(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "arah_a_cash_fnb", ["bu_01_fnb"])
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        res = get_cash_and_payables_status(rt)
+        assert "peak_daily_burn" in res
+        assert "peak_daily_burn_idr" in res
+        assert "cash_floor_14d_idr" in res
+        assert format(res["peak_daily_burn"], "f") in res["allowed_numbers"]
+        assert format(res["cash_floor_14d"], "f") in res["allowed_numbers"]
+
+    by_name = {item["name"]: item["description"] for item in TOOL_CATALOG}
+    for sec_name in ("Ringkasan_Grup", "Laba_Rugi", "Arus_Kas", "Neraca", "Pajak", "Proyeksi_Kas"):
+        assert sec_name in by_name["get_financial_statement_summary"]
+        assert sec_name in by_name["get_variance_findings"]
+    for op_name in ("delta", "growth_pct", "margin_pct", "ratio", "share_pct", "sum", "add", "subtract", "multiply", "divide"):
+        assert op_name in by_name["compute_financial_metrics"]
+
 

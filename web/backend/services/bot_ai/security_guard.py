@@ -12,6 +12,11 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from engine.pii_guard import find_pii_violations
 
 SYSTEM_CANARY_TOKEN = "VFT_CANARY_9F3A7C21"
+ESTIMATE_FOOTNOTE_MARKER = "Untuk angka pembukuan resmi, tetap rujuk tabel Laporan Resmi."
+ESTIMATE_FOOTNOTE = (
+    "\n\nCatatan: Angka proyeksi atau simulasi di atas dihitung dari data aktual terverifikasi. "
+    f"{ESTIMATE_FOOTNOTE_MARKER}"
+)
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 _BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{16,}={0,2})(?![A-Za-z0-9+/=])")
@@ -278,6 +283,13 @@ def _is_contextual_benchmark(token: str, prefix: str, parsed: Decimal) -> bool:
         lower_tok.endswith(("%", "persen"))
         and parsed in _ALLOWED_PERCENT_BENCHMARKS
     )
+
+
+def apply_estimate_footnote(text: str) -> str:
+    """Menambahkan catatan kaki estimasi secara idempoten pada mode soft-flag kanal web."""
+    if ESTIMATE_FOOTNOTE_MARKER in text:
+        return text
+    return f"{text.rstrip()}{ESTIMATE_FOOTNOTE}"
 
 
 def build_audit_failure_code(rejected_tokens: tuple[str, ...]) -> str:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -74,14 +75,49 @@ def _stateless_savepoint(conn: Any, stateless: bool) -> Iterator[None]:
         conn.execute(f"RELEASE SAVEPOINT {sp_name}")
 
 
+_CURRENCY_PREFIX_STRIP_RE = re.compile(r"(?i)^(?:rp\.?|idr)\s*")
+
+
 def _to_decimal_or_none(raw: Any) -> Decimal | None:
     if raw is None or isinstance(raw, bool):
         return None
+    if isinstance(raw, (Decimal, int, float)):
+        try:
+            dec = Decimal(str(raw))
+        except InvalidOperation:
+            return None
+        return dec if dec.is_finite() else None
     text = str(raw).strip()
     if not text or text.lower() == "n.a.":
         return None
+    sign = ""
+    if text[0] in "+-":
+        sign, text = text[0], text[1:].strip()
+    stripped = _CURRENCY_PREFIX_STRIP_RE.sub("", text).strip()
+    has_currency = stripped != text
+    text = stripped
+    if not sign and text and text[0] in "+-":
+        sign, text = text[0], text[1:].strip()
+    if not text:
+        return None
+    # Normalisasi pemisah ribuan/desimal Indonesia untuk masukan teks.
+    if "," in text and "." in text:
+        text = text.replace(".", "").replace(",", ".") if text.rfind(",") > text.rfind(".") else text.replace(",", "")
+    elif "," in text:
+        parts = text.split(",")
+        text = text.replace(",", ".") if len(parts) == 2 and len(parts[1]) <= 2 else text.replace(",", "")
+    elif "." in text:
+        parts = text.split(".")
+        if len(parts) > 2 or (
+            len(parts) == 2
+            and len(parts[1]) == 3
+            and parts[0].isdigit()
+            and parts[0] != "0"
+            and (has_currency or len(parts[0]) <= 3)
+        ):
+            text = text.replace(".", "")
     try:
-        dec = Decimal(text)
+        dec = Decimal(f"{sign}{text}")
     except InvalidOperation:
         return None
     return dec if dec.is_finite() else None
@@ -347,6 +383,7 @@ def get_cash_and_payables_status(
     ap_sum = payables.get("summary", {})
     liquid_dec = quantize_money(_to_decimal_or_none(ov_sum.get("liquid_cash_idr")) or ZERO_DECIMAL)
     floor_dec = quantize_money(_to_decimal_or_none(ov_sum.get("cash_floor_14d_idr")) or ZERO_DECIMAL)
+    peak_burn_dec = quantize_money(_to_decimal_or_none(ov_sum.get("peak_daily_burn_idr")) or ZERO_DECIMAL)
     raw_runway = _to_decimal_or_none(ov_sum.get("runway_days"))
     runway_dec = quantize_money(raw_runway or ZERO_DECIMAL)
     runway_buffer_days = quantize_money(raw_runway - Decimal(14)) if raw_runway is not None else None
@@ -358,6 +395,8 @@ def get_cash_and_payables_status(
     for raw_num in (
         *ov_sum.values(),
         *ap_sum.values(),
+        floor_dec,
+        peak_burn_dec,
         runway_buffer_days,
     ):
         _collect_number(allowed_numbers, raw_num)
@@ -370,6 +409,8 @@ def get_cash_and_payables_status(
         "liquid_cash_idr": format_money(liquid_dec),
         "cash_floor_14d": floor_dec,
         "cash_floor_14d_idr": format_money(floor_dec),
+        "peak_daily_burn": peak_burn_dec,
+        "peak_daily_burn_idr": format_money(peak_burn_dec),
         "runway_days": runway_dec,
         "runway_buffer_days": runway_buffer_days,
         "cash_band": str(ov_sum.get("cash_band") or ""),
@@ -595,6 +636,43 @@ def compute_financial_metrics(
             value_str = format(res, "f")
             _collect_number(allowed_numbers, res)
             unit = unit or "IDR"
+        elif op == "add":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            res = (a + b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value_str = format(res, "f")
+            _collect_number(allowed_numbers, res)
+            unit = unit or "IDR"
+        elif op == "subtract":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            res = (a - b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value_str = format(res, "f")
+            _collect_number(allowed_numbers, res)
+            unit = unit or "IDR"
+        elif op == "multiply":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            res = (a * b).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            value_str = format(res, "f")
+            _collect_number(allowed_numbers, res)
+            unit = unit or "IDR"
+        elif op == "divide":
+            a = _require_decimal(op_spec.get("a"), "a")
+            b = _require_decimal(op_spec.get("b"), "b")
+            _collect_number(allowed_numbers, a)
+            _collect_number(allowed_numbers, b)
+            if b != ZERO_DECIMAL:
+                res = (a / b).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+                value_str = format(res, "f")
+                _collect_number(allowed_numbers, res)
+            unit = unit or "x"
         else:
             raise ValueError(f"Operasi metrik tidak dikenal: {op}")
 
@@ -954,7 +1032,18 @@ class EntityContextPacketArgs(BaseModel):
 
 class ComputeMetricOpInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    op: Literal["delta", "growth_pct", "margin_pct", "ratio", "share_pct", "sum"]
+    op: Literal[
+        "delta",
+        "growth_pct",
+        "margin_pct",
+        "ratio",
+        "share_pct",
+        "sum",
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+    ]
     label: str | None = None
     unit: str | None = None
     a: str | int | float | None = None
@@ -1007,12 +1096,18 @@ TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
 TOOL_CATALOG: tuple[dict[str, Any], ...] = (
     {
         "name": "get_financial_statement_summary",
-        "description": "Ambil ringkasan pos utama laporan keuangan Decimal satu entitas beserta selisih anggaran dan periode lalu.",
+        "description": (
+            "Ambil ringkasan pos utama laporan keuangan Decimal satu entitas beserta selisih anggaran dan periode lalu. "
+            "Nilai section_key sah: Ringkasan_Grup, Laba_Rugi, Arus_Kas, Neraca, Pajak, Proyeksi_Kas."
+        ),
         "parameters": FinancialStatementSummaryArgs.model_json_schema(),
     },
     {
         "name": "get_variance_findings",
-        "description": "Ambil kandidat temuan varians utama dan rekomendasi deterministik untuk satu entitas.",
+        "description": (
+            "Ambil kandidat temuan varians utama dan rekomendasi deterministik untuk satu entitas. "
+            "Nilai section_key sah: Ringkasan_Grup, Laba_Rugi, Arus_Kas, Neraca, Pajak, Proyeksi_Kas."
+        ),
         "parameters": VarianceFindingsArgs.model_json_schema(),
     },
     {
@@ -1037,7 +1132,10 @@ TOOL_CATALOG: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "compute_financial_metrics",
-        "description": "Hitung operasi turunan Decimal (delta, growth_pct, margin_pct, ratio, share_pct, sum).",
+        "description": (
+            "Hitung operasi turunan dan aritmetika dasar Decimal "
+            "(delta, growth_pct, margin_pct, ratio, share_pct, sum, add, subtract, multiply, divide)."
+        ),
         "parameters": ComputeFinancialMetricsArgs.model_json_schema(),
     },
     {

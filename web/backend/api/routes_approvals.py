@@ -66,11 +66,12 @@ def get_pending_approvals(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dict[str, Any]:
     try:
+        clean_entity_id = (entity_id or "").strip() or None
         with ctx.pool.transaction() as conn:
             return list_approval_tickets(
                 conn,
                 operator=operator,
-                entity_id=entity_id,
+                entity_id=clean_entity_id,
                 status=status,
                 limit=limit,
                 root=ctx.root,

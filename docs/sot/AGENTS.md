@@ -73,7 +73,8 @@
 
 | Wajib Dilakukan (*Do*) | Garis Merah Mutlak (*Avoid*) |
 | :--- | :--- |
-| Pakai komponen Mercury, `Decimal` Python, dan kontrak OpenAPI 3.1 yang ada. | Dilarang mengarang angka, memakai angka *hardcoded*, atau melewati 6 *tie-out* `Rp 0`. |
+| Pakai komponen Mercury, `Decimal` Python, dan kontrak OpenAPI 3.1 yang ada. | Dilarang memakai angka *hardcoded* atau melewati 6 *tie-out* `Rp 0` pada Laporan Resmi, Ruang Analis, dan kartu WhatsApp. |
+| Tegakkan audit angka ketat 100% pada Laporan Resmi, Ruang Analis, `context_summary`, dan kartu WhatsApp; untuk Bot Web (`investigation_graph`), wajibkan grounding alat DuckDB/PG serta beri penanda estimasi (*soft-flag*) pada angka simulasi atau turunan. | Dilarang menampilkan angka simulasi tanpa grounding alat atau menyamarkannya sebagai angka pembukuan resmi. |
 | Warna hijau/merah khusus kolom *versus* (`BvA`, `FvA`, `YoY`, `FoF`, `Delta`); pembanding aktual DuckDB (`period_comparison_policy`) tanpa proxy statis (`0,92x`), kosong tampil `"n.a."` atau `null`. | Dilarang mengubah atau menghapus arsip terbitan pada tabel `publications`. |
 | Jalankan `engine.plan_cycle_production_sequence` (`cycle_dependency_policy`) dengan struktur siklus `Bulanan/<YYYY>/`, `Triwulanan/<YYYY>/`, dan `Tahunan/` memakai nama bisnis lengkap (`entity_name`). | Dilarang menerbitkan konsolidasi jika `consolidation_status == "blocked_mismatch"`. |
 | Bahasa Indonesia formal EYD, format vertikal WA, tanpa narasi riwayat perubahan, tahan kirim WA direksi saat `VERIFAT_BOARD_DELIVERY_ENABLED=0` (dikecualikan khusus permintaan persetujuan tiket `APR-XXXX` ke peninjau terdaftar). | Dilarang mengirim PII mentah, pipa `|`, emoji, atau tanda pisah panjang (*em/en dash*). |

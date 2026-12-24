@@ -23,6 +23,8 @@ from web.backend.services.bot_ai.graphs.tools import (
     TOOL_CATALOG,
     ToolRuntimeContext,
     _assert_entity_read_access,
+    _load_report_and_sha,
+    _to_decimal_or_none,
     compare_entities_metrics,
     compute_financial_metrics,
     get_account_drilldown_lines,
@@ -41,16 +43,17 @@ from web.backend.services.bot_ai.llm_provider import (
 from web.backend.services.bot_ai.observability.tracing import record_llm_trace
 from web.backend.services.bot_ai.prompts import REACT_TOOL_METRIC_HINT
 from web.backend.services.bot_ai.security_guard import (
+    apply_estimate_footnote,
     audit_numbers_detailed,
     build_audit_failure_code,
     inspect_user_input,
     sanitize_llm_output,
 )
+from web.backend.services.bot_ai.semantic_layer import render_semantic_glossary_prompt
+from web.backend.services.common import digest, load_entity_profiles
+from web.backend.services.findings_analyzer import _format_id_claim_value
 
 LOG = logging.getLogger(__name__)
-from web.backend.services.bot_ai.semantic_layer import render_semantic_glossary_prompt
-from web.backend.services.common import digest
-from web.backend.services.findings_analyzer import _format_id_claim_value
 
 MAX_INVESTIGATION_STEPS = 5
 
@@ -338,7 +341,87 @@ def _json_safe_summary(payload: dict[str, Any]) -> dict[str, Any]:
     return json.loads(json.dumps(payload, default=lambda v: format(v, "f") if isinstance(v, Decimal) else str(v)))
 
 
-def _react_system_prompt(state: InvestigationState) -> str:
+_SCALED_NUM_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(\d+(?:[.,]\d+)?)\s*(miliar|m|juta|jt|ribu|rb)(?![A-Za-z])"
+)
+_PLAIN_NUM_RE = re.compile(r"(?<![A-Za-z0-9_-])(\d+(?:[.,]\d+)*)(?![A-Za-z0-9_])")
+_SCALE_FACTORS = {
+    "miliar": Decimal(1000000000),
+    "m": Decimal(1000000000),
+    "juta": Decimal(1000000),
+    "jt": Decimal(1000000),
+    "ribu": Decimal(1000),
+    "rb": Decimal(1000),
+}
+
+
+def _extract_web_scenario_numbers(question: str) -> list[str]:
+    found: list[str] = []
+    for match in _SCALED_NUM_RE.finditer(question or ""):
+        base = _to_decimal_or_none(match.group(1))
+        factor = _SCALE_FACTORS.get(match.group(2).lower())
+        if base is not None and factor is not None:
+            _append_unique(found, format(base.normalize(), "f"))
+            _append_unique(found, format((base * factor).normalize(), "f"))
+    for match in _PLAIN_NUM_RE.finditer(question or ""):
+        num = _to_decimal_or_none(match.group(1))
+        if num is not None:
+            _append_unique(found, format(num.normalize(), "f"))
+    return found
+
+
+def _build_runtime_prompt_context(
+    rt: ToolRuntimeContext,
+    allowed_entities: list[str],
+) -> tuple[str, str]:
+    entity_map_line = ""
+    try:
+        profiles = load_entity_profiles(rt.root, rt.company_id)
+        pairs: list[str] = []
+        for eid in allowed_entities:
+            if eid == rt.company_id:
+                pairs.append(f"{eid}=Konsolidasi Grup")
+            elif eid in profiles:
+                pairs.append(f"{eid}={profiles[eid].get('entity_name') or eid}")
+            else:
+                pairs.append(f"{eid}={eid}")
+        if pairs:
+            entity_map_line = "Peta unit bisnis: " + ", ".join(pairs) + "."
+    except (OSError, ValueError, KeyError):
+        entity_map_line = ""
+
+    readiness_line = ""
+    try:
+        report, _ = _load_report_and_sha(rt, rt.entity_id)
+        status = str(report.get("status") or ("ready" if report.get("ready") else "unknown"))
+        populated: list[str] = []
+        empty: list[str] = []
+        for sec in report.get("sections", []):
+            key = str(sec.get("key") or "")
+            if not key:
+                continue
+            has_num = any(_to_decimal_or_none(r.get("value")) is not None for r in sec.get("rows", []))
+            if has_num:
+                populated.append(key)
+            else:
+                empty.append(key)
+        readiness_line = (
+            f"Status kesiapan periode {rt.period_id} ({rt.entity_id}): {status}. "
+            f"Seksi berisi data angka: {', '.join(populated) or 'tidak ada'}."
+        )
+        if empty:
+            readiness_line += f" Seksi kosong: {', '.join(empty)}."
+    except Exception:  # noqa: BLE001 - fallback konteks prompt aman
+        readiness_line = ""
+    return entity_map_line, readiness_line
+
+
+def _react_system_prompt(
+    state: InvestigationState,
+    *,
+    entity_map_line: str = "",
+    readiness_line: str = "",
+) -> str:
     parts = [
         "Anda adalah analis keuangan veriFAT.",
         "Jawab dalam bahasa Indonesia sederhana, baik, formal sesuai EYD, tanpa em-dash, en-dash, atau emoji.",
@@ -348,6 +431,10 @@ def _react_system_prompt(state: InvestigationState) -> str:
         f"Konteks aktif: perusahaan={state['company_id']}, entitas={state['entity_id']}, siklus={state['cycle']}, periode={state['period_id']}.",
         f"Entitas yang diizinkan RBAC: {', '.join(state['allowed_entities']) or state['entity_id']}.",
     ]
+    if entity_map_line:
+        parts.append(entity_map_line)
+    if readiness_line:
+        parts.append(readiness_line)
     if state["conversation_summary"]:
         parts.append(
             "Ringkasan percakapan sebelumnya (gunakan untuk rujukan lintas unit/periode):\n"
@@ -375,6 +462,8 @@ def _build_graph(
     http_client: Any = None,
     entity_aliases: list[tuple[str, str]] | None = None,
 ):
+    prompt_ctx_cache: dict[str, str] = {"entity_map": "", "readiness": ""}
+
     def intake_guard(state: InvestigationState) -> dict[str, Any]:
         question = state["question"].strip()
         if question:
@@ -400,6 +489,15 @@ def _build_graph(
                 "summary_text": sanitize_llm_output(str(exc), channel=state["channel"]),
             }
 
+        entity_map_line, readiness_line = _build_runtime_prompt_context(rt, state["allowed_entities"])
+        prompt_ctx_cache["entity_map"] = entity_map_line
+        prompt_ctx_cache["readiness"] = readiness_line
+
+        collected_init = list(state["collected_numbers"])
+        if state["channel"] == "web" and normalized_q:
+            for num_str in _extract_web_scenario_numbers(normalized_q):
+                _append_unique(collected_init, num_str)
+
         user_prompt = normalized_q or "Telusuri penyebab varians keuangan utama."
         if state["conversation_summary"]:
             user_prompt = f"Riwayat ringkas:\n{state['conversation_summary']}\n\nPertanyaan: {user_prompt}"
@@ -410,6 +508,7 @@ def _build_graph(
             "security_category": "ok",
             "agent_messages": [{"role": "user", "content": user_prompt}],
             "entities_analyzed": [state["entity_id"]],
+            "collected_numbers": collected_init,
         }
 
     def agent_decide(state: InvestigationState) -> dict[str, Any]:
@@ -420,7 +519,11 @@ def _build_graph(
             res = call_llm_with_tools(
                 rt.conn,
                 rt.company_id,
-                system_prompt=_react_system_prompt(state),
+                system_prompt=_react_system_prompt(
+                    state,
+                    entity_map_line=prompt_ctx_cache["entity_map"],
+                    readiness_line=prompt_ctx_cache["readiness"],
+                ),
                 messages=list(state["agent_messages"]),
                 tools=list(TOOL_CATALOG),
                 http_client=http_client,
@@ -773,10 +876,14 @@ def _build_graph(
                                 {
                                     "entity_id": res["entity_id"],
                                     "liquid_cash_idr": res["liquid_cash_idr"],
+                                    "cash_floor_14d_idr": res["cash_floor_14d_idr"],
+                                    "peak_daily_burn_idr": res["peak_daily_burn_idr"],
                                     "runway_days": res["runway_days"],
                                     "runway_buffer_days": res["runway_buffer_days"],
+                                    "cash_band": res["cash_band"],
                                     "open_ap_idr": res["open_ap_idr"],
                                     "overdue_ap_idr": res["overdue_ap_idr"],
+                                    "due_7d_ap_idr": res["due_7d_ap_idr"],
                                 }
                             ),
                         }
@@ -1197,8 +1304,58 @@ def _build_graph(
             }
 
         draft_text = state["draft_llm_text"].strip()
-        if draft_text and state["llm_mode"] in ("gemini", "ollama"):
-            meta = dict(state.get("draft_llm_meta") or {})
+        draft_mode = state["llm_mode"]
+        meta = dict(state.get("draft_llm_meta") or {})
+
+        # Ketika batas pemanggilan alat tercapai tanpa teks akhir, lakukan sintesis wajib tanpa alat.
+        if (
+            not draft_text
+            and state["iterations"] >= MAX_INVESTIGATION_STEPS
+            and not state["force_deterministic"]
+            and state["llm_mode"] in ("gemini", "ollama")
+        ):
+            synth_res = call_llm_with_tools(
+                rt.conn,
+                rt.company_id,
+                system_prompt=_react_system_prompt(
+                    state,
+                    entity_map_line=prompt_ctx_cache["entity_map"],
+                    readiness_line=prompt_ctx_cache["readiness"],
+                ),
+                messages=[
+                    *state["agent_messages"],
+                    {
+                        "role": "user",
+                        "content": (
+                            "Batas pemanggilan alat tercapai. Susun jawaban akhir yang ringkas, jelas, "
+                            "formal sesuai EYD, dan langsung menjawab pertanyaan pengguna berdasarkan "
+                            "seluruh data alat di atas."
+                        ),
+                    },
+                ],
+                tools=[],
+                http_client=http_client,
+                entity_id=state["entity_id"],
+                graph_name="investigation_graph",
+                source_sha256=state["source_sha256"],
+                channel=channel,
+                defer_text_trace=True,
+            )
+            synth_mode = str(synth_res.get("mode") or "deterministic")
+            synth_text = str(synth_res.get("text") or "").strip()
+            if synth_mode in ("gemini", "ollama") and synth_text:
+                draft_text = synth_text
+                draft_mode = synth_mode
+                meta = {
+                    "provider": synth_mode,
+                    "model_name": str(synth_res.get("model_name") or ""),
+                    "latency_ms": int(synth_res.get("latency_ms") or 0),
+                    "prompt_tokens_est": int(synth_res.get("prompt_tokens_est") or 0),
+                    "completion_tokens_est": int(synth_res.get("completion_tokens_est") or 0),
+                    "fallback_used": bool(synth_res.get("fallback_used")),
+                }
+
+        if draft_text and draft_mode in ("gemini", "ollama"):
             try:
                 cleaned = sanitize_llm_output(draft_text, channel=channel)
             except ValueError:
@@ -1218,7 +1375,7 @@ def _build_graph(
                     company_id=rt.company_id,
                     entity_id=state["entity_id"],
                     channel=channel,
-                    provider=str(meta.get("provider") or state["llm_mode"]),
+                    provider=str(meta.get("provider") or draft_mode),
                     model_name=str(meta.get("model_name") or ""),
                     graph_name="investigation_graph",
                     latency_ms=int(meta.get("latency_ms") or 0),
@@ -1232,7 +1389,51 @@ def _build_graph(
                 )
                 return {
                     "summary_text": cleaned,
-                    "llm_mode": state["llm_mode"],
+                    "llm_mode": draft_mode,
+                    "audit_status": "verified",
+                }
+            if cleaned and audit_res is not None and channel == "web" and bool(state["tools_called"]):
+                soft_err = build_audit_failure_code(audit_res.rejected_tokens).replace(
+                    "audit_failed", "audit_soft_flagged", 1
+                )[:80]
+                LOG.warning(
+                    "Audit angka estimasi investigasi diberi catatan kaki (%s) entitas=%s kanal=%s",
+                    soft_err,
+                    state["entity_id"],
+                    channel,
+                )
+                soft_steps = list(state["trace_steps"])
+                soft_steps.append(
+                    {
+                        "step_index": len(soft_steps),
+                        "node": "audit_numbers",
+                        "tool_name": "security_guard",
+                        "entity_id": state["entity_id"],
+                        "latency_ms": 0,
+                        "status": "error",
+                        "error_code": soft_err,
+                    }
+                )
+                record_llm_trace(
+                    rt.conn,
+                    company_id=rt.company_id,
+                    entity_id=state["entity_id"],
+                    channel=channel,
+                    provider=str(meta.get("provider") or draft_mode),
+                    model_name=str(meta.get("model_name") or ""),
+                    graph_name="investigation_graph",
+                    latency_ms=int(meta.get("latency_ms") or 0),
+                    prompt_tokens_est=int(meta.get("prompt_tokens_est") or 0),
+                    completion_tokens_est=int(meta.get("completion_tokens_est") or 0),
+                    audit_passed=False,
+                    fallback_used=False,
+                    error_code="audit_soft_flagged",
+                    source_sha256=state["source_sha256"],
+                    steps=soft_steps,
+                )
+                return {
+                    "summary_text": apply_estimate_footnote(cleaned),
+                    "llm_mode": draft_mode,
                     "audit_status": "verified",
                 }
             step_err = build_audit_failure_code(
@@ -1261,7 +1462,7 @@ def _build_graph(
                 company_id=rt.company_id,
                 entity_id=state["entity_id"],
                 channel=channel,
-                provider=str(meta.get("provider") or state["llm_mode"]),
+                provider=str(meta.get("provider") or draft_mode),
                 model_name=str(meta.get("model_name") or ""),
                 graph_name="investigation_graph",
                 latency_ms=int(meta.get("latency_ms") or 0),
@@ -1330,6 +1531,7 @@ def _build_graph(
             channel=channel,
             http_client=http_client,
             steps=state["trace_steps"],
+            soft_flag_unverified=(channel == "web" and bool(state["tools_called"])),
         )
         if llm_res.get("reason") == "configured_deterministic" and not state["stateless"]:
             record_llm_trace(

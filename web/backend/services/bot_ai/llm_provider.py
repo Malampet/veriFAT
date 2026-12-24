@@ -28,6 +28,7 @@ from web.backend.services.bot_ai.prompts import (
 from web.backend.services.bot_ai.report_formatter import REPORT_SECTIONS
 from web.backend.services.bot_ai.security_guard import (
     NumberAuditResult,
+    apply_estimate_footnote,
     audit_numbers_detailed,
     build_audit_failure_code,
     inspect_user_input,
@@ -1240,13 +1241,14 @@ def _call_gemini_tools(
     body: dict[str, Any] = {
         "systemInstruction": {"parts": [{"text": system_prompt}]},
         "contents": _to_gemini_contents(messages),
-        "tools": [{"functionDeclarations": _to_gemini_tool_declarations(tools)}],
         "generationConfig": _gemini_generation_config(
             model_name,
             temperature=0.1,
             max_output_tokens=768,
         ),
     }
+    if tools:
+        body["tools"] = [{"functionDeclarations": _to_gemini_tool_declarations(tools)}]
     effective_timeout = float(timeout_sec) if http_client is not None else max(float(timeout_sec), 20.0)
     if http_client is not None:
         resp = http_client.post(url, headers=headers, json=body, timeout=effective_timeout)
@@ -1339,7 +1341,9 @@ def _call_ollama_tools(
         "model": model_name,
         "temperature": 0.1,
         "messages": _to_ollama_tool_messages(system_prompt, messages),
-        "tools": [
+    }
+    if tools:
+        body["tools"] = [
             {
                 "type": "function",
                 "function": {
@@ -1349,8 +1353,7 @@ def _call_ollama_tools(
                 },
             }
             for item in tools
-        ],
-    }
+        ]
     if http_client is not None:
         resp = http_client.post(url, json=body, timeout=float(timeout_sec))
     else:
@@ -1626,6 +1629,7 @@ def generate_audited_text(
     graph_name: str = "fast_path",
     source_sha256: str | None = None,
     steps: list[dict[str, Any]] | None = None,
+    soft_flag_unverified: bool = False,
 ) -> dict[str, Any]:
     """Menyusun narasi teraudit lewat LLM pilihan dengan kuota WIB, trace, dan fallback deterministik."""
     safe_fallback = sanitize_llm_output(deterministic_fallback, channel=channel)
@@ -1730,6 +1734,51 @@ def generate_audited_text(
                 else NumberAuditResult(False, ())
             )
             if not cleaned or not audit_res.passed:
+                if cleaned and soft_flag_unverified:
+                    soft_err = build_audit_failure_code(audit_res.rejected_tokens).replace(
+                        "audit_failed", "audit_soft_flagged", 1
+                    )[:80]
+                    LOG.warning(
+                        "Audit angka estimasi diberi catatan kaki (%s) entitas=%s kanal=%s",
+                        soft_err,
+                        entity_id or "",
+                        channel,
+                    )
+                    soft_steps = list(steps or [])
+                    soft_steps.append(
+                        {
+                            "step_index": len(soft_steps),
+                            "node": "audit_numbers",
+                            "tool_name": "security_guard",
+                            "entity_id": entity_id or "",
+                            "latency_ms": 0,
+                            "status": "error",
+                            "error_code": soft_err,
+                        }
+                    )
+                    record_llm_trace(
+                        conn,
+                        company_id=company_id,
+                        entity_id=entity_id,
+                        channel=channel,
+                        provider=provider,
+                        model_name=model_name,
+                        graph_name=graph_name,
+                        latency_ms=elapsed_ms,
+                        prompt_tokens_est=prompt_tokens,
+                        completion_tokens_est=completion_tokens,
+                        audit_passed=False,
+                        fallback_used=False,
+                        error_code="audit_soft_flagged",
+                        source_sha256=source_sha256,
+                        steps=soft_steps,
+                    )
+                    return {
+                        "text": apply_estimate_footnote(cleaned),
+                        "mode": provider,
+                        "fallback_used": idx > 0,
+                        "reason": "audit_soft_flagged",
+                    }
                 last_reason = "audit_failed"
                 step_err = build_audit_failure_code(audit_res.rejected_tokens)
                 LOG.warning(
