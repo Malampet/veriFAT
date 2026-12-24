@@ -26,6 +26,7 @@ import type {
   SchedulerJobType,
   WaRecipientRoleProfile,
 } from "../api/types";
+import { TOOL_LABELS } from "../components/assistant_chatbox";
 import { renderCardBlockSkeleton, renderTableRowsSkeleton } from "../components/skeleton";
 import type {
   AdminAlertsSubTab,
@@ -46,6 +47,7 @@ export interface AdminHandlers {
   onUpdateAdminContext: (entryId: string, payload: CompanyContextEntryUpdateRequest) => Promise<void>;
   onDeleteAdminContext: (entryId: string) => Promise<void>;
   onReloadAdminTraces: () => Promise<void>;
+  onToggleTraceExpand: (traceId: string) => void;
   onReloadAdminKnowledge: () => Promise<void>;
   onCreateKnowledgeDoc: (payload: KnowledgeDocCreateRequest) => Promise<void>;
   onDeleteKnowledgeDoc: (docId: string) => Promise<void>;
@@ -1236,11 +1238,75 @@ function renderLlmSubTabTraces(state: AppState): string {
     : `<span class="admin-pill-err">Batas Tercapai</span>`;
 
   const rowsHtml = data.traces.length === 0
-    ? `<tr><td colspan="9" class="muted" style="text-align:center;padding:20px;">Belum ada jejak panggilan LLM yang tercatat.</td></tr>`
+    ? `<tr><td colspan="10" class="muted" style="text-align:center;padding:20px;">Belum ada jejak panggilan LLM yang tercatat.</td></tr>`
     : data.traces.slice(0, 50)
-        .map(
-          (t) => `
-            <tr>
+        .map((t) => {
+          const steps = Array.isArray(t.steps) ? t.steps : [];
+          const hasSteps = steps.length > 0;
+          const isExpanded = hasSteps && state.adminExpandedTraceId === t.trace_id;
+          const safeTraceId = t.trace_id.replace(/[^a-zA-Z0-9_-]/g, "-");
+          const detailRowId = `trace-steps-${safeTraceId}`;
+          const toggleCell = hasSteps
+            ? `<button
+                type="button"
+                class="btn admin-trace-toggle-btn"
+                data-toggle-trace="${esc(t.trace_id)}"
+                aria-expanded="${isExpanded ? "true" : "false"}"
+                aria-controls="${esc(detailRowId)}"
+              >Rincian (${esc(String(steps.length))})</button>`
+            : `<span class="muted">0 langkah</span>`;
+
+          const detailRowHtml = isExpanded
+            ? `<tr class="admin-trace-detail-row" id="${esc(detailRowId)}" data-trace-detail="${esc(t.trace_id)}">
+                <td colspan="10">
+                  <div class="admin-trace-steps-box" role="region" aria-label="Rincian langkah eksekusi jejak ${esc(t.trace_id)}">
+                    <table class="admin-trace-steps-table">
+                      <thead>
+                        <tr>
+                          <th class="num">#</th>
+                          <th>Simpul (Node)</th>
+                          <th>Alat</th>
+                          <th>Entitas</th>
+                          <th class="num">Latensi (ms)</th>
+                          <th>Status</th>
+                          <th>Kode Galat</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${steps
+                          .map((st) => {
+                            const toolLabel = st.tool_name
+                              ? TOOL_LABELS[st.tool_name] ?? st.tool_name.replace(/_/g, " ")
+                              : "n.a.";
+                            const statusLower = String(st.status || "").toLowerCase();
+                            const statusPill =
+                              statusLower === "ok" || statusLower === "success" || statusLower === "passed"
+                                ? `<span class="admin-pill-ok">${esc(st.status)}</span>`
+                                : statusLower === "error" || statusLower === "failed"
+                                  ? `<span class="admin-pill-err">${esc(st.status)}</span>`
+                                  : `<span class="admin-pill-neutral">${esc(st.status || "n.a.")}</span>`;
+                            return `
+                              <tr>
+                                <td class="num tabular">${esc(String(st.step_index))}</td>
+                                <td>${esc(st.node || "n.a.")}</td>
+                                <td>${esc(toolLabel)}</td>
+                                <td>${esc(st.entity_id || "n.a.")}</td>
+                                <td class="num tabular">${esc(String(st.latency_ms))}</td>
+                                <td>${statusPill}</td>
+                                <td class="muted">${st.error_code ? esc(st.error_code) : "n.a."}</td>
+                              </tr>
+                            `;
+                          })
+                          .join("")}
+                      </tbody>
+                    </table>
+                  </div>
+                </td>
+              </tr>`
+            : "";
+
+          return `
+            <tr data-trace-row="${esc(t.trace_id)}">
               <td class="tabular" style="white-space:nowrap;">${esc(fmtIsoShort(t.created_at))}</td>
               <td>${esc(t.channel)}</td>
               <td>
@@ -1253,9 +1319,11 @@ function renderLlmSubTabTraces(state: AppState): string {
               <td>${t.audit_passed ? `<span class="admin-pill-ok">Lolos</span>` : `<span class="admin-pill-err">Gagal</span>`}</td>
               <td>${t.fallback_used ? `<span class="admin-pill-warn">Ya</span>` : `<span class="admin-pill-neutral">Tidak</span>`}</td>
               <td class="muted">${t.error_code ? esc(t.error_code) : "n.a."}</td>
+              <td>${toggleCell}</td>
             </tr>
-          `,
-        )
+            ${detailRowHtml}
+          `;
+        })
         .join("");
 
   return `
@@ -1307,6 +1375,7 @@ function renderLlmSubTabTraces(state: AppState): string {
               <th>Audit</th>
               <th>Fallback</th>
               <th>Kode Galat</th>
+              <th>Langkah</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -1900,6 +1969,12 @@ export function renderAdminView(container: HTMLElement, state: AppState, handler
   });
   container.querySelector("#btn-reload-admin-traces")?.addEventListener("click", () => {
     void handlers.onReloadAdminTraces();
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-toggle-trace]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const traceId = btn.dataset.toggleTrace;
+      if (traceId) handlers.onToggleTraceExpand(traceId);
+    });
   });
   container.querySelectorAll<HTMLButtonElement>("[data-reload-admin-knowledge]").forEach((btn) => {
     btn.addEventListener("click", () => {

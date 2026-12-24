@@ -1953,6 +1953,16 @@ export interface EntityContextNoteDeleteResponse {
   note_id: string;
 }
 
+export interface AdminLlmTraceStep {
+  step_index: number;
+  node: string;
+  tool_name: string;
+  entity_id: string;
+  latency_ms: number;
+  status: string;
+  error_code: string;
+}
+
 export interface LlmTraceItem {
   trace_id: string;
   company_id: string;
@@ -1969,6 +1979,7 @@ export interface LlmTraceItem {
   error_code: string;
   source_sha256: string | null;
   created_at: string;
+  steps?: AdminLlmTraceStep[];
 }
 
 export interface AdminLlmTracesResponse {

@@ -936,6 +936,7 @@ async function loadAdminLlmTraces(): Promise<void> {
   render();
   try {
     state.adminLlmTraces = await api.listAdminLlmTraces(50);
+    state.adminExpandedTraceId = null;
   } catch (err) {
     if (handleAuthFailure(err)) return;
     state.adminTracesError = err instanceof Error ? err.message : "Gagal memuat kuota dan jejak LLM.";
@@ -2233,6 +2234,7 @@ function renderWorkspace(slot: HTMLElement): void {
       onSelectAdminLlmSubTab(subTab) {
         state.adminLlmSubTab = subTab;
         state.adminContextEditingId = null;
+        state.adminExpandedTraceId = null;
         render();
         if (subTab === "profiles" && state.adminLlmProfiles.length === 0) {
           void loadAdminLlmProfiles();
@@ -2307,6 +2309,10 @@ function renderWorkspace(slot: HTMLElement): void {
         }
       },
       onReloadAdminTraces: loadAdminLlmTraces,
+      onToggleTraceExpand(traceId: string) {
+        state.adminExpandedTraceId = state.adminExpandedTraceId === traceId ? null : traceId;
+        render();
+      },
       onReloadAdminKnowledge: loadAdminKnowledge,
       async onCreateKnowledgeDoc(payload: KnowledgeDocCreateRequest) {
         state.adminKnowledgeSaving = true;

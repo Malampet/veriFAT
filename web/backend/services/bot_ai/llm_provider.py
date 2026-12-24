@@ -1593,6 +1593,7 @@ def generate_audited_text(
     entity_id: str | None = None,
     graph_name: str = "fast_path",
     source_sha256: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Menyusun narasi teraudit lewat LLM pilihan dengan kuota WIB, trace, dan fallback deterministik."""
     safe_fallback = sanitize_llm_output(deterministic_fallback, channel=channel)
@@ -1609,6 +1610,7 @@ def generate_audited_text(
             fallback_used=True,
             error_code=verdict.category,
             source_sha256=source_sha256,
+            steps=steps,
         )
         return {
             "text": safe_fallback,
@@ -1651,6 +1653,7 @@ def generate_audited_text(
                 fallback_used=True,
                 error_code="daily_quota_exceeded",
                 source_sha256=source_sha256,
+                steps=steps,
             )
             continue
 
@@ -1705,6 +1708,7 @@ def generate_audited_text(
                     fallback_used=True,
                     error_code="audit_failed",
                     source_sha256=source_sha256,
+                    steps=steps,
                 )
                 continue
 
@@ -1723,6 +1727,7 @@ def generate_audited_text(
                 fallback_used=idx > 0,
                 error_code="",
                 source_sha256=source_sha256,
+                steps=steps,
             )
             return {
                 "text": cleaned,
@@ -1748,6 +1753,7 @@ def generate_audited_text(
                 fallback_used=True,
                 error_code=last_reason,
                 source_sha256=source_sha256,
+                steps=steps,
             )
             continue
 

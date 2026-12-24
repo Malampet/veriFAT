@@ -4515,6 +4515,49 @@ footer.foot {
   word-break: break-word;
 }
 
+.admin-trace-toggle-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.admin-trace-detail-row > td {
+  padding: 8px 12px 14px;
+  background: var(--surface-tonal);
+}
+
+.admin-trace-steps-box {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-x: auto;
+}
+
+.admin-trace-steps-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.admin-trace-steps-table th,
+.admin-trace-steps-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-trace-steps-table th.num,
+.admin-trace-steps-table td.num {
+  text-align: right;
+}
+
+.admin-trace-steps-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 /* Asisten veriFAT Produksi: Konsep 1 Obsidian Dock */
 .assistant-dock-root {
   position: fixed;

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import uuid
 from decimal import Decimal
 from typing import Any, Literal, TypedDict
@@ -123,6 +124,7 @@ class InvestigationState(TypedDict):
     source_sha256: str
     draft_llm_text: str
     draft_llm_meta: dict[str, Any]
+    trace_steps: list[dict[str, Any]]
     summary_text: str
     llm_mode: str
 
@@ -521,6 +523,7 @@ def _build_graph(
         agent_messages = list(state["agent_messages"])
         iterations = int(state["iterations"])
         auto_metrics_done = bool(state["auto_metrics_done"])
+        trace_steps = [dict(s) for s in state["trace_steps"]]
         channel = state["channel"]
 
         for call in state["pending_tool_calls"]:
@@ -530,8 +533,20 @@ def _build_graph(
             call_id = str(call.get("id") or f"call_{uuid.uuid4().hex[:8]}")
             raw_args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
             model_cls = TOOL_ARG_MODELS.get(tool_name)
+            t_step_start = time.perf_counter()
             if model_cls is None:
                 iterations += 1
+                trace_steps.append(
+                    {
+                        "step_index": len(trace_steps),
+                        "node": "execute_tool_batch",
+                        "tool_name": tool_name,
+                        "entity_id": state["entity_id"],
+                        "latency_ms": int((time.perf_counter() - t_step_start) * 1000),
+                        "status": "error",
+                        "error_code": "unknown_tool",
+                    }
+                )
                 agent_messages.append(
                     {
                         "role": "tool",
@@ -546,6 +561,17 @@ def _build_graph(
                 kwargs = validated.model_dump()
             except ValidationError as exc:
                 iterations += 1
+                trace_steps.append(
+                    {
+                        "step_index": len(trace_steps),
+                        "node": "execute_tool_batch",
+                        "tool_name": tool_name,
+                        "entity_id": state["entity_id"],
+                        "latency_ms": int((time.perf_counter() - t_step_start) * 1000),
+                        "status": "error",
+                        "error_code": "invalid_args",
+                    }
+                )
                 agent_messages.append(
                     {
                         "role": "tool",
@@ -557,6 +583,9 @@ def _build_graph(
                 continue
 
             iterations += 1
+            step_entity = str(kwargs.get("target_entity_id") or state["entity_id"])
+            if tool_name == "compare_entities_metrics" and kwargs.get("entity_ids"):
+                step_entity = str(kwargs["entity_ids"][0])
             try:
                 if tool_name == "get_financial_statement_summary":
                     res = get_financial_statement_summary(
@@ -977,7 +1006,29 @@ def _build_graph(
                             ),
                         }
                     )
+                trace_steps.append(
+                    {
+                        "step_index": len(trace_steps),
+                        "node": "execute_tool_batch",
+                        "tool_name": tool_name,
+                        "entity_id": step_entity,
+                        "latency_ms": int((time.perf_counter() - t_step_start) * 1000),
+                        "status": "ok",
+                        "error_code": "",
+                    }
+                )
             except PermissionError as exc:
+                trace_steps.append(
+                    {
+                        "step_index": len(trace_steps),
+                        "node": "execute_tool_batch",
+                        "tool_name": tool_name,
+                        "entity_id": step_entity,
+                        "latency_ms": int((time.perf_counter() - t_step_start) * 1000),
+                        "status": "blocked",
+                        "error_code": "rbac_denied",
+                    }
+                )
                 return {
                     "blocked": True,
                     "security_category": "rbac_denied",
@@ -986,9 +1037,21 @@ def _build_graph(
                     "citations": citations,
                     "entities_analyzed": entities_analyzed,
                     "iterations": iterations,
+                    "trace_steps": trace_steps,
                     "summary_text": sanitize_llm_output(str(exc), channel=channel),
                 }
             except ValueError as exc:
+                trace_steps.append(
+                    {
+                        "step_index": len(trace_steps),
+                        "node": "execute_tool_batch",
+                        "tool_name": tool_name,
+                        "entity_id": step_entity,
+                        "latency_ms": int((time.perf_counter() - t_step_start) * 1000),
+                        "status": "error",
+                        "error_code": type(exc).__name__,
+                    }
+                )
                 agent_messages.append(
                     {
                         "role": "tool",
@@ -1078,6 +1141,7 @@ def _build_graph(
             "approved_context_numbers": list(dict.fromkeys(approved_context_numbers)),
             "approved_context_text": approved_context_text,
             "sha_parts": sha_parts,
+            "trace_steps": trace_steps,
             "source_sha256": combined_sha,
         }
 
@@ -1146,6 +1210,7 @@ def _build_graph(
                     fallback_used=bool(meta.get("fallback_used")),
                     error_code="",
                     source_sha256=state["source_sha256"],
+                    steps=state["trace_steps"],
                 )
                 return {
                     "summary_text": cleaned,
@@ -1167,6 +1232,7 @@ def _build_graph(
                 fallback_used=True,
                 error_code="audit_failed",
                 source_sha256=state["source_sha256"],
+                steps=state["trace_steps"],
             )
             return {
                 "summary_text": deterministic_summary,
@@ -1180,6 +1246,21 @@ def _build_graph(
             and not state["force_deterministic"]
             and state["llm_mode"] in ("gemini", "ollama")
         ):
+            record_llm_trace(
+                rt.conn,
+                company_id=rt.company_id,
+                entity_id=state["entity_id"],
+                channel=channel,
+                provider="deterministic",
+                model_name="deterministic",
+                graph_name="investigation_graph",
+                latency_ms=sum(int(s.get("latency_ms") or 0) for s in state["trace_steps"]),
+                audit_passed=True,
+                fallback_used=True,
+                error_code="max_steps_reached",
+                source_sha256=state["source_sha256"],
+                steps=state["trace_steps"],
+            )
             return {
                 "summary_text": deterministic_summary,
                 "llm_mode": "deterministic",
@@ -1209,7 +1290,24 @@ def _build_graph(
             source_sha256=state["source_sha256"],
             channel=channel,
             http_client=http_client,
+            steps=state["trace_steps"],
         )
+        if llm_res.get("reason") == "configured_deterministic" and not state["stateless"]:
+            record_llm_trace(
+                rt.conn,
+                company_id=rt.company_id,
+                entity_id=state["entity_id"],
+                channel=channel,
+                provider="deterministic",
+                model_name="deterministic",
+                graph_name="investigation_graph",
+                latency_ms=sum(int(s.get("latency_ms") or 0) for s in state["trace_steps"]),
+                audit_passed=True,
+                fallback_used=False,
+                error_code="",
+                source_sha256=state["source_sha256"],
+                steps=state["trace_steps"],
+            )
         raw_mode = str(llm_res.get("mode") or "deterministic")
         llm_mode = raw_mode if raw_mode in ("deterministic", "gemini", "ollama") else "deterministic"
         final_text = sanitize_llm_output(str(llm_res.get("text") or deterministic_summary), channel=channel)
@@ -1297,6 +1395,7 @@ def run_investigation_graph(
         "source_sha256": digest({"empty": True, "entity_id": rt.entity_id, "period_id": rt.period_id}),
         "draft_llm_text": "",
         "draft_llm_meta": {},
+        "trace_steps": [],
         "summary_text": "",
         "llm_mode": "deterministic",
     }

@@ -226,6 +226,7 @@ export interface AppState {
   adminLlmTraces: AdminLlmTracesResponse | null;
   adminTracesLoading: boolean;
   adminTracesError: string | null;
+  adminExpandedTraceId: string | null;
   adminKnowledgeDocs: KnowledgeDocItem[];
   adminKnowledgeLoading: boolean;
   adminKnowledgeSaving: boolean;
@@ -424,6 +425,7 @@ export function createInitialState(): AppState {
     adminLlmTraces: null,
     adminTracesLoading: false,
     adminTracesError: null,
+    adminExpandedTraceId: null,
     adminKnowledgeDocs: [],
     adminKnowledgeLoading: false,
     adminKnowledgeSaving: false,

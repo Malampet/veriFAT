@@ -5439,6 +5439,27 @@ components:
         note_id:
           type: string
 
+    LlmTraceStepItem:
+      type: object
+      required: [step_index, node, tool_name, entity_id, latency_ms, status, error_code]
+      properties:
+        step_index:
+          type: integer
+          minimum: 0
+        node:
+          type: string
+        tool_name:
+          type: string
+        entity_id:
+          type: string
+        latency_ms:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+        error_code:
+          type: string
+
     LlmTraceItem:
       type: object
       required:
@@ -5456,6 +5477,7 @@ components:
         - fallback_used
         - error_code
         - source_sha256
+        - steps
         - created_at
       properties:
         trace_id:
@@ -5486,6 +5508,10 @@ components:
           type: string
         source_sha256:
           type: [string, "null"]
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/LlmTraceStepItem"
         created_at:
           type: string
 

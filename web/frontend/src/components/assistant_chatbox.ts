@@ -34,7 +34,7 @@ const QUICK_PROMPTS = [
   { label: "Delta beban terbesar", text: "Sebutkan pos beban dengan selisih terbesar terhadap anggaran." },
 ];
 
-const TOOL_LABELS: Record<string, string> = {
+export const TOOL_LABELS: Record<string, string> = {
   get_financial_statement_summary: "Ringkasan 5 Laporan",
   get_variance_findings: "Temuan Varians",
   get_account_drilldown_lines: "Rincian Jurnal Akun",

@@ -1534,6 +1534,26 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
               error_code: "",
               source_sha256: "a1b2c3d4",
               created_at: "2026-12-20T09:00:00Z",
+              steps: [
+                {
+                  step_index: 1,
+                  node: "tool_exec",
+                  tool_name: "compare_entities_metrics",
+                  entity_id: "unit_01",
+                  latency_ms: 145,
+                  status: "ok",
+                  error_code: "",
+                },
+                {
+                  step_index: 2,
+                  node: "tool_exec",
+                  tool_name: "search_company_knowledge",
+                  entity_id: "induk_group_01",
+                  latency_ms: 82,
+                  status: "ok",
+                  error_code: "",
+                },
+              ],
             },
             {
               trace_id: "tr_2",
@@ -1551,6 +1571,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
               error_code: "timeout_fallback",
               source_sha256: "deadbeef",
               created_at: "2026-12-20T08:45:00Z",
+              steps: [],
             },
           ],
         });
@@ -2930,6 +2951,53 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       };
     `);
     assert.deepEqual(tracesCheck, { hasQuota: true, hasAuditRate: true, hasFallbackRate: true, hasAvgLatency: true, rows: 2 }, "Sub-tab Kuota & Jejak LLM wajib menampilkan ringkasan kuota WIB, metrik, dan tabel log");
+
+    // Verifikasi tombol lipat Rincian (2) membuka dan menutup langkah eksekusi
+    const traceEmptyOk = await cdp.evalJS(`
+      const row2 = document.querySelector('[data-trace-row="tr_2"]');
+      return Boolean(row2 && row2.innerText.includes("0 langkah") && !row2.querySelector('[data-toggle-trace]'));
+    `);
+    assert.equal(traceEmptyOk, true, "Baris jejak tanpa langkah wajib menampilkan teks 0 langkah");
+
+    await cdp.evalJS(`document.querySelector('[data-toggle-trace="tr_1"]')?.click();`);
+    await waitMs(140);
+    const traceExpandedCheck = await cdp.evalJS(`
+      const btn = document.querySelector('[data-toggle-trace="tr_1"]');
+      const detail = document.querySelector('[data-trace-detail="tr_1"]');
+      const txt = detail?.innerText || "";
+      return {
+        expanded: btn?.getAttribute("aria-expanded") === "true",
+        label: btn?.textContent?.trim(),
+        hasCompareLabel: txt.includes("Bandingkan Antarunit"),
+        hasKnowledgeLabel: txt.includes("Pengetahuan Perusahaan"),
+        hasEntities: txt.includes("unit_01") && txt.includes("induk_group_01"),
+        hasLatency: txt.includes("145") && txt.includes("82"),
+        hasStatus: txt.includes("ok"),
+        detailRows: detail?.querySelectorAll(".admin-trace-steps-table tbody tr").length ?? 0,
+      };
+    `);
+    assert.deepEqual(
+      traceExpandedCheck,
+      {
+        expanded: true,
+        label: "Rincian (2)",
+        hasCompareLabel: true,
+        hasKnowledgeLabel: true,
+        hasEntities: true,
+        hasLatency: true,
+        hasStatus: true,
+        detailRows: 2,
+      },
+      "Klik Rincian (2) wajib membuka sub-tabel langkah eksekusi berbahasa Indonesia lengkap dengan entitas, latensi, dan status",
+    );
+
+    await cdp.evalJS(`document.querySelector('[data-toggle-trace="tr_1"]')?.click();`);
+    await waitMs(100);
+    const traceCollapsedOk = await cdp.evalJS(`
+      const btn = document.querySelector('[data-toggle-trace="tr_1"]');
+      return btn?.getAttribute("aria-expanded") === "false" && !document.querySelector('[data-trace-detail="tr_1"]');
+    `);
+    assert.equal(traceCollapsedOk, true, "Klik ulang Rincian (2) wajib menutup baris rincian langkah");
 
     // 3c2. Sub-tab Dokumen & Kamus (Hybrid RAG + Kamus Metrik Resmi)
     await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="knowledge"]').click();`);

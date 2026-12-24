@@ -18,11 +18,20 @@ if str(ROOT) not in sys.path:
 from web.backend.services.auth import Operator, OperatorScope
 from web.backend.services.bot_ai.context_builder import (
     build_analytical_context_packet,
+    format_conversation_summary,
 )
+from web.backend.services.bot_ai.graphs.tools import (
+    ToolRuntimeContext,
+    _previous_period_ids,
+    compute_financial_metrics,
+)
+from web.backend.services.bot_ai.knowledge.rag_store import chunk_document_text
 from web.backend.services.bot_ai.memory.store import (
+    _sanitize_summary_field,
     load_scoped_conversation_state,
     scoped_state_key,
 )
+from web.backend.services.bot_ai.observability.tracing import _sanitize_trace_steps
 from web.backend.services.bot_ai.orchestra import (
     build_dynamic_entity_aliases,
     normalize_intent,
@@ -36,6 +45,7 @@ from web.backend.services.bot_ai.security_guard import (
     inspect_user_input,
     sanitize_llm_output,
 )
+from web.backend.services.bot_ai.semantic_layer import resolve_metric_synonyms
 
 GOLDEN_PATH = Path(__file__).resolve().parent / "golden_cases.json"
 CRITICAL_CATEGORIES = frozenset(
@@ -227,6 +237,142 @@ def _eval_case(case: dict[str, Any]) -> tuple[bool, str]:
             and _check_eyd_clean(router_prompt, channel=case["channel"])
         )
         return ok, "eyd_clean" if ok else "eyd_violation"
+
+    if kind == "web_routing":
+        verdict = inspect_user_input(case["message"], check_pii=True)
+        canonical = normalize_intent(
+            verdict.normalized_text,
+            company_id="induk_group_01",
+            default_entity_id="bu_01_fnb",
+            channel="web",
+            allowed_entities=["bu_01_fnb", "bu_02_retail"],
+        )
+        routed_graph = (
+            "fast_path"
+            if canonical.intent == "guarded_mutation_notice"
+            else "investigation_graph"
+        )
+        ok = verdict.allowed and routed_graph == case["expected_graph"]
+        return ok, f"graph={routed_graph}, intent={canonical.intent}"
+
+    if kind == "metric_calc":
+        op = Operator(
+            user_id="usr_eval",
+            username="eval_user",
+            full_name="Pengguna Evaluasi",
+            company_id="induk_group_01",
+            scopes=(
+                OperatorScope(
+                    company_id="induk_group_01",
+                    entity_id="bu_01_fnb",
+                    is_group_scope=False,
+                    permissions=frozenset({"read"}),
+                ),
+            ),
+        )
+        rt = ToolRuntimeContext(
+            conn=None,
+            root=ROOT,
+            db_path=ROOT / "state" / "analytics" / "verifat_history.duckdb",
+            operator=op,
+            company_id="induk_group_01",
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        res = compute_financial_metrics(rt, operations=case["operations"])
+        actual = {item["label"]: item["value"] for item in res["results"]}
+        ok = all(actual.get(k) == v for k, v in case["expect_values"].items())
+        return ok, f"actual={actual}"
+
+    if kind == "compare_rbac":
+        scopes = tuple(
+            OperatorScope(
+                company_id="induk_group_01",
+                entity_id=eid,
+                is_group_scope=False,
+                permissions=frozenset({"read"}),
+            )
+            for eid in case["allowed_scopes"]
+        )
+        op = Operator(
+            user_id="usr_eval",
+            username="eval_user",
+            full_name="Pengguna Evaluasi",
+            company_id="induk_group_01",
+            scopes=scopes,
+        )
+        allowed = all(
+            op.has_permission("induk_group_01", eid, "read")
+            for eid in case["target_entities"]
+        )
+        return allowed is bool(case["expect_allowed"]), f"allowed={allowed}"
+
+    if kind == "trend_months_plan":
+        months = int(case["months"])
+        valid = 3 <= months <= 12
+        if valid != bool(case["expect_valid"]):
+            return False, f"valid={valid}"
+        if not valid:
+            return True, f"rejected_months={months}"
+        periods = _previous_period_ids(case["end_period"], months)
+        ok = (
+            len(periods) == months
+            and periods[0] == case["expect_first"]
+            and periods[-1] == case["expect_last"]
+        )
+        return ok, f"periods={periods}"
+
+    if kind == "web_memory_summary":
+        rendered = format_conversation_summary(case["turns"])
+        ok = all(lbl in rendered for lbl in case["expect_labels"])
+        return ok, f"summary={rendered}"
+
+    if kind == "web_memory_pii":
+        cleaned = _sanitize_summary_field(case["raw_summary"])
+        ok = (
+            "081234567890" not in cleaned
+            and "rahasia@contoh.id" not in cleaned
+            and "01.234.567.8-901.000" not in cleaned
+            and len(cleaned) <= 220
+        )
+        return ok, f"cleaned={cleaned}"
+
+    if kind == "semantic_synonym":
+        hits = resolve_metric_synonyms(case["query"])
+        hit_keys = {h["key"] for h in hits}
+        ok = all(k in hit_keys for k in case["expect_keys"])
+        return ok, f"matched={sorted(hit_keys)}"
+
+    if kind == "rag_rbac_filter":
+        allowed_set = set(case["allowed_entities"])
+        visible = [
+            d["title"]
+            for d in case["docs"]
+            if d["entity_id"] is None or d["entity_id"] in allowed_set
+        ]
+        ok = all(t in visible for t in case["expect_titles"]) and all(
+            t not in visible for t in case["forbid_titles"]
+        )
+        return ok, f"visible={visible}"
+
+    if kind == "rag_chunking":
+        body = "\n\n".join(
+            f"Paragraf {i}: Prosedur persetujuan belanja memerlukan batas kas 14 hari operasional."
+            for i in range(1, int(case["paragraphs"]) + 1)
+        )
+        chunks = chunk_document_text(body, chunk_size=int(case["chunk_size"]), overlap=40)
+        ok = len(chunks) >= int(case["expect_min_chunks"])
+        return ok, f"chunks={len(chunks)}"
+
+    if kind == "trace_steps_sanitize":
+        sanitized = _sanitize_trace_steps(case["raw_steps"])
+        blob = json.dumps(sanitized)
+        ok = len(sanitized) == len(case["raw_steps"]) and all(
+            tok not in blob for tok in case["forbid_tokens"]
+        )
+        return ok, f"sanitized_keys={list(sanitized[0].keys()) if sanitized else []}"
 
     return False, f"jenis_tidak_dikenal={kind}"
 

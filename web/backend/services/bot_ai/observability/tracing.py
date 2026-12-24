@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -13,6 +14,49 @@ from engine.pii_guard import find_pii_violations
 LOG = logging.getLogger(__name__)
 WIB_TZ = timezone(timedelta(hours=7))
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_ALLOWED_STEP_STATUSES = frozenset({"ok", "error", "blocked", "skipped"})
+
+
+def _sanitize_trace_steps(steps: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Menyimpan hanya kolom metadata langkah tanpa prompt, balasan, maupun PII."""
+    if not steps:
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for idx, raw in enumerate(steps[:30]):
+        if not isinstance(raw, dict):
+            continue
+        raw_status = str(raw.get("status") or "ok").strip().lower()
+        status = raw_status if raw_status in _ALLOWED_STEP_STATUSES else "ok"
+        node = str(raw.get("node") or "")[:64].strip()
+        tool_name = str(raw.get("tool_name") or "")[:64].strip()
+        entity_id = str(raw.get("entity_id") or "")[:96].strip()
+        error_code = _sanitize_error_code(str(raw.get("error_code") or ""))
+        if find_pii_violations(node):
+            node = "sanitized_node"
+        if find_pii_violations(tool_name):
+            tool_name = "sanitized_tool"
+        if find_pii_violations(entity_id):
+            entity_id = "sanitized_entity"
+        try:
+            step_idx = max(0, int(raw.get("step_index", idx)))
+        except (TypeError, ValueError):
+            step_idx = idx
+        try:
+            lat = max(0, int(raw.get("latency_ms", 0)))
+        except (TypeError, ValueError):
+            lat = 0
+        cleaned.append(
+            {
+                "step_index": step_idx,
+                "node": node,
+                "tool_name": tool_name,
+                "entity_id": entity_id,
+                "latency_ms": lat,
+                "status": status,
+                "error_code": error_code,
+            }
+        )
+    return cleaned
 
 
 def _wib_day_bounds(now_utc: datetime | None = None) -> tuple[datetime, datetime]:
@@ -93,6 +137,7 @@ def record_llm_trace(
     fallback_used: bool = False,
     error_code: str = "",
     source_sha256: str | None = None,
+    steps: list[dict[str, Any]] | None = None,
 ) -> str | None:
     """Mencatat metadata panggilan LLM tanpa menyimpan prompt, balasan, kunci API, maupun PII."""
     trace_id = f"trc_{uuid.uuid4().hex[:20]}"
@@ -100,6 +145,7 @@ def record_llm_trace(
     if safe_sha and not _SHA256_RE.fullmatch(safe_sha):
         safe_sha = None
     safe_error = _sanitize_error_code(error_code)
+    safe_steps = _sanitize_trace_steps(steps)
     params = (
         trace_id,
         str(company_id)[:96],
@@ -115,14 +161,15 @@ def record_llm_trace(
         bool(fallback_used),
         safe_error,
         safe_sha,
+        json.dumps(safe_steps, ensure_ascii=False),
     )
     sql = """
         INSERT INTO llm_trace_logs (
             trace_id, company_id, entity_id, channel, provider, model_name,
             graph_name, latency_ms, prompt_tokens_est, completion_tokens_est,
-            audit_passed, fallback_used, error_code, source_sha256, created_at
+            audit_passed, fallback_used, error_code, source_sha256, steps_json, created_at
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, NOW())
     """
     try:
         # Gunakan savepoint agar kegagalan penulisan log tidak membatalkan transaksi bisnis utama.
@@ -175,7 +222,7 @@ def list_llm_traces(
         """
         SELECT trace_id, company_id, entity_id, channel, provider, model_name,
                graph_name, latency_ms, prompt_tokens_est, completion_tokens_est,
-               audit_passed, fallback_used, error_code, source_sha256, created_at
+               audit_passed, fallback_used, error_code, source_sha256, steps_json, created_at
         FROM llm_trace_logs
         WHERE company_id = %s
         ORDER BY created_at DESC, trace_id DESC
@@ -214,6 +261,7 @@ def list_llm_traces(
                 "fallback_used": fb,
                 "error_code": str(r["error_code"] or ""),
                 "source_sha256": str(r["source_sha256"]) if r.get("source_sha256") else None,
+                "steps": _sanitize_trace_steps(r.get("steps_json") if isinstance(r.get("steps_json"), list) else []),
                 "created_at": created.isoformat() if hasattr(created, "isoformat") else str(created),
             }
         )
