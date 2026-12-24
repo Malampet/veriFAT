@@ -30,6 +30,7 @@ from web.backend.services.bot_ai.graphs.tools import (
     get_financial_statement_summary,
     get_multi_period_trend,
     get_variance_findings,
+    search_company_knowledge,
 )
 from web.backend.services.bot_ai.llm_provider import (
     call_llm_with_tools,
@@ -41,6 +42,7 @@ from web.backend.services.bot_ai.security_guard import (
     inspect_user_input,
     sanitize_llm_output,
 )
+from web.backend.services.bot_ai.semantic_layer import render_semantic_glossary_prompt
 from web.backend.services.common import digest
 from web.backend.services.findings_analyzer import _format_id_claim_value
 
@@ -54,6 +56,10 @@ _COMPARE_KW_RE = re.compile(
 )
 _TREND_KW_RE = re.compile(
     r"\b(?:tren|trend|deret|historis|perkembangan|pergerakan|bulan\s+terakhir)\b",
+    re.IGNORECASE,
+)
+_KNOWLEDGE_KW_RE = re.compile(
+    r"\b(?:sop|kebijakan|policy|aturan|prosedur|panduan|pedoman|target\s+kpi|kpi|notulen|rapat|kontrak|sla|batas\s+persetujuan|ambang)\b",
     re.IGNORECASE,
 )
 _SECTION_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -80,6 +86,7 @@ _TOOL_LABELS: dict[str, str] = {
     "compute_financial_metrics": "Kalkulasi Metrik Decimal",
     "compare_entities_metrics": "Perbandingan Antarunit",
     "get_multi_period_trend": "Tren Multi-Periode",
+    "search_company_knowledge": "Dokumen Pengetahuan Perusahaan",
 }
 
 
@@ -276,6 +283,15 @@ def _plan_deterministic_calls(
                 "arguments": {"target_entity_id": entity_id},
             }
         )
+    if _KNOWLEDGE_KW_RE.search(lowered):
+        primary.insert(
+            1,
+            {
+                "id": f"det_{uuid.uuid4().hex[:8]}",
+                "name": "search_company_knowledge",
+                "arguments": {"query": question or focus_metric or "kebijakan keuangan", "top_k": 4},
+            },
+        )
 
     reserved_budget = MAX_INVESTIGATION_STEPS - 1
     trimmed = primary[:reserved_budget]
@@ -329,6 +345,9 @@ def _react_system_prompt(state: InvestigationState) -> str:
             "Ringkasan percakapan sebelumnya (gunakan untuk rujukan lintas unit/periode):\n"
             + state["conversation_summary"]
         )
+    glossary = render_semantic_glossary_prompt(state["question"])
+    if glossary:
+        parts.append(glossary)
     return "\n".join(parts)
 
 
@@ -899,6 +918,61 @@ def _build_graph(
                                     "series": res["series"],
                                     "average_value": res["average_value"],
                                     "growth_pct": res["growth_pct"],
+                                }
+                            ),
+                        }
+                    )
+                elif tool_name == "search_company_knowledge":
+                    res = search_company_knowledge(
+                        rt,
+                        query=str(kwargs["query"]),
+                        top_k=int(kwargs.get("top_k", 4)),
+                    )
+                    tools_called.append(tool_name)
+                    sha_parts.append([tool_name, res["source_sha256"]])
+                    hits = list(res.get("results") or [])
+                    for hit in hits[:3]:
+                        snippet = _safe_text(str(hit.get("content") or "")[:240], channel=channel)
+                        ref_ent = str(hit.get("entity_id") or state["company_id"])
+                        doc_title = str(hit.get("title") or "Dokumen")
+                        tool_summaries.append(f"Rujukan {doc_title}: {snippet}")
+                        citations.append(
+                            {
+                                "tool": tool_name,
+                                "entity_id": ref_ent,
+                                "period_id": state["period_id"],
+                                "label": f"Dokumen {hit.get('doc_type', 'sop')}: {doc_title}",
+                                "source_sha256": str(hit.get("content_sha256") or res["source_sha256"]),
+                            }
+                        )
+                    if not hits:
+                        citations.append(
+                            {
+                                "tool": tool_name,
+                                "entity_id": state["entity_id"],
+                                "period_id": state["period_id"],
+                                "label": _TOOL_LABELS[tool_name],
+                                "source_sha256": res["source_sha256"],
+                            }
+                        )
+                    agent_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": _json_safe_summary(
+                                {
+                                    "query": res["query"],
+                                    "results": [
+                                        {
+                                            "title": h["title"],
+                                            "doc_type": h["doc_type"],
+                                            "entity_id": h["entity_id"],
+                                            "content": str(h["content"])[:320],
+                                            "rrf_score": h["rrf_score"],
+                                        }
+                                        for h in hits[:4]
+                                    ],
                                 }
                             ),
                         }

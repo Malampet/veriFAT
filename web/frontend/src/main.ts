@@ -23,6 +23,7 @@ import type {
   EntityContextNoteCreateRequest,
   EntityContextNoteUpdateRequest,
   FindingCandidate,
+  KnowledgeDocCreateRequest,
   NotificationActionRequest,
   NotificationFilterCategory,
   NotificationFilterStatus,
@@ -940,6 +941,38 @@ async function loadAdminLlmTraces(): Promise<void> {
     state.adminTracesError = err instanceof Error ? err.message : "Gagal memuat kuota dan jejak LLM.";
   } finally {
     state.adminTracesLoading = false;
+    render();
+  }
+}
+
+async function loadAdminKnowledge(): Promise<void> {
+  if (!state.session?.is_admin) return;
+  state.adminKnowledgeLoading = true;
+  state.adminSemanticLoading = true;
+  state.adminKnowledgeError = null;
+  state.adminSemanticError = null;
+  render();
+  try {
+    const [docsRes, semRes] = await Promise.all([
+      api.listKnowledgeDocs().catch((err: unknown) => {
+        if (handleAuthFailure(err)) return null;
+        state.adminKnowledgeError = err instanceof Error ? err.message : "Gagal memuat dokumen pengetahuan perusahaan.";
+        return null;
+      }),
+      api.listSemanticMetrics().catch((err: unknown) => {
+        if (handleAuthFailure(err)) return null;
+        state.adminSemanticError = err instanceof Error ? err.message : "Gagal memuat kamus metrik resmi.";
+        return null;
+      }),
+    ]);
+    if (docsRes) state.adminKnowledgeDocs = Array.isArray(docsRes.items) ? docsRes.items : [];
+    if (semRes) {
+      state.adminSemanticVersion = semRes.version ?? "";
+      state.adminSemanticMetrics = Array.isArray(semRes.metrics) ? semRes.metrics : [];
+    }
+  } finally {
+    state.adminKnowledgeLoading = false;
+    state.adminSemanticLoading = false;
     render();
   }
 }
@@ -2186,6 +2219,8 @@ function renderWorkspace(slot: HTMLElement): void {
             void loadAdminContextEntries();
           } else if (state.adminLlmSubTab === "traces" && !state.adminLlmTraces) {
             void loadAdminLlmTraces();
+          } else if (state.adminLlmSubTab === "knowledge" && (state.adminKnowledgeDocs.length === 0 || state.adminSemanticMetrics.length === 0)) {
+            void loadAdminKnowledge();
           }
         } else if (tab === "alerts") {
           const targetEnt =
@@ -2205,6 +2240,8 @@ function renderWorkspace(slot: HTMLElement): void {
           void loadAdminContextEntries();
         } else if (subTab === "traces") {
           void loadAdminLlmTraces();
+        } else if (subTab === "knowledge") {
+          void loadAdminKnowledge();
         }
       },
       onReloadAdminContext: loadAdminContextEntries,
@@ -2270,6 +2307,41 @@ function renderWorkspace(slot: HTMLElement): void {
         }
       },
       onReloadAdminTraces: loadAdminLlmTraces,
+      onReloadAdminKnowledge: loadAdminKnowledge,
+      async onCreateKnowledgeDoc(payload: KnowledgeDocCreateRequest) {
+        state.adminKnowledgeSaving = true;
+        state.adminKnowledgeError = null;
+        render();
+        try {
+          const res = await api.createKnowledgeDoc(payload);
+          setFeedback("ok", `Dokumen "${res.doc.title}" berhasil disimpan (${res.chunk_count} potongan terindeks).`);
+          await loadAdminKnowledge();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminKnowledgeError = err instanceof Error ? err.message : "Gagal menambah dokumen pengetahuan.";
+          setFeedback("error", state.adminKnowledgeError);
+        } finally {
+          state.adminKnowledgeSaving = false;
+          render();
+        }
+      },
+      async onDeleteKnowledgeDoc(docId: string) {
+        state.adminKnowledgeSaving = true;
+        state.adminKnowledgeError = null;
+        render();
+        try {
+          await api.deleteKnowledgeDoc(docId);
+          setFeedback("ok", "Dokumen pengetahuan perusahaan berhasil dihapus.");
+          await loadAdminKnowledge();
+        } catch (err) {
+          if (handleAuthFailure(err)) return;
+          state.adminKnowledgeError = err instanceof Error ? err.message : "Gagal menghapus dokumen pengetahuan.";
+          setFeedback("error", state.adminKnowledgeError);
+        } finally {
+          state.adminKnowledgeSaving = false;
+          render();
+        }
+      },
       onSelectAdminAlertsSubTab(subTab) {
         state.adminAlertsSubTab = subTab;
         render();

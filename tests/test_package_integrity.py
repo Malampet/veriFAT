@@ -168,7 +168,7 @@ def test_sot_four_documents_complete_synced_and_valid_links() -> None:
     migration_count = len(list((KIT_ROOT / "web" / "backend" / "db" / "migrations").glob("*.sql")))
     schema_count = len(list((KIT_ROOT / "contracts").glob("*.schema.json")))
     assert engine_count == 11 and "11" in arch_text
-    assert migration_count == 13 and "013" in arch_text
+    assert migration_count == 14 and "014" in arch_text
     assert schema_count == 12 and "12" in arch_text
 
     def h2_headings(path: Path) -> list[str]:

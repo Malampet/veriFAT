@@ -22,7 +22,16 @@ _SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
 )
 
 _ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(
-    {"user", "entity", "llm_profile", "alert_rule", "wa_binding", "scheduler", "company_context"}
+    {
+        "user",
+        "entity",
+        "llm_profile",
+        "alert_rule",
+        "wa_binding",
+        "scheduler",
+        "company_context",
+        "company_knowledge",
+    }
 )
 _ALLOWED_ACTIONS: frozenset[str] = frozenset(
     {"create", "update", "deactivate", "reactivate", "delete", "reset", "clone", "test"}

@@ -17,6 +17,8 @@ import type {
   CompanyContextCategory,
   CompanyContextEntryCreateRequest,
   CompanyContextEntryUpdateRequest,
+  KnowledgeDocCreateRequest,
+  KnowledgeDocType,
   LlmProfileRole,
   LlmProviderKey,
   Permission,
@@ -44,6 +46,9 @@ export interface AdminHandlers {
   onUpdateAdminContext: (entryId: string, payload: CompanyContextEntryUpdateRequest) => Promise<void>;
   onDeleteAdminContext: (entryId: string) => Promise<void>;
   onReloadAdminTraces: () => Promise<void>;
+  onReloadAdminKnowledge: () => Promise<void>;
+  onCreateKnowledgeDoc: (payload: KnowledgeDocCreateRequest) => Promise<void>;
+  onDeleteKnowledgeDoc: (docId: string) => Promise<void>;
   onReloadAdmin: () => Promise<void>;
   onFilterUsers: (patch: {
     q?: string;
@@ -975,6 +980,22 @@ const CONTEXT_CATEGORY_LABELS: Record<CompanyContextCategory, string> = {
   business_rule: "Aturan Bisnis",
 };
 
+const KNOWLEDGE_DOC_TYPE_LABELS: Record<KnowledgeDocType, string> = {
+  sop: "SOP",
+  policy: "Kebijakan",
+  kpi_target: "Target KPI",
+  meeting_note: "Notulen Rapat",
+  contract: "Kontrak",
+};
+
+function resolveAdminEntityLabel(state: AppState, entityId: string | null): string {
+  if (!entityId) return "Grup";
+  const matched =
+    state.adminEntities.find((e) => e.entity_id === entityId) ??
+    state.session?.scopes.find((s) => s.entity_id === entityId);
+  return matched ? matched.entity_name : entityId;
+}
+
 function renderLlmSubTabProfiles(state: AppState): string {
   const profiles: AdminLlmProfileItem[] = state.adminLlmProfiles;
   const chainSteps = state.adminLlmChain;
@@ -1295,6 +1316,167 @@ function renderLlmSubTabTraces(state: AppState): string {
   `;
 }
 
+function renderLlmSubTabKnowledge(state: AppState): string {
+  const docs = state.adminKnowledgeDocs;
+  const metrics = state.adminSemanticMetrics;
+  const docRowsHtml = state.adminKnowledgeLoading && docs.length === 0
+    ? renderTableRowsSkeleton(6, 3)
+    : state.adminKnowledgeError
+      ? `<tr><td colspan="6"><div class="feedback-banner is-error" role="alert"><span>${esc(state.adminKnowledgeError)}</span><button class="btn" type="button" data-reload-admin-knowledge>Muat Ulang</button></div></td></tr>`
+      : docs.length === 0
+        ? `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">Belum ada dokumen pengetahuan perusahaan. Tambahkan SOP, kebijakan, target KPI, notulen rapat, atau kontrak melalui formulir di atas.</td></tr>`
+        : docs
+            .map((doc) => {
+              const scopeLabel = resolveAdminEntityLabel(state, doc.entity_id);
+              const scopePillClass = doc.entity_id ? "admin-pill-neutral" : "admin-pill-ok";
+              return `
+                <tr data-admin-kdoc-row="${esc(doc.doc_id)}">
+                  <td><span class="admin-pill-active">${esc(KNOWLEDGE_DOC_TYPE_LABELS[doc.doc_type] ?? doc.doc_type)}</span></td>
+                  <td>
+                    <strong>${esc(doc.title)}</strong>
+                    ${doc.source_ref ? `<div class="muted" style="font-size:0.74rem; margin-top:2px;">Sumber: ${esc(doc.source_ref)}</div>` : ""}
+                  </td>
+                  <td><span class="${scopePillClass}">${esc(scopeLabel)}</span></td>
+                  <td class="num tabular">${esc(String(doc.chunk_count))}</td>
+                  <td>
+                    <div class="tabular" style="font-size:0.78rem; white-space:nowrap;">${esc(fmtIsoShort(doc.updated_at))}</div>
+                    <div class="muted" style="font-size:0.72rem;">Oleh ${esc(doc.updated_by)}</div>
+                  </td>
+                  <td>
+                    <button
+                      class="btn admin-btn-danger"
+                      type="button"
+                      data-admin-kdoc-delete="${esc(doc.doc_id)}"
+                      ${state.adminKnowledgeSaving ? "disabled" : ""}
+                    >Hapus</button>
+                  </td>
+                </tr>
+              `;
+            })
+            .join("");
+
+  const metricRowsHtml = state.adminSemanticLoading && metrics.length === 0
+    ? renderTableRowsSkeleton(5, 3)
+    : state.adminSemanticError
+      ? `<tr><td colspan="5"><div class="feedback-banner is-error" role="alert"><span>${esc(state.adminSemanticError)}</span><button class="btn" type="button" data-reload-admin-knowledge>Muat Ulang</button></div></td></tr>`
+      : metrics.length === 0
+        ? `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">Belum ada metrik terdaftar pada kamus metrik resmi.</td></tr>`
+        : metrics
+            .map((m) => {
+              const codesHtml = m.group_account_codes.length > 0
+                ? `<div class="admin-chip-wrap">${m.group_account_codes.map((c) => `<span class="admin-code-chip tabular">${esc(c)}</span>`).join("")}</div>`
+                : `<span class="val-na">n.a.</span>`;
+              const synHtml = m.synonyms.length > 0
+                ? esc(m.synonyms.join(", "))
+                : `<span class="val-na">n.a.</span>`;
+              return `
+                <tr data-semantic-metric="${esc(m.key)}">
+                  <td><strong>${esc(m.label)}</strong></td>
+                  <td class="tabular"><span class="admin-code-chip">${esc(m.key)}</span></td>
+                  <td>${codesHtml}</td>
+                  <td><div class="admin-semantic-formula">${esc(m.formula)}</div></td>
+                  <td><div class="admin-semantic-synonyms">${synHtml}</div></td>
+                </tr>
+              `;
+            })
+            .join("");
+
+  const entityOptionsHtml = state.adminEntities
+    .filter((e) => e.is_active)
+    .map((e) => `<option value="${esc(e.entity_id)}">${esc(e.entity_name)}</option>`)
+    .join("");
+
+  return `
+    <div class="admin-section-card" id="admin-knowledge-panel">
+      <div class="admin-toolbar">
+        <div>
+          <h3 style="margin:0; font-family:var(--font-display); font-weight:500;">Dokumen Pengetahuan Perusahaan (Hybrid RAG)</h3>
+          <p class="admin-form-hint" style="margin:2px 0 0;">Dokumen rujukan terindeks untuk pencarian Hybrid RAG asisten. Pastikan seluruh isi bebas PII dan kredensial.</p>
+        </div>
+        <button class="btn" type="button" id="btn-reload-admin-knowledge" data-reload-admin-knowledge ${state.adminKnowledgeLoading || state.adminSemanticLoading ? "disabled" : ""}>${state.adminKnowledgeLoading || state.adminSemanticLoading ? "Memuat..." : "Muat Ulang"}</button>
+      </div>
+
+      <form id="admin-knowledge-form" class="admin-context-form" novalidate>
+        <div class="admin-form-grid">
+          <div class="admin-form-field">
+            <label for="adm-kdoc-title">Judul Dokumen</label>
+            <input id="adm-kdoc-title" name="title" type="text" maxlength="160" required placeholder="Contoh: SOP Tutup Buku Bulanan" />
+          </div>
+          <div class="admin-form-field">
+            <label for="adm-kdoc-type">Jenis Dokumen</label>
+            <select id="adm-kdoc-type" name="doc_type">
+              ${(Object.keys(KNOWLEDGE_DOC_TYPE_LABELS) as KnowledgeDocType[])
+                .map((dt) => `<option value="${dt}">${esc(KNOWLEDGE_DOC_TYPE_LABELS[dt])}</option>`)
+                .join("")}
+            </select>
+          </div>
+          <div class="admin-form-field">
+            <label for="adm-kdoc-entity">Cakupan Entitas</label>
+            <select id="adm-kdoc-entity" name="entity_id">
+              <option value="">Grup (Seluruh Unit)</option>
+              ${entityOptionsHtml}
+            </select>
+          </div>
+          <div class="admin-form-field">
+            <label for="adm-kdoc-source">Referensi Sumber (Opsional)</label>
+            <input id="adm-kdoc-source" name="source_ref" type="text" maxlength="200" placeholder="Contoh: SK-FIN-2026-04" />
+          </div>
+          <div class="admin-form-field" style="grid-column: 1 / -1;">
+            <label for="adm-kdoc-content">Isi Dokumen (Bebas PII)</label>
+            <textarea id="adm-kdoc-content" name="content" maxlength="20000" required placeholder="Tuliskan SOP, kebijakan, target KPI, notulen rapat, atau ringkasan kontrak tanpa data pribadi..."></textarea>
+          </div>
+        </div>
+        <div class="admin-context-form-foot">
+          <span class="admin-form-hint" style="margin:0;">Teks dipecah otomatis menjadi potongan terindeks saat disimpan.</span>
+          <div class="admin-action-group">
+            <button class="btn btn-primary" type="submit" id="btn-submit-admin-kdoc" ${state.adminKnowledgeSaving ? "disabled" : ""}>${state.adminKnowledgeSaving ? "Menyimpan..." : "Tambah Dokumen"}</button>
+          </div>
+        </div>
+      </form>
+
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table" aria-label="Daftar dokumen pengetahuan perusahaan">
+          <thead>
+            <tr>
+              <th>Jenis</th>
+              <th>Judul & Sumber</th>
+              <th>Cakupan</th>
+              <th class="num">Potongan</th>
+              <th>Pembaruan</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody>${docRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="admin-section-card" id="admin-semantic-panel">
+      <div class="admin-toolbar">
+        <div>
+          <h3 style="margin:0; font-family:var(--font-display); font-weight:500;">Kamus Metrik Resmi (Baca Saja)</h3>
+          <p class="admin-form-hint" style="margin:2px 0 0;">Definisi baku metrik keuangan${state.adminSemanticVersion ? ` versi <strong>${esc(state.adminSemanticVersion)}</strong>` : ""} yang dipakai asisten saat menghitung dan menjelaskan angka.</p>
+        </div>
+        <span class="admin-pill-neutral tabular">${esc(String(metrics.length))} metrik</span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-inline-table" aria-label="Kamus metrik resmi">
+          <thead>
+            <tr>
+              <th>Label Metrik</th>
+              <th>Kunci</th>
+              <th>Kode Akun Grup</th>
+              <th>Rumus</th>
+              <th>Sinonim</th>
+            </tr>
+          </thead>
+          <tbody>${metricRowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 function renderLlmTab(state: AppState): string {
   const sub = state.adminLlmSubTab;
   const subContent =
@@ -1302,13 +1484,16 @@ function renderLlmTab(state: AppState): string {
       ? renderLlmSubTabProfiles(state)
       : sub === "context"
         ? renderLlmSubTabContext(state)
-        : renderLlmSubTabTraces(state);
+        : sub === "knowledge"
+          ? renderLlmSubTabKnowledge(state)
+          : renderLlmSubTabTraces(state);
 
   return `
-    <div class="admin-subtabs" role="tablist" aria-label="Pengaturan LLM, Konteks, dan Jejak">
+    <div class="admin-subtabs" role="tablist" aria-label="Pengaturan LLM, Konteks, Dokumen, dan Jejak">
       <button class="admin-subtab-btn ${sub === "profiles" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "profiles" ? "true" : "false"}" data-admin-llm-subtab="profiles">Profil Penyedia</button>
       <button class="admin-subtab-btn ${sub === "context" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "context" ? "true" : "false"}" data-admin-llm-subtab="context">Konteks Perusahaan (Lapis 1)</button>
       <button class="admin-subtab-btn ${sub === "traces" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "traces" ? "true" : "false"}" data-admin-llm-subtab="traces">Kuota & Jejak LLM</button>
+      <button class="admin-subtab-btn ${sub === "knowledge" ? "is-active" : ""}" type="button" role="tab" aria-selected="${sub === "knowledge" ? "true" : "false"}" data-admin-llm-subtab="knowledge">Dokumen & Kamus</button>
     </div>
     ${subContent}
   `;
@@ -1715,6 +1900,35 @@ export function renderAdminView(container: HTMLElement, state: AppState, handler
   });
   container.querySelector("#btn-reload-admin-traces")?.addEventListener("click", () => {
     void handlers.onReloadAdminTraces();
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-reload-admin-knowledge]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void handlers.onReloadAdminKnowledge();
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>("[data-admin-kdoc-delete]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const docId = btn.dataset.adminKdocDelete;
+      if (docId) void handlers.onDeleteKnowledgeDoc(docId);
+    });
+  });
+  const kdocForm = container.querySelector<HTMLFormElement>("#admin-knowledge-form");
+  kdocForm?.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(kdocForm);
+    const title = String(fd.get("title") ?? "").trim();
+    const content = String(fd.get("content") ?? "").trim();
+    if (!title || !content) return;
+    const docType = String(fd.get("doc_type") ?? "sop") as KnowledgeDocType;
+    const rawEntity = String(fd.get("entity_id") ?? "").trim();
+    const sourceRef = String(fd.get("source_ref") ?? "").trim();
+    void handlers.onCreateKnowledgeDoc({
+      title,
+      doc_type: docType,
+      entity_id: rawEntity ? rawEntity : null,
+      source_ref: sourceRef,
+      content,
+    });
   });
   container.querySelector("#btn-reload-admin")?.addEventListener("click", () => void handlers.onReloadAdmin());
 

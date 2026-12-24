@@ -2048,3 +2048,57 @@ export interface ApprovalDecisionResponse {
   execution_result: Record<string, unknown> | null;
   message: string;
 }
+
+export type KnowledgeDocType = "sop" | "policy" | "kpi_target" | "meeting_note" | "contract";
+
+export interface KnowledgeDocItem {
+  doc_id: string;
+  company_id: string;
+  entity_id: string | null;
+  title: string;
+  doc_type: KnowledgeDocType;
+  source_ref: string;
+  chunk_count: number;
+  is_active: boolean;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeDocListResponse {
+  items: KnowledgeDocItem[];
+}
+
+export interface KnowledgeDocCreateRequest {
+  title: string;
+  doc_type: KnowledgeDocType;
+  entity_id?: string | null;
+  source_ref?: string;
+  content: string;
+}
+
+export interface KnowledgeDocCreateResponse {
+  doc: KnowledgeDocItem;
+  chunk_count: number;
+}
+
+export interface KnowledgeDocDeleteResponse {
+  deleted: boolean;
+  doc_id: string;
+}
+
+export interface SemanticMetricItem {
+  key: string;
+  label: string;
+  group_account_codes: string[];
+  formula: string;
+  unit: string;
+  higher_is_better: boolean;
+  synonyms: string[];
+}
+
+export interface SemanticMetricsResponse {
+  version: string;
+  metrics: SemanticMetricItem[];
+}

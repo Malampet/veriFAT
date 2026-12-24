@@ -4481,6 +4481,40 @@ footer.foot {
   margin-bottom: 14px;
 }
 
+.admin-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.admin-code-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-tonal);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-semantic-formula {
+  max-width: 280px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.admin-semantic-synonyms {
+  max-width: 260px;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 /* Asisten veriFAT Produksi: Konsep 1 Obsidian Dock */
 .assistant-dock-root {
   position: fixed;

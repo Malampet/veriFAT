@@ -26,6 +26,8 @@ from web.backend.api.schemas import (
     CompanyContextCategory,
     CompanyContextEntryCreateRequest,
     CompanyContextEntryUpdateRequest,
+    KnowledgeDocCreateRequest,
+    KnowledgeDocType,
 )
 from web.backend.services.admin import (
     AdminConflictError,
@@ -46,6 +48,11 @@ from web.backend.services.automation_scheduler import (
     get_scheduler_overview,
     run_scheduler_job_now,
     save_scheduler_settings,
+)
+from web.backend.services.bot_ai.knowledge.rag_store import (
+    delete_knowledge_doc,
+    ingest_knowledge_document,
+    list_knowledge_docs,
 )
 from web.backend.services.bot_ai.llm_provider import (
     LlmProfileConflictError,
@@ -72,6 +79,7 @@ from web.backend.services.bot_ai.orchestra import (
     unbind_user_whatsapp,
     update_user_whatsapp_preferences,
 )
+from web.backend.services.bot_ai.semantic_layer import load_semantic_metrics
 from web.backend.services.duckdb_sync_worker import (
     get_sync_worker_status,
     trigger_manual_sync,
@@ -810,3 +818,75 @@ def admin_list_llm_traces(
 ) -> dict:
     with ctx.pool.transaction() as conn:
         return list_llm_traces(conn, operator.company_id, limit=limit)
+
+
+@router.get("/knowledge-docs")
+def admin_list_knowledge_docs(
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+    doc_type: KnowledgeDocType | None = None,
+    entity_id: Annotated[str | None, Query(max_length=96)] = None,
+    include_inactive: bool = False,
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        try:
+            items = list_knowledge_docs(
+                conn,
+                operator.company_id,
+                doc_type=doc_type,
+                entity_id=entity_id,
+                include_inactive=include_inactive,
+            )
+        except ValueError as exc:
+            _raise_admin_http(exc)
+    return {"items": items}
+
+
+@router.post("/knowledge-docs")
+def admin_create_knowledge_doc(
+    body: KnowledgeDocCreateRequest,
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        try:
+            return ingest_knowledge_document(
+                conn,
+                operator.company_id,
+                title=body.title,
+                doc_type=body.doc_type,
+                content=body.content,
+                entity_id=body.entity_id,
+                source_ref=body.source_ref,
+                actor=operator.username,
+                actor_user_id=operator.user_id,
+            )
+        except ValueError as exc:
+            _raise_admin_http(exc)
+
+
+@router.delete("/knowledge-docs/{doc_id}")
+def admin_delete_knowledge_doc(
+    doc_id: str,
+    operator: Annotated[Operator, Depends(require_admin)],
+    ctx: Annotated[AppContext, Depends(get_context)],
+) -> dict[str, Any]:
+    with ctx.pool.transaction() as conn:
+        try:
+            return delete_knowledge_doc(
+                conn,
+                operator.company_id,
+                doc_id,
+                actor=operator.username,
+                actor_user_id=operator.user_id,
+            )
+        except (KeyError, ValueError) as exc:
+            _raise_admin_http(exc)
+
+
+@router.get("/semantic-metrics")
+def admin_get_semantic_metrics(
+    operator: Annotated[Operator, Depends(require_admin)],
+) -> dict[str, Any]:
+    _ = operator
+    return load_semantic_metrics()

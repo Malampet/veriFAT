@@ -22,6 +22,7 @@ import type {
   DraftPayload,
   EntityContextNote,
   ErpSyncResponse,
+  KnowledgeDocItem,
   LiveSourceSyncResponse,
   MonitoringArAgingResponse,
   MonitoringBankReconResponse,
@@ -45,6 +46,7 @@ import type {
   RunResponse,
   ScopeItem,
   SectionKey,
+  SemanticMetricItem,
   SessionResponse,
   SimulationResponse,
   SourceStatusResponse,
@@ -55,7 +57,7 @@ import type {
 } from "./api/types";
 
 export type AdminAlertsSubTab = "rules" | "wa_bindings" | "gateway_scheduler";
-export type AdminLlmSubTab = "profiles" | "context" | "traces";
+export type AdminLlmSubTab = "profiles" | "context" | "traces" | "knowledge";
 
 export interface AdminDrawerState {
   kind:
@@ -224,6 +226,14 @@ export interface AppState {
   adminLlmTraces: AdminLlmTracesResponse | null;
   adminTracesLoading: boolean;
   adminTracesError: string | null;
+  adminKnowledgeDocs: KnowledgeDocItem[];
+  adminKnowledgeLoading: boolean;
+  adminKnowledgeSaving: boolean;
+  adminKnowledgeError: string | null;
+  adminSemanticVersion: string;
+  adminSemanticMetrics: SemanticMetricItem[];
+  adminSemanticLoading: boolean;
+  adminSemanticError: string | null;
   adminUsers: AdminUserItem[];
   adminEntities: AdminEntityItem[];
   adminLoading: boolean;
@@ -414,6 +424,14 @@ export function createInitialState(): AppState {
     adminLlmTraces: null,
     adminTracesLoading: false,
     adminTracesError: null,
+    adminKnowledgeDocs: [],
+    adminKnowledgeLoading: false,
+    adminKnowledgeSaving: false,
+    adminKnowledgeError: null,
+    adminSemanticVersion: "",
+    adminSemanticMetrics: [],
+    adminSemanticLoading: false,
+    adminSemanticError: null,
     adminUsers: [],
     adminEntities: [],
     adminLoading: false,

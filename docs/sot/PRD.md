@@ -57,7 +57,7 @@
 ### Inti Produksi Aktif (`SOT_veriFAT_2`)
 - Autentikasi `scrypt`, inisialisasi mandiri perusahaan baru pada paket produksi bersih (`config/` terpisah dari `fixtures/demo/config/`), RBAC 5 tingkat dengan pewarisan `Unit -> Cabang`, dan Mode Demo Baca-Saja.
 - 4 ruang kerja utama, 1 Ruang Admin 4 sub-tab, dan Lonceng Notifikasi bergaya Mercury.
-- DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (13 migrasi, pemicu arsip permanen, log audit Admin, memori 3 lapis, dan jejak LLM).
+- DuckDB 9 tabel (tulis serial `_FairRWLock`, `dim_entity` 3 tingkat) dan PostgreSQL 16 (`pgvector/pgvector:pg16`, 14 migrasi, pemicu arsip permanen, log audit Admin, memori 3 lapis, Hybrid RAG `pgvector` HNSW + `tsvector`, dan jejak LLM `steps_json`).
 - Mesin 5 FAT (`11` modul `engine/`), 9 metode perencanaan, konsolidasi grup, cetak PDF A4 6 halaman, dan ekspor Excel 6 lembar.
 - Runtime `verifat-bot` 3 agen (`agent-orchestra`, `agent-finance`, `verifat-bot Core`), memori 3 lapis, `investigation_graph` LangGraph (`PostgresSaver`, `LANGGRAPH_STRICT_MSGPACK=true`, 6 alat baca-saja `Decimal`), `approval_graph` HITL hibrida Web dan WhatsApp (`interrupt()`/`Command(resume=...)`, `APR-XXXX`, *maker-checker*, kunci `FOR UPDATE`, cek data usang *fail-closed*, TTL 7 hari), Kotak Obrolan Web kanan-bawah bergaya **Obsidian Dock** (dengan kunci kirim saat proses berlangsung dan strip persetujuan tertunda), rangkaian evaluasi `evals/`, Dual-LLM (Gemini/Ollama/Deterministik), OWASP `llm-security`, antrean suara `faster-whisper`, dan transport `GoWA` / `Meta Cloud API`.
 

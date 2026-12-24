@@ -1,0 +1,105 @@
+version: "1.0.0"
+metrics:
+  - key: GRP-4100
+    label: Pendapatan Usaha
+    group_account_codes: ["GRP-4100"]
+    formula: "Jumlah pendapatan operasional bruto dikurangi retur dan potongan penjualan."
+    unit: IDR
+    higher_is_better: true
+    synonyms: ["omzet", "penjualan", "revenue", "pendapatan", "top line", "pemasukan usaha"]
+
+  - key: GRP-5100
+    label: Beban Pokok Penjualan (HPP)
+    group_account_codes: ["GRP-5100"]
+    formula: "Biaya langsung bahan baku, produksi, atau persediaan yang terjual."
+    unit: IDR
+    higher_is_better: false
+    synonyms: ["hpp", "harga pokok", "cogs", "biaya pokok", "cost of goods sold"]
+
+  - key: GRP-GP
+    label: Laba Kotor
+    group_account_codes: ["GRP-4100", "GRP-5100"]
+    formula: "Pendapatan Usaha (GRP-4100) dikurangi HPP (GRP-5100)."
+    unit: IDR
+    higher_is_better: true
+    synonyms: ["laba kotor", "gross profit", "untung kotor"]
+
+  - key: GRP-6100
+    label: Beban Operasional (OPEX)
+    group_account_codes: ["GRP-6100"]
+    formula: "Jumlah biaya gaji, sewa, utilitas, pemasaran, dan administrasi operasional."
+    unit: IDR
+    higher_is_better: false
+    synonyms: ["opex", "biaya operasional", "beban operasional", "overhead", "pengeluaran rutin"]
+
+  - key: GRP-EBIT
+    label: Laba Usaha (EBIT)
+    group_account_codes: ["GRP-4100", "GRP-5100", "GRP-6100"]
+    formula: "Laba Kotor dikurangi Beban Operasional (GRP-6100)."
+    unit: IDR
+    higher_is_better: true
+    synonyms: ["ebit", "laba usaha", "laba operasional", "operating profit"]
+
+  - key: GRP-NI
+    label: Laba Bersih
+    group_account_codes: ["GRP-4100", "GRP-5100", "GRP-6100", "GRP-7100"]
+    formula: "Laba Usaha (EBIT) ditambah/dikurangi pos non-operasional lalu dikurangi estimasi pajak (GRP-7100)."
+    unit: IDR
+    higher_is_better: true
+    synonyms: ["laba bersih", "net income", "bottom line", "untung bersih", "cuan bersih"]
+
+  - key: MARGIN_KOTOR
+    label: Margin Laba Kotor
+    group_account_codes: ["GRP-4100", "GRP-5100"]
+    formula: "(Laba Kotor / Pendapatan Usaha) x 100%."
+    unit: "%"
+    higher_is_better: true
+    synonyms: ["margin kotor", "gross margin", "gpm", "persentase laba kotor"]
+
+  - key: MARGIN_BERSIH
+    label: Margin Laba Bersih
+    group_account_codes: ["GRP-4100", "GRP-NI"]
+    formula: "(Laba Bersih / Pendapatan Usaha) x 100%."
+    unit: "%"
+    higher_is_better: true
+    synonyms: ["margin bersih", "net margin", "npm", "profit margin", "persentase laba bersih"]
+
+  - key: KAS_LIKUID
+    label: Kas Likuid
+    group_account_codes: ["BS-CASH", "CF-END"]
+    formula: "Saldo akhir kas dan setara kas yang siap dipakai pada tanggal posisi."
+    unit: IDR
+    higher_is_better: true
+    synonyms: ["kas", "saldo kas", "kas likuid", "uang tunai", "likuiditas", "posisi bank"]
+
+  - key: KETAHANAN_KAS_14H
+    label: Batas Aman Kas 14 Hari (Runway)
+    group_account_codes: ["BS-CASH", "CF-OUT"]
+    formula: "Saldo kas likuid dibagi rata-rata pengeluaran kas harian; batas minimum operasional 14 hari."
+    unit: hari
+    higher_is_better: true
+    synonyms: ["runway", "ketahanan kas", "batas aman kas", "kas 14 hari", "cadangan kas"]
+
+  - key: RASIO_KONVERSI_KAS
+    label: Rasio Konversi Kas
+    group_account_codes: ["CF-OP", "GRP-NI"]
+    formula: "(Arus Kas Operasi / Laba Bersih) x 100%."
+    unit: "%"
+    higher_is_better: true
+    synonyms: ["konversi kas", "cash conversion", "kualitas laba", "rasio arus kas operasi"]
+
+  - key: UTANG_AP
+    label: Utang Usaha Pemasok (AP)
+    group_account_codes: ["BS-AP"]
+    formula: "Total tagihan pemasok yang belum dilunasi pada tanggal posisi."
+    unit: IDR
+    higher_is_better: false
+    synonyms: ["utang", "hutang", "ap", "tagihan pemasok", "kewajiban vendor", "payable"]
+
+  - key: PIUTANG_AR
+    label: Piutang Usaha Klien (AR)
+    group_account_codes: ["BS-AR"]
+    formula: "Total faktur penjualan ke klien yang belum tertagih pada tanggal posisi."
+    unit: IDR
+    higher_is_better: false
+    synonyms: ["piutang", "ar", "tagihan klien", "faktur belum lunas", "receivable"]

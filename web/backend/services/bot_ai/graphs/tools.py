@@ -1,4 +1,4 @@
-"""Sembilan alat baca-saja berbasis Decimal dengan katalog Pydantic v2 dan penjaga RBAC server-side."""
+"""Sepuluh alat baca-saja berbasis Decimal dan Hybrid RAG dengan katalog Pydantic v2 serta penjaga RBAC."""
 
 from __future__ import annotations
 
@@ -20,8 +20,11 @@ from web.backend.services.ar_and_bank_recon import (
 )
 from web.backend.services.auth import Operator
 from web.backend.services.bot_ai.context_builder import build_analytical_context_packet
+from web.backend.services.bot_ai.knowledge.rag_store import (
+    search_company_knowledge_hybrid,
+)
 from web.backend.services.bot_ai.report_formatter import load_scope_approved_corrections
-from web.backend.services.common import digest, reporting_data
+from web.backend.services.common import digest, load_entity_profiles, reporting_data
 from web.backend.services.drilldown import get_account_drilldown
 from web.backend.services.duckdb_snapshot import adjusted_book
 from web.backend.services.financial_reports import calculate
@@ -850,6 +853,54 @@ def get_multi_period_trend(
     }
 
 
+def _operator_readable_entity_ids(rt: ToolRuntimeContext) -> list[str]:
+    candidates: set[str] = {rt.entity_id}
+    for scope in rt.operator.scopes:
+        if scope.company_id != rt.company_id or scope.is_group_scope:
+            continue
+        if "read" in scope.permissions and scope.entity_id != "*":
+            candidates.add(scope.entity_id)
+    try:
+        profiles = load_entity_profiles(rt.root, rt.company_id)
+    except (OSError, ValueError):
+        profiles = {}
+    for eid in profiles:
+        if rt.operator.has_permission(rt.company_id, eid, "read"):
+            candidates.add(eid)
+    return sorted(eid for eid in candidates if rt.operator.has_permission(rt.company_id, eid, "read"))
+
+
+def search_company_knowledge(
+    rt: ToolRuntimeContext,
+    *,
+    query: str,
+    top_k: int = 4,
+) -> dict[str, Any]:
+    """Mencari dokumen SOP, kebijakan, target KPI, dan notulen via Hybrid RAG berpagar Pre-Retrieval RBAC."""
+    _assert_entity_read_access(rt, rt.entity_id)
+    allowed_ids = _operator_readable_entity_ids(rt)
+    hits = search_company_knowledge_hybrid(
+        rt.conn,
+        company_id=rt.company_id,
+        allowed_entity_ids=allowed_ids,
+        query=query,
+        top_k=max(1, min(int(top_k), 8)),
+    )
+    return {
+        "tool_name": "search_company_knowledge",
+        "query": str(query or "").strip(),
+        "allowed_entity_ids": allowed_ids,
+        "results": hits,
+        "source_sha256": digest(
+            {
+                "query": str(query or "").strip(),
+                "chunks": [h["content_sha256"] for h in hits],
+            }
+        ),
+        "allowed_numbers": [],
+    }
+
+
 class FinancialStatementSummaryArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     target_entity_id: str | None = None
@@ -916,6 +967,12 @@ class MultiPeriodTrendArgs(BaseModel):
     months: int = Field(default=6, ge=3, le=12)
 
 
+class SearchCompanyKnowledgeArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=2, max_length=400)
+    top_k: int = Field(default=4, ge=1, le=8)
+
+
 TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
     "get_financial_statement_summary": FinancialStatementSummaryArgs,
     "get_variance_findings": VarianceFindingsArgs,
@@ -926,6 +983,7 @@ TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
     "compute_financial_metrics": ComputeFinancialMetricsArgs,
     "compare_entities_metrics": CompareEntitiesMetricsArgs,
     "get_multi_period_trend": MultiPeriodTrendArgs,
+    "search_company_knowledge": SearchCompanyKnowledgeArgs,
 }
 
 TOOL_CATALOG: tuple[dict[str, Any], ...] = (
@@ -973,5 +1031,10 @@ TOOL_CATALOG: tuple[dict[str, Any], ...] = (
         "name": "get_multi_period_trend",
         "description": "Ambil tren bulanan Decimal selama 3 sampai 12 bulan beserta rata-rata dan pertumbuhan awal-ke-akhir.",
         "parameters": MultiPeriodTrendArgs.model_json_schema(),
+    },
+    {
+        "name": "search_company_knowledge",
+        "description": "Cari potongan dokumen SOP, kebijakan internal, target KPI, notulen, dan kontrak sesuai hak baca RBAC.",
+        "parameters": SearchCompanyKnowledgeArgs.model_json_schema(),
     },
 )

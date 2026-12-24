@@ -774,3 +774,14 @@ class ApprovalSubmitRequest(StrictModel):
 class ApprovalDecisionRequest(StrictModel):
     decision: ApprovalDecisionType
     note: str = Field(default="", max_length=500)
+
+
+KnowledgeDocType = Literal["sop", "policy", "kpi_target", "meeting_note", "contract"]
+
+
+class KnowledgeDocCreateRequest(StrictModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+    doc_type: KnowledgeDocType
+    entity_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")] | None = None
+    source_ref: Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)] = ""
+    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=50000)]

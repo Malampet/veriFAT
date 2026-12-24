@@ -44,6 +44,7 @@ const TOOL_LABELS: Record<string, string> = {
   compute_financial_metrics: "Kalkulator Metrik Decimal",
   compare_entities_metrics: "Bandingkan Antarunit",
   get_multi_period_trend: "Tren Multi-Periode",
+  search_company_knowledge: "Pengetahuan Perusahaan",
 };
 
 function toolLabel(raw: string): string {

@@ -42,7 +42,7 @@ def test_docker_compose_binds_localhost_with_volume_and_healthcheck():
     doc = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
     assert "services" in doc and "postgres" in doc["services"]
     pg = doc["services"]["postgres"]
-    assert "postgres:16" in pg["image"]
+    assert "pgvector/pgvector:pg16" in pg["image"] or "postgres:16" in pg["image"]
     ports = pg["ports"]
     assert any(str(p).startswith("127.0.0.1:") and "5432" in str(p) for p in ports)
     assert "VERIFAT_PG_PORT" in str(ports[0])

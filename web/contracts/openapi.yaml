@@ -2182,6 +2182,102 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/knowledge-docs:
+    get:
+      tags: [Admin]
+      summary: Daftar dokumen pengetahuan perusahaan (Hybrid RAG) beserta jumlah potongan teks
+      parameters:
+        - name: doc_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [sop, policy, kpi_target, meeting_note, contract]
+        - name: entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: include_inactive
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Daftar dokumen pengetahuan perusahaan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Admin]
+      summary: Unggah dokumen pengetahuan perusahaan untuk pengindeksan Hybrid RAG bebas PII
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KnowledgeDocCreateRequest"
+      responses:
+        "200":
+          description: Dokumen berhasil diindeks ke basis pengetahuan Hybrid RAG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocCreateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /admin/knowledge-docs/{doc_id}:
+    delete:
+      tags: [Admin]
+      summary: Hapus dokumen pengetahuan perusahaan beserta seluruh potongannya
+      parameters:
+        - name: doc_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dokumen berhasil dihapus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeDocDeleteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/semantic-metrics:
+    get:
+      tags: [Admin]
+      summary: Baca kamus semantik metrik keuangan resmi dan sinonim bahasa Indonesia
+      responses:
+        "200":
+          description: Daftar definisi metrik semantik resmi veriFAT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SemanticMetricsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/bot-status:
     get:
       tags: [Admin]
@@ -5759,3 +5855,138 @@ components:
           type: [object, "null"]
         message:
           type: string
+
+    KnowledgeDocCreateRequest:
+      type: object
+      required: [title, doc_type, content]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 2
+          maxLength: 200
+        doc_type:
+          type: string
+          enum: [sop, policy, kpi_target, meeting_note, contract]
+        entity_id:
+          type: [string, "null"]
+        source_ref:
+          type: string
+          maxLength: 240
+          default: ""
+        content:
+          type: string
+          minLength: 10
+          maxLength: 50000
+
+    KnowledgeDocItem:
+      type: object
+      required:
+        - doc_id
+        - company_id
+        - entity_id
+        - title
+        - doc_type
+        - source_ref
+        - chunk_count
+        - is_active
+        - created_by
+        - updated_by
+        - created_at
+        - updated_at
+      properties:
+        doc_id:
+          type: string
+        company_id:
+          type: string
+        entity_id:
+          type: [string, "null"]
+        title:
+          type: string
+        doc_type:
+          type: string
+          enum: [sop, policy, kpi_target, meeting_note, contract]
+        source_ref:
+          type: string
+        chunk_count:
+          type: integer
+          minimum: 0
+        is_active:
+          type: boolean
+        created_by:
+          type: string
+        updated_by:
+          type: string
+        created_at:
+          type: string
+        updated_at:
+          type: string
+
+    KnowledgeDocListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeDocItem"
+
+    KnowledgeDocCreateResponse:
+      type: object
+      required: [doc, chunk_count]
+      properties:
+        doc:
+          $ref: "#/components/schemas/KnowledgeDocItem"
+        chunk_count:
+          type: integer
+          minimum: 1
+
+    KnowledgeDocDeleteResponse:
+      type: object
+      required: [deleted, doc_id]
+      properties:
+        deleted:
+          type: boolean
+        doc_id:
+          type: string
+
+    SemanticMetricItem:
+      type: object
+      required:
+        - key
+        - label
+        - group_account_codes
+        - formula
+        - unit
+        - higher_is_better
+        - synonyms
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        group_account_codes:
+          type: array
+          items:
+            type: string
+        formula:
+          type: string
+        unit:
+          type: string
+        higher_is_better:
+          type: boolean
+        synonyms:
+          type: array
+          items:
+            type: string
+
+    SemanticMetricsResponse:
+      type: object
+      required: [version, metrics]
+      properties:
+        version:
+          type: string
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/SemanticMetricItem"

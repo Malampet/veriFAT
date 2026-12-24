@@ -20,6 +20,7 @@ from web.backend.services.bot_ai.graphs.tools import (
     get_financial_statement_summary,
     get_multi_period_trend,
     get_variance_findings,
+    search_company_knowledge,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "get_multi_period_trend",
     "get_variance_findings",
     "init_langgraph_checkpointer",
+    "search_company_knowledge",
 ]

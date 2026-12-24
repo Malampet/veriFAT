@@ -68,6 +68,10 @@ import type {
   EntityContextNoteUpdateRequest,
   ErpSyncRequest,
   ErpSyncResponse,
+  KnowledgeDocCreateRequest,
+  KnowledgeDocCreateResponse,
+  KnowledgeDocDeleteResponse,
+  KnowledgeDocListResponse,
   LiveSourceSyncRequest,
   LiveSourceSyncResponse,
   LoginRequest,
@@ -100,6 +104,7 @@ import type {
   SavePlanningScenarioRequest,
   SavePlanningScenarioResponse,
   SectionKey,
+  SemanticMetricsResponse,
   SessionResponse,
   SimulationRequest,
   SimulationResponse,
@@ -1301,5 +1306,39 @@ export const api = {
         lockKey: `approval:decide:${ticketCode}`,
       },
     );
+  },
+
+  listKnowledgeDocs(params?: {
+    doc_type?: string;
+    entity_id?: string;
+    include_inactive?: boolean;
+  }): Promise<KnowledgeDocListResponse> {
+    const q = new URLSearchParams();
+    q.set("doc_type", params?.doc_type ?? "");
+    q.set("entity_id", params?.entity_id ?? "");
+    q.set("include_inactive", params?.include_inactive ? "true" : "false");
+    return requestJson<KnowledgeDocListResponse>(`/admin/knowledge-docs?${q.toString()}`);
+  },
+
+  createKnowledgeDoc(payload: KnowledgeDocCreateRequest): Promise<KnowledgeDocCreateResponse> {
+    return requestJson<KnowledgeDocCreateResponse>("/admin/knowledge-docs", {
+      method: "POST",
+      body: payload,
+      lockKey: "admin:knowledge:create",
+    });
+  },
+
+  deleteKnowledgeDoc(docId: string): Promise<KnowledgeDocDeleteResponse> {
+    return requestJson<KnowledgeDocDeleteResponse>(
+      `/admin/knowledge-docs/${encodeURIComponent(docId)}`,
+      {
+        method: "DELETE",
+        lockKey: `admin:knowledge:del:${docId}`,
+      },
+    );
+  },
+
+  listSemanticMetrics(): Promise<SemanticMetricsResponse> {
+    return requestJson<SemanticMetricsResponse>("/admin/semantic-metrics");
   },
 };

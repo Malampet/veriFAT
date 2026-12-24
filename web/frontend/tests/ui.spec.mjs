@@ -1280,6 +1280,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
             "compute_financial_metrics",
             "compare_entities_metrics",
             "get_multi_period_trend",
+            "search_company_knowledge",
           ],
           citations: [
             {
@@ -1295,6 +1296,13 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
               period_id: body.period_id,
               label: "Perbandingan margin usaha antarunit",
               source_sha256: "ff00112233445566",
+            },
+            {
+              tool: "search_company_knowledge",
+              entity_id: body.entity_id,
+              period_id: body.period_id,
+              label: "SOP Tutup Buku Bulanan",
+              source_sha256: "1234567890abcdef",
             },
           ],
           entities_analyzed: [body.entity_id],
@@ -1432,6 +1440,77 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         const id = decodeURIComponent(pathname.split("/").pop());
         fx.adminContextEntries = (fx.adminContextEntries || []).filter((e) => e.entry_id !== id);
         return reply(200, { deleted: true, entry_id: id });
+      }
+      if (pathname === "/api/v1/admin/knowledge-docs" && req.method === "GET") {
+        fx.adminKnowledgeDocs = fx.adminKnowledgeDocs || [
+          {
+            doc_id: "kdoc_1",
+            company_id: "induk_group_01",
+            entity_id: null,
+            title: "Kebijakan Tutup Buku Grup",
+            doc_type: "policy",
+            source_ref: "SK-FIN-2026-01",
+            chunk_count: 3,
+            is_active: true,
+            created_by: "admin",
+            updated_by: "admin",
+            created_at: "2026-12-10T08:00:00Z",
+            updated_at: "2026-12-10T08:00:00Z",
+          },
+        ];
+        const dt = urlObj.searchParams.get("doc_type") || "";
+        const ent = urlObj.searchParams.get("entity_id") || "";
+        const items = fx.adminKnowledgeDocs.filter((d) => (!dt || d.doc_type === dt) && (!ent || d.entity_id === ent));
+        return reply(200, { items });
+      }
+      if (pathname === "/api/v1/admin/knowledge-docs" && req.method === "POST") {
+        fx.adminKnowledgeDocs = fx.adminKnowledgeDocs || [];
+        const created = {
+          doc_id: `kdoc_${Date.now()}`,
+          company_id: "induk_group_01",
+          entity_id: body.entity_id || null,
+          title: body.title,
+          doc_type: body.doc_type || "sop",
+          source_ref: body.source_ref || "",
+          chunk_count: 2,
+          is_active: true,
+          created_by: "admin",
+          updated_by: "admin",
+          created_at: "2026-12-20T08:00:00Z",
+          updated_at: "2026-12-20T08:00:00Z",
+        };
+        fx.adminKnowledgeDocs.unshift(created);
+        return reply(200, { doc: created, chunk_count: 2 });
+      }
+      if (/^\/api\/v1\/admin\/knowledge-docs\/[^/]+$/.test(pathname) && req.method === "DELETE") {
+        const docId = decodeURIComponent(pathname.split("/").pop());
+        fx.adminKnowledgeDocs = (fx.adminKnowledgeDocs || []).filter((d) => d.doc_id !== docId);
+        return reply(200, { deleted: true, doc_id: docId });
+      }
+      if (pathname === "/api/v1/admin/semantic-metrics" && req.method === "GET") {
+        return reply(200, {
+          version: "1.0.0",
+          metrics: [
+            {
+              key: "net_margin_pct",
+              label: "Margin Laba Bersih",
+              group_account_codes: ["GRP-NI", "GRP-4100"],
+              formula: "(GRP-NI / GRP-4100) * 100",
+              unit: "%",
+              higher_is_better: true,
+              synonyms: ["NPM", "margin bersih", "laba bersih persen"],
+            },
+            {
+              key: "ebit_idr",
+              label: "Laba Usaha (EBIT)",
+              group_account_codes: ["GRP-EBIT"],
+              formula: "GRP-GP - GRP-6100",
+              unit: "IDR",
+              higher_is_better: true,
+              synonyms: ["EBIT", "laba operasional"],
+            },
+          ],
+        });
       }
       if (pathname === "/api/v1/admin/llm-traces" && req.method === "GET") {
         return reply(200, {
@@ -2852,6 +2931,50 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.deepEqual(tracesCheck, { hasQuota: true, hasAuditRate: true, hasFallbackRate: true, hasAvgLatency: true, rows: 2 }, "Sub-tab Kuota & Jejak LLM wajib menampilkan ringkasan kuota WIB, metrik, dan tabel log");
 
+    // 3c2. Sub-tab Dokumen & Kamus (Hybrid RAG + Kamus Metrik Resmi)
+    await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="knowledge"]').click();`);
+    await waitMs(250);
+    const knowledgeInitOk = await cdp.evalJS(`
+      const docTxt = document.getElementById("admin-knowledge-panel")?.innerText || "";
+      const semTxt = document.getElementById("admin-semantic-panel")?.innerText || "";
+      return {
+        hasInitialDoc: docTxt.includes("Kebijakan Tutup Buku Grup") && docTxt.includes("Grup"),
+        hasSemanticVersion: semTxt.includes("1.0.0"),
+        hasMetricRow: semTxt.includes("Margin Laba Bersih") && semTxt.includes("net_margin_pct") && semTxt.includes("(GRP-NI / GRP-4100) * 100") && semTxt.includes("NPM"),
+      };
+    `);
+    assert.deepEqual(
+      knowledgeInitOk,
+      { hasInitialDoc: true, hasSemanticVersion: true, hasMetricRow: true },
+      "Sub-tab Dokumen & Kamus wajib menampilkan dokumen awal bercakupan Grup dan tabel Kamus Metrik Resmi",
+    );
+
+    await cdp.evalJS(`
+      document.getElementById("adm-kdoc-title").value = "SOP Rekonsiliasi Kas Harian";
+      document.getElementById("adm-kdoc-type").value = "sop";
+      document.getElementById("adm-kdoc-source").value = "SOP-KAS-02";
+      document.getElementById("adm-kdoc-content").value = "Kasir menyetor mutasi harian maksimal pukul 17.00 WIB.";
+      document.getElementById("admin-knowledge-form").requestSubmit();
+    `);
+    await waitMs(280);
+    const kdocAddedOk = await cdp.evalJS(`
+      const docTxt = document.getElementById("admin-knowledge-panel")?.innerText || "";
+      return docTxt.includes("SOP Rekonsiliasi Kas Harian") && docTxt.includes("SOP-KAS-02");
+    `);
+    assert.equal(kdocAddedOk, true, "Dokumen pengetahuan baru wajib tampil setelah disimpan");
+
+    await cdp.evalJS(`
+      const rows = Array.from(document.querySelectorAll("[data-admin-kdoc-row]"));
+      const target = rows.find((r) => r.innerText.includes("SOP Rekonsiliasi Kas Harian"));
+      target?.querySelector("[data-admin-kdoc-delete]")?.click();
+    `);
+    await waitMs(280);
+    const kdocDeletedOk = await cdp.evalJS(`
+      const docTxt = document.getElementById("admin-knowledge-panel")?.innerText || "";
+      return !docTxt.includes("SOP Rekonsiliasi Kas Harian");
+    `);
+    assert.equal(kdocDeletedOk, true, "Dokumen pengetahuan yang dihapus wajib hilang dari tabel");
+
     // 3d. Uji Ruang Analis: Telusuri Anomali & Catatan Konteks Unit (Lapis 2)
     await cdp.evalJS(`
       const btns = Array.from(document.querySelectorAll('[data-ws="analyst"]'));
@@ -3003,8 +3126,9 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           "Kalkulator Metrik Decimal",
           "Bandingkan Antarunit",
           "Tren Multi-Periode",
+          "Pengetahuan Perusahaan",
         ].every((lbl) => rootTxt.includes(lbl)),
-        hasCitationBtn: rootTxt.includes("Bukti (2)"),
+        hasCitationBtn: rootTxt.includes("Bukti (3)"),
         hasReply: rootTxt.includes("Rp 282.400.000"),
       };
     `);
@@ -3012,7 +3136,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     assert.deepEqual(
       afterDelayCheck,
       { textareaEnabled: true, btnEnabled: true, hasVerifiedBadge: true, hasToolChip: true, hasCitationBtn: true, hasReply: true },
-      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal, lencana Bukti, dan chip 9 alat",
+      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal, lencana Bukti, dan chip 10 alat",
     );
 
     // Uji klik lencana Bukti membuka dan menutup detail sitasi alat/entitas/periode/SHA-256
@@ -3024,10 +3148,10 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const txt = panel?.innerText || "";
       return {
         expanded: btn?.getAttribute("aria-expanded") === "true",
-        hasTool: txt.includes("Bandingkan Antarunit") && txt.includes("Ringkasan 5 Laporan"),
+        hasTool: txt.includes("Bandingkan Antarunit") && txt.includes("Ringkasan 5 Laporan") && txt.includes("Pengetahuan Perusahaan"),
         hasEntityPeriod: txt.includes("unit_01") && txt.includes("2026-12"),
-        hasSha: txt.includes("a1b2c3d4"),
-        hasLabel: txt.includes("Laba usaha Rp 282.400.000"),
+        hasSha: txt.includes("a1b2c3d4") && txt.includes("12345678"),
+        hasLabel: txt.includes("Laba usaha Rp 282.400.000") && txt.includes("SOP Tutup Buku Bulanan"),
       };
     `);
     assert.deepEqual(
@@ -3364,7 +3488,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
             await cdp.evalJS(`document.querySelector('[data-admin-tab="${sub}"]')?.click();`);
             await waitMs(150);
             if (sub === "llm") {
-              for (const llmSub of ["profiles", "context", "traces"]) {
+              for (const llmSub of ["profiles", "context", "traces", "knowledge"]) {
                 await cdp.evalJS(`document.querySelector('[data-admin-llm-subtab="${llmSub}"]')?.click();`);
                 await waitMs(150);
                 const ml = await checkLayout();

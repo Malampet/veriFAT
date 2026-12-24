@@ -12,7 +12,7 @@ Folder ini menyimpan tepat 4 dokumen inti produk, desain, arsitektur, dan pandua
 | :---: | :--- | :--- | :---: |
 | 1 | [PRD.md](PRD.md) | Ringkasan produk, masalah, pengguna target, 6 fitur inti, ruang lingkup, dan kriteria selesai. | `6` (`01` sampai `06`) |
 | 2 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Arah desain Mercury, palet warna dan aturan *versus*, tipografi `Sora` + `Public Sans`, spasi, radius, komponen, status antarmuka, responsif/cetak A4, dan aksesibilitas WCAG AA. | `9` (`01` sampai `09`) |
-| 3 | [ARCHITECTURE.md](ARCHITECTURE.md) | Alur data 4 tahap, susunan teknologi, siklus permintaan, model data PG16 (13 migrasi) dan DuckDB (9 tabel), aturan dependensi, keamanan, serta penanganan kegagalan. | `7` (`01` sampai `07`) |
+| 3 | [ARCHITECTURE.md](ARCHITECTURE.md) | Alur data 4 tahap, susunan teknologi, siklus permintaan, model data PG16 (14 migrasi) dan DuckDB (9 tabel), aturan dependensi, keamanan, serta penanganan kegagalan. | `7` (`01` sampai `07`) |
 | 4 | [AGENTS.md](AGENTS.md) | Konteks proyek, 3 agen *runtime* dan tim pengembang, peta sumber kebenaran, alur 6 langkah + 8 mode kerja, prosedur aktivasi perusahaan baru, wajib vs garis merah, daftar cek validasi, protokol konflik, dan definisi selesai. | `7` (`01` sampai `07`) |
 
 ## Rujukan Teknis Pendamping
