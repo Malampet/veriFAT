@@ -673,7 +673,7 @@ def test_generate_audited_text_max_tokens_by_channel_and_audit_step_tracking(
     def ok_handler(req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content.decode("utf-8"))
         max_tok = int((body.get("generationConfig") or {}).get("maxOutputTokens") or 0)
-        key = "web" if max_tok == 768 else f"other_{max_tok}"
+        key = f"tok_{max_tok}_{len(observed_max_tokens)}"
         observed_max_tokens[key] = max_tok
         return httpx.Response(
             200,
@@ -721,8 +721,7 @@ def test_generate_audited_text_max_tokens_by_channel_and_audit_step_tracking(
             )
         assert res_web["mode"] == "gemini"
         assert res_wa["mode"] == "gemini"
-        assert observed_max_tokens.get("web") == 768
-        assert observed_max_tokens.get("other_384") == 384
+        assert list(observed_max_tokens.values()) == [1536, 1536]
 
         with caplog.at_level(logging.WARNING), httpx.Client(transport=httpx.MockTransport(bad_audit_handler)) as client:
             res_fail = generate_audited_text(
@@ -1117,20 +1116,30 @@ def test_executive_bluf_response_style_prompts() -> None:
     )
     from web.backend.services.bot_ai.prompts import (
         EXECUTIVE_RESPONSE_STYLE,
+        REACT_TOOL_METRIC_HINT,
         build_base_system_prompt,
     )
 
     emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF]")
-    assert "\u2014" not in EXECUTIVE_RESPONSE_STYLE
-    assert "\u2013" not in EXECUTIVE_RESPONSE_STYLE
-    assert emoji_re.search(EXECUTIVE_RESPONSE_STYLE) is None
+    for text_block in (EXECUTIVE_RESPONSE_STYLE, REACT_TOOL_METRIC_HINT):
+        assert "\u2014" not in text_block
+        assert "\u2013" not in text_block
+        assert emoji_re.search(text_block) is None
+
     lower = EXECUTIVE_RESPONSE_STYLE.lower()
+    assert "ringkas proporsional" in lower
     assert "tanpa tanda markdown" in lower
-    assert "maksimal 15 kata" in lower
-    assert "dilarang mengulang pertanyaan pengguna" in lower
-    assert "maksimal 3 butir" in lower
+    assert "cek cepat" in lower
+    assert "secara utuh dan tuntas" in lower
     assert "- label: nilai" in lower
-    assert "35 sampai 60 kata" in lower
+    assert "35 sampai 60 kata" not in lower
+    assert "maksimal 3 butir" not in lower
+
+    hint_lower = REACT_TOOL_METRIC_HINT.lower()
+    assert "compute_financial_metrics" in hint_lower
+    assert "subtract atau delta" in hint_lower
+    assert "selisih lebih besar atau sama dengan nol" in hint_lower
+    assert "selisih negatif" in hint_lower
 
     base_prompt = build_base_system_prompt()
     assert EXECUTIVE_RESPONSE_STYLE in base_prompt
@@ -1147,6 +1156,7 @@ def test_executive_bluf_response_style_prompts() -> None:
         }
     )
     assert EXECUTIVE_RESPONSE_STYLE in react_prompt
+    assert REACT_TOOL_METRIC_HINT in react_prompt
 
     long_q = ("tanya panjang\n" * 24).strip()
     long_a = ("ringkas panjang\n" * 24).strip()
@@ -1166,6 +1176,57 @@ def test_executive_bluf_response_style_prompts() -> None:
     q_part = after_q.split("Pertanyaan: ", 1)[1]
     assert len(q_part) <= 240
     assert len(after_a) <= 240
+
+
+def test_gemini_tools_retry_on_429_and_fail_fast_on_400() -> None:
+    attempts_429 = 0
+
+    def handler_429_then_ok(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts_429
+        attempts_429 += 1
+        if attempts_429 < 3:
+            return httpx.Response(429, headers={"Retry-After": "0.2"}, json={"error": "rate_limit"})
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Berhasil percobaan ketiga."}]}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler_429_then_ok)) as client:
+        txt, tcs, _raw = _call_gemini_tools(
+            model_name="gemini-2.5-flash",
+            api_key="AIzaSyRetryFake001",
+            system_prompt="Sistem uji",
+            messages=[{"role": "user", "content": "Cek kas"}],
+            tools=[],
+            timeout_sec=10,
+            http_client=client,
+        )
+    assert attempts_429 == 3
+    assert txt == "Berhasil percobaan ketiga."
+    assert tcs == []
+
+    attempts_400 = 0
+
+    def handler_400(_req: httpx.Request) -> httpx.Response:
+        nonlocal attempts_400
+        attempts_400 += 1
+        return httpx.Response(400, json={"error": "bad_request"})
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(handler_400)) as client,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        _call_gemini_tools(
+            model_name="gemini-2.5-flash",
+            api_key="AIzaSyRetryFake002",
+            system_prompt="Sistem uji",
+            messages=[{"role": "user", "content": "Cek kas"}],
+            tools=[],
+            timeout_sec=10,
+            http_client=client,
+        )
+    assert attempts_400 == 1
+
 
 
 

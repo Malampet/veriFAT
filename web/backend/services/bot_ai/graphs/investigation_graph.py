@@ -16,7 +16,10 @@ os.environ.setdefault("LANGGRAPH_STRICT_MSGPACK", "true")
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
-from web.backend.services.bot_ai.context_builder import format_conversation_summary
+from web.backend.services.bot_ai.context_builder import (
+    build_analytical_context_packet,
+    format_conversation_summary,
+)
 from web.backend.services.bot_ai.graphs.checkpointer import get_langgraph_checkpointer
 from web.backend.services.bot_ai.graphs.tools import (
     TOOL_ARG_MODELS,
@@ -428,6 +431,7 @@ def _react_system_prompt(
     entity_map_line: str = "",
     readiness_line: str = "",
     landscape_line: str = "",
+    company_policy_line: str = "",
 ) -> str:
     parts = [
         "Anda adalah analis keuangan veriFAT.",
@@ -445,6 +449,8 @@ def _react_system_prompt(
         parts.append(readiness_line)
     if landscape_line:
         parts.append(landscape_line)
+    if company_policy_line:
+        parts.append("Kebijakan dan konteks resmi perusahaan:\n" + company_policy_line)
     has_web_multiturn = state.get("channel") == "web" and bool(state.get("recent_turns"))
     if state["conversation_summary"] and not has_web_multiturn:
         parts.append(
@@ -473,7 +479,12 @@ def _build_graph(
     http_client: Any = None,
     entity_aliases: list[tuple[str, str]] | None = None,
 ):
-    prompt_ctx_cache: dict[str, str] = {"entity_map": "", "readiness": "", "landscape": ""}
+    prompt_ctx_cache: dict[str, str] = {
+        "entity_map": "",
+        "readiness": "",
+        "landscape": "",
+        "company_policy": "",
+    }
 
     def intake_guard(state: InvestigationState) -> dict[str, Any]:
         question = state["question"].strip()
@@ -505,12 +516,36 @@ def _build_graph(
         prompt_ctx_cache["readiness"] = readiness_line
 
         collected_init = list(state["collected_numbers"])
+        approved_ctx_init = list(state["approved_context_numbers"])
         sha_parts_init = list(state["sha_parts"])
         citations_init = list(state["citations"])
         source_sha_init = state["source_sha256"]
         if state["channel"] == "web" and normalized_q:
             for num_str in _extract_web_scenario_numbers(normalized_q):
                 _append_unique(collected_init, num_str)
+
+        if state["channel"] == "web" and rt.conn is not None:
+            sp_ctx = f"vft_ctx_{uuid.uuid4().hex[:10]}"
+            try:
+                rt.conn.execute(f"SAVEPOINT {sp_ctx}")
+                try:
+                    packet = build_analytical_context_packet(
+                        rt.conn,
+                        company_id=rt.company_id,
+                        entity_id=state["entity_id"],
+                        period_id=state["period_id"],
+                        channel="web",
+                        max_context_tokens=400,
+                    )
+                finally:
+                    rt.conn.execute(f"ROLLBACK TO SAVEPOINT {sp_ctx}")
+                    rt.conn.execute(f"RELEASE SAVEPOINT {sp_ctx}")
+                if packet.approved_context.strip():
+                    prompt_ctx_cache["company_policy"] = packet.approved_context.strip()
+                    for num_str in packet.approved_context_numbers:
+                        _append_unique(approved_ctx_init, num_str)
+            except Exception:  # noqa: BLE001 - konteks kebijakan bersifat opsional
+                prompt_ctx_cache["company_policy"] = ""
 
         if state["channel"] == "web":
             try:
@@ -569,6 +604,7 @@ def _build_graph(
             "agent_messages": messages_init,
             "entities_analyzed": [state["entity_id"]],
             "collected_numbers": collected_init,
+            "approved_context_numbers": approved_ctx_init,
             "sha_parts": sha_parts_init,
             "citations": citations_init,
             "source_sha256": source_sha_init,
@@ -587,6 +623,7 @@ def _build_graph(
                     entity_map_line=prompt_ctx_cache["entity_map"],
                     readiness_line=prompt_ctx_cache["readiness"],
                     landscape_line=prompt_ctx_cache["landscape"],
+                    company_policy_line=prompt_ctx_cache["company_policy"],
                 ),
                 messages=list(state["agent_messages"]),
                 tools=list(TOOL_CATALOG),
@@ -1337,30 +1374,75 @@ def _build_graph(
         if state["blocked"]:
             return {}
         channel = state["channel"]
-        lines = [
-            (
-                f"Ringkasan penelusuran keuangan entitas {state['entity_id']} "
-                f"siklus {state['cycle']} periode {state['period_id']}."
-            )
+        q_low = (state["question"] or "").lower()
+        summaries = list(state["tool_summaries"][:6])
+        rujukan_lines = [f"- {note}" for note in summaries if note.startswith("Rujukan ")]
+        cash_ap_lines = [
+            f"- {note}"
+            for note in summaries
+            if not note.startswith("Rujukan ")
+            and any(k in note.lower() for k in ("posisi kas", "utang"))
         ]
+        ar_bank_lines = [
+            f"- {note}"
+            for note in summaries
+            if not note.startswith("Rujukan ")
+            and any(k in note.lower() for k in ("piutang", "saldo buku", "mutasi bank"))
+        ]
+        used_set = set(rujukan_lines + cash_ap_lines + ar_bank_lines)
+        other_summary_lines = [f"- {note}" for note in summaries if f"- {note}" not in used_set]
+
+        finding_lines: list[str] = []
         if state["findings_used"]:
-            lines.append("Temuan varians utama:")
+            finding_lines.append("Temuan varians utama:")
             for item in state["findings_used"][:3]:
                 delta_part = (
                     f" (selisih {_format_num(item['delta_idr'])})"
                     if item["delta_idr"] is not None
                     else ""
                 )
-                lines.append(
+                finding_lines.append(
                     f"- {item['label']}: {_format_num(item['value_idr'])}{delta_part}. {item['explanation']}"
                 )
-        for note in state["tool_summaries"][:6]:
-            lines.append(f"- {note}")
+
+        policy_lines: list[str] = []
         if state["approved_context_text"]:
-            lines.append("Catatan kebijakan dan konteks bisnis disahkan:")
+            policy_lines.append("Catatan kebijakan dan konteks bisnis disahkan:")
             for ctx_line in state["approved_context_text"].splitlines()[:4]:
                 if ctx_line.strip():
-                    lines.append(ctx_line.strip())
+                    policy_lines.append(ctx_line.strip())
+
+        lines = [
+            (
+                f"Ringkasan penelusuran keuangan entitas {state['entity_id']} "
+                f"siklus {state['cycle']} periode {state['period_id']}."
+            )
+        ]
+        if any(k in q_low for k in ("kebijakan", "sop", "aturan", "dokumen", "prosedur", "batas aman")):
+            lines.extend(rujukan_lines)
+            lines.extend(policy_lines)
+            lines.extend(cash_ap_lines)
+            lines.extend(ar_bank_lines)
+            lines.extend(other_summary_lines)
+            lines.extend(finding_lines)
+        elif any(k in q_low for k in ("kas", "saldo", "likuid", "runway", "utang", "ap", "tagihan", "pemasok")):
+            lines.extend(cash_ap_lines)
+            lines.extend(rujukan_lines)
+            lines.extend(ar_bank_lines)
+            lines.extend(other_summary_lines)
+            lines.extend(finding_lines)
+            lines.extend(policy_lines)
+        elif any(k in q_low for k in ("piutang", "ar", "klien", "bank", "rekonsiliasi", "rekon")):
+            lines.extend(ar_bank_lines)
+            lines.extend(cash_ap_lines)
+            lines.extend(rujukan_lines)
+            lines.extend(other_summary_lines)
+            lines.extend(finding_lines)
+            lines.extend(policy_lines)
+        else:
+            lines.extend(finding_lines)
+            lines.extend(f"- {note}" for note in summaries)
+            lines.extend(policy_lines)
 
         deterministic_summary = sanitize_llm_output("\n".join(lines), channel=channel)
 
@@ -1390,6 +1472,7 @@ def _build_graph(
                     entity_map_line=prompt_ctx_cache["entity_map"],
                     readiness_line=prompt_ctx_cache["readiness"],
                     landscape_line=prompt_ctx_cache["landscape"],
+                    company_policy_line=prompt_ctx_cache["company_policy"],
                 ),
                 messages=[
                     *state["agent_messages"],
@@ -1398,10 +1481,9 @@ def _build_graph(
                         "content": (
                             "Batas pemanggilan alat tercapai. Susun jawaban akhir formal sesuai EYD "
                             "berdasarkan seluruh data alat di atas tanpa tanda Markdown (dilarang "
-                            "memakai **, *, atau #). Baris pertama wajib kesimpulan tegas maksimal "
-                            "15 kata, diikuti maksimal 3 butir pendek berformat - Label: Nilai, "
-                            "tanpa mengulang pertanyaan pengguna maupun basa-basi pembuka/penutup, "
-                            "dengan target total 35 sampai 60 kata (kecuali diminta detail atau rinci)."
+                            "memakai **, *, atau #). Mulai langsung dengan kesimpulan atau status tegas "
+                            "tanpa basa-basi pembuka maupun penutup, lalu sajikan rincian secara ringkas "
+                            "proporsional dan tuntas sesuai kebutuhan pertanyaan dengan butir - Label: Nilai."
                         ),
                     },
                 ],

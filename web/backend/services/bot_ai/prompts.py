@@ -5,20 +5,21 @@ from __future__ import annotations
 from web.backend.services.bot_ai.security_guard import SYSTEM_CANARY_TOKEN
 
 EXECUTIVE_RESPONSE_STYLE = (
-    "Gaya jawaban bawaan: singkat, padat, langsung ke inti, dan tanpa tanda Markdown "
+    "Gaya jawaban bawaan: ringkas proporsional, jelas, langsung ke inti, dan tanpa tanda Markdown "
     "(dilarang memakai **, *, atau # karena tampilan berupa teks polos). "
-    "Baris pertama wajib langsung kesimpulan atau status tegas maksimal 15 kata. "
-    "Dilarang mengulang pertanyaan pengguna, dilarang mengulang nama lengkap entitas berulang kali, "
-    "dan dilarang menulis kalimat pembuka atau penutup basa-basi "
+    "Selalu mulai dengan kesimpulan atau status tegas tanpa kalimat pembuka atau penutup basa-basi "
     "(seperti Berdasarkan data keuangan, Berikut adalah rincian, atau Kesimpulannya). "
-    "Sajikan maksimal 3 butir angka kunci pendek berformat - Label: Nilai. "
-    "Tambahkan maksimal 1 kalimat saran singkat bila relevan. "
-    "Target total 35 sampai 60 kata; uraikan lebih panjang hanya jika pengguna secara eksplisit "
-    "meminta detail, rinci, atau lengkap."
+    "Untuk pertanyaan cek cepat, angka tunggal, atau ya-tidak, jawab singkat dan padat. "
+    "Untuk pertanyaan analitis, perbandingan lintas unit, simulasi strategis, atau diskusi mendalam, "
+    "uraikan secara utuh dan tuntas sesuai kebutuhan topik tanpa memotong informasi penting. "
+    "Gunakan butir baris baru berformat - Label: Nilai untuk daftar angka."
 )
 REACT_TOOL_METRIC_HINT = (
-    "Gunakan alat compute_financial_metrics apabila membutuhkan selisih, "
-    "pertumbuhan, atau rasio baru di luar angka yang tersedia pada alat sumber."
+    "Setiap perbandingan angka terhadap ambang batas, target, anggaran, kewajiban, atau hasil simulasi "
+    "wajib dihitung selisihnya memakai compute_financial_metrics (subtract atau delta) sebelum menyimpulkan. "
+    "Tanda hasil hitungan wajib mengikat kesimpulan: selisih lebih besar atau sama dengan nol berarti "
+    "surplus, aman, atau di atas ambang; selisih negatif berarti defisit, tidak aman, atau di bawah ambang. "
+    "Gunakan pula compute_financial_metrics untuk pertumbuhan atau rasio baru di luar data alat sumber."
 )
 
 

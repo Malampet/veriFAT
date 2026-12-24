@@ -109,18 +109,33 @@ def _add_allowed_num(bucket: list[str], seen: set[str], raw: Any) -> str:
     return format_money(q)
 
 
-def _extract_report_summary(report: dict[str, Any]) -> tuple[Any, Any, str]:
+def _extract_report_summary(report: dict[str, Any]) -> tuple[Any, Any, Any, Any, str]:
     rev_val: Any = None
     ni_val: Any = None
+    liab_val: Any = None
+    eq_val: Any = None
     for sec in report.get("sections", []):
+        sec_key = str(sec.get("key") or "")
         for row in sec.get("rows", []):
             key = str(row.get("key") or "")
+            label_low = str(row.get("label") or "").strip().lower()
             if key in ("consolidated_revenue", "GRP-4100") and rev_val is None:
                 rev_val = row.get("value")
             elif key in ("consolidated_net_income", "GRP-NI") and ni_val is None:
                 ni_val = row.get("value")
+            elif sec_key == "Neraca":
+                if liab_val is None and (
+                    key in ("BS-TL", "consolidated_liabilities", "total_liabilities")
+                    or label_low in ("total liabilitas", "total kewajiban", "liabilitas")
+                ):
+                    liab_val = row.get("value")
+                elif eq_val is None and (
+                    key in ("BS-EQ", "consolidated_equity", "total_equity")
+                    or label_low in ("total ekuitas", "ekuitas")
+                ):
+                    eq_val = row.get("value")
     status = str(report.get("status") or ("ready" if report.get("ready") else "n.a."))
-    return rev_val, ni_val, status
+    return rev_val, ni_val, liab_val, eq_val, status
 
 
 def build_company_landscape_snapshot(
@@ -239,9 +254,9 @@ def build_company_landscape_snapshot(
                 )
             with adjusted_book(rt.db_path, rt.company_id, changes) as (snap_path, _sha, _):
                 report = calculate(rt.root, snap_path, rt.company_id, eid, rt.cycle, rt.period_id)
-            rev_val, ni_val, status = _extract_report_summary(report)
+            rev_val, ni_val, liab_val, eq_val, status = _extract_report_summary(report)
         except Exception:  # noqa: BLE001 - fallback ringkasan laporan tetap aman
-            rev_val, ni_val, status = None, None, "n.a."
+            rev_val, ni_val, liab_val, eq_val, status = None, None, None, None, "n.a."
 
         kas_txt = _add_allowed_num(allowed_numbers, seen_numbers, ov_sum.get("liquid_cash_idr"))
         floor_txt = _add_allowed_num(allowed_numbers, seen_numbers, ov_sum.get("cash_floor_14d_idr"))
@@ -252,11 +267,14 @@ def build_company_landscape_snapshot(
         ar_txt = _add_allowed_num(allowed_numbers, seen_numbers, ar_sum.get("total_open_ar_idr"))
         rev_txt = _add_allowed_num(allowed_numbers, seen_numbers, rev_val)
         ni_txt = _add_allowed_num(allowed_numbers, seen_numbers, ni_val)
+        liab_txt = _add_allowed_num(allowed_numbers, seen_numbers, liab_val)
+        eq_txt = _add_allowed_num(allowed_numbers, seen_numbers, eq_val)
 
         lines.append(
             f"- [{eid} | {label}] Kas: {kas_txt}, Batas14h: {floor_txt}, "
             f"Runway: {runway_txt} hari, AP: {ap_txt} (lewat tempo {overdue_txt}), "
-            f"AR: {ar_txt}, Pendapatan: {rev_txt}, LabaBersih: {ni_txt}, Status: {status}"
+            f"AR: {ar_txt}, Pendapatan: {rev_txt}, LabaBersih: {ni_txt}, "
+            f"Liabilitas: {liab_txt}, Ekuitas: {eq_txt}, Status: {status}"
         )
 
     text = "\n".join(lines)

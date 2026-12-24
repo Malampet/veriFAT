@@ -980,11 +980,29 @@ _ROUTABLE_INTENTS: frozenset[str] = frozenset(
 _JSON_OBJECT_RE = re.compile(r"\{.*\}", re.DOTALL)
 
 
+def _retry_delay_seconds(
+    resp: httpx.Response | None,
+    attempt: int,
+    *,
+    fast_mode: bool = False,
+) -> float:
+    if fast_mode:
+        return 0.0
+    if resp is not None:
+        raw_after = str(resp.headers.get("Retry-After") or "").strip()
+        if raw_after:
+            try:
+                return min(max(float(raw_after), 0.1), 5.0)
+            except ValueError:
+                pass
+    return min(0.8 * (2**attempt), 4.0)
+
+
 def _gemini_generation_config(
     model_name: str,
     *,
     temperature: float = 0.1,
-    max_output_tokens: int = 384,
+    max_output_tokens: int = 1536,
     response_mime_type: str | None = None,
 ) -> dict[str, Any]:
     cfg: dict[str, Any] = {
@@ -1010,7 +1028,7 @@ def _call_gemini(
     timeout_sec: int,
     http_client: httpx.Client | None = None,
     temperature: float = 0.1,
-    max_output_tokens: int = 384,
+    max_output_tokens: int = 1536,
     response_mime_type: str | None = None,
 ) -> str:
     url = f"{GEMINI_API_ROOT}/{model_name}:generateContent"
@@ -1025,8 +1043,9 @@ def _call_gemini(
             response_mime_type=response_mime_type,
         ),
     }
-    effective_timeout = float(timeout_sec) if http_client is not None else max(float(timeout_sec), 20.0)
-    max_attempts = 1 if http_client is not None else 2
+    fast_mode = http_client is not None
+    effective_timeout = float(timeout_sec) if fast_mode else max(float(timeout_sec), 20.0)
+    max_attempts = 3
     last_exc: Exception | None = None
     data: dict[str, Any] = {}
     for attempt in range(max_attempts):
@@ -1042,13 +1061,17 @@ def _call_gemini(
         except httpx.HTTPStatusError as exc:
             last_exc = exc
             if attempt + 1 < max_attempts and exc.response.status_code in _RETRYABLE_STATUS_CODES:
-                time.sleep(0.4)
+                delay = _retry_delay_seconds(exc.response, attempt, fast_mode=fast_mode)
+                if delay > 0:
+                    time.sleep(delay)
                 continue
             raise
         except httpx.TimeoutException as exc:
             last_exc = exc
             if attempt + 1 < max_attempts:
-                time.sleep(0.4)
+                delay = _retry_delay_seconds(None, attempt, fast_mode=fast_mode)
+                if delay > 0:
+                    time.sleep(delay)
                 continue
             raise
     else:
@@ -1244,19 +1267,45 @@ def _call_gemini_tools(
         "generationConfig": _gemini_generation_config(
             model_name,
             temperature=0.1,
-            max_output_tokens=768,
+            max_output_tokens=1536,
         ),
     }
     if tools:
         body["tools"] = [{"functionDeclarations": _to_gemini_tool_declarations(tools)}]
-    effective_timeout = float(timeout_sec) if http_client is not None else max(float(timeout_sec), 20.0)
-    if http_client is not None:
-        resp = http_client.post(url, headers=headers, json=body, timeout=effective_timeout)
+    fast_mode = http_client is not None
+    effective_timeout = float(timeout_sec) if fast_mode else max(float(timeout_sec), 20.0)
+    max_attempts = 3
+    last_exc: Exception | None = None
+    data: dict[str, Any] = {}
+    for attempt in range(max_attempts):
+        try:
+            if http_client is not None:
+                resp = http_client.post(url, headers=headers, json=body, timeout=effective_timeout)
+            else:
+                with httpx.Client(timeout=effective_timeout) as client:
+                    resp = client.post(url, headers=headers, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+            break
+        except httpx.HTTPStatusError as exc:
+            last_exc = exc
+            if attempt + 1 < max_attempts and exc.response.status_code in _RETRYABLE_STATUS_CODES:
+                delay = _retry_delay_seconds(exc.response, attempt, fast_mode=fast_mode)
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            raise
+        except httpx.TimeoutException as exc:
+            last_exc = exc
+            if attempt + 1 < max_attempts:
+                delay = _retry_delay_seconds(None, attempt, fast_mode=fast_mode)
+                if delay > 0:
+                    time.sleep(delay)
+                continue
+            raise
     else:
-        with httpx.Client(timeout=effective_timeout) as client:
-            resp = client.post(url, headers=headers, json=body)
-    resp.raise_for_status()
-    data = resp.json()
+        if last_exc is not None:
+            raise last_exc
     candidates = data.get("candidates") or []
     parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
     raw_parts = [p for p in parts if isinstance(p, dict)]
@@ -1707,7 +1756,7 @@ def generate_audited_text(
                     user_prompt=verdict.normalized_text,
                     timeout_sec=timeout_sec,
                     http_client=http_client,
-                    max_output_tokens=768 if channel == "web" else 384,
+                    max_output_tokens=1536,
                 )
             elif provider == "ollama":
                 raw_text = _call_ollama(

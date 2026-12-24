@@ -121,6 +121,7 @@ def test_landscape_snapshot_group_rbac_and_cache_invalidation(landscape_env: dic
             assert uid in snap1.entity_ids
             assert f"[{uid} |" in snap1.text
         assert "Kas:" in snap1.text and "Batas14h:" in snap1.text and "Runway:" in snap1.text
+        assert "Liabilitas:" in snap1.text and "Ekuitas:" in snap1.text
 
         # Panggilan kedua dengan sidik jari identik wajib cache hit.
         snap2 = build_company_landscape_snapshot(rt_group, allowed_entities=all_allowed)
@@ -309,3 +310,126 @@ def test_web_memory_360_chars_and_native_multiturn_with_landscape_direct_answer(
         assert contents[1]["role"] == "assistant" or contents[1]["role"] == "model"
         assert contents[-1]["role"] == "user"
         assert "pembagian utang dan kas sekarang" in contents[-1]["parts"][0]["text"]
+
+
+def test_lapis1_policy_pipe_and_contextual_deterministic_summary(
+    landscape_env: dict[str, Any],
+) -> None:
+    dsn = landscape_env["dsn"]
+    db = landscape_env["db"]
+    init_langgraph_checkpointer(dsn)
+
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "ls_policy_cfo", list(UNIT_IDS), allow_group=True)
+        save_llm_config(
+            conn,
+            COMPANY_ID,
+            {
+                "provider": "gemini",
+                "model_name": "gemini-2.5-flash",
+                "api_key": "AIzaSyPolicyPipeFake001",
+                "max_daily_calls": 50,
+            },
+            actor="admin_uji",
+        )
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=False,
+        )
+
+        # 1. Saat company_context_entries kosong, blok kebijakan tidak disuntikkan.
+        conn.execute("DELETE FROM company_context_entries WHERE company_id = %s", (COMPANY_ID,))
+        seen_sys: list[str] = []
+
+        def cap_handler(req: httpx.Request) -> httpx.Response:
+            body = json.loads(req.content.decode("utf-8"))
+            seen_sys.append(json.dumps(body.get("systemInstruction") or {}))
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Status kas terpantau."}]}}]},
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(cap_handler)) as client:
+            run_investigation_graph(
+                rt,
+                question="Cek status kebijakan perusahaan",
+                channel="web",
+                http_client=client,
+                allowed_entities=[COMPANY_ID, *UNIT_IDS],
+            )
+        assert "Kebijakan dan konteks resmi perusahaan:" not in seen_sys[0]
+
+        # 2. Saat ada baris aktif Lapis 1, teks & angkanya ikut disuntikkan.
+        try:
+            conn.execute(
+                """
+                INSERT INTO company_context_entries (
+                    entry_id, company_id, category, title, content, sort_order, is_active, updated_by
+                ) VALUES (%s, %s, %s, %s, %s, %s, TRUE, %s)
+                """,
+                (
+                    "ctx_uji_cadangan_kas",
+                    COMPANY_ID,
+                    "policy",
+                    "Batas Cadangan Kas Grup",
+                    "Target cadangan likuiditas minimal 450 juta rupiah.",
+                    10,
+                    "admin_uji",
+                ),
+            )
+            seen_sys.clear()
+            with httpx.Client(transport=httpx.MockTransport(cap_handler)) as client:
+                run_investigation_graph(
+                    rt,
+                    question="Berapa batas cadangan kas?",
+                    channel="web",
+                    http_client=client,
+                    allowed_entities=[COMPANY_ID, *UNIT_IDS],
+                )
+            assert "Kebijakan dan konteks resmi perusahaan:" in seen_sys[0]
+            assert "Batas Cadangan Kas Grup" in seen_sys[0]
+            assert "450 juta" in seen_sys[0]
+        finally:
+            conn.execute("DELETE FROM company_context_entries WHERE entry_id = 'ctx_uji_cadangan_kas'")
+
+        # 3. Prioritas deterministic_summary untuk pertanyaan SOP dan pertanyaan kas.
+        rt_stateless = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        cash_res = run_investigation_graph(
+            rt_stateless,
+            question="kas?",
+            channel="web",
+            allowed_entities=[COMPANY_ID, *UNIT_IDS],
+        )
+        cash_text = cash_res["summary_text"]
+        assert "Posisi kas" in cash_text
+        if "Temuan varians utama:" in cash_text:
+            assert cash_text.index("Posisi kas") < cash_text.index("Temuan varians utama:")
+
+        sop_res = run_investigation_graph(
+            rt_stateless,
+            question="apa sop kebijakan batas aman kas?",
+            channel="web",
+            allowed_entities=[COMPANY_ID, *UNIT_IDS],
+        )
+        sop_text = sop_res["summary_text"]
+        assert "Catatan kebijakan" in sop_text or "Rujukan " in sop_text or "Posisi kas" in sop_text
+        if "Rujukan " in sop_text and "Temuan varians utama:" in sop_text:
+            assert sop_text.index("Rujukan ") < sop_text.index("Temuan varians utama:")
+
