@@ -7,12 +7,16 @@ from typing import Any
 
 import pytest
 
+from engine import quantize_money
 from tests.bot_ai.test_consistency_and_security import ROOT, bot_runtime_env  # noqa: F401
 from web.backend.db import transaction
 from web.backend.services.auth import Operator, OperatorScope, create_user
+from web.backend.services.bot_ai.graphs import tools as bot_tools
 from web.backend.services.bot_ai.graphs.tools import (
     ToolRuntimeContext,
     compute_financial_metrics,
+    get_cash_and_payables_status,
+    get_variance_findings,
 )
 from web.backend.services.bot_ai.orchestra import handle_incoming_message
 from web.backend.services.bot_ai.security_guard import audit_numbers_against_source
@@ -225,3 +229,161 @@ def test_compute_financial_metrics_all_operations_and_zero_division(
         )
         with pytest.raises(PermissionError, match="hak akses baca"):
             compute_financial_metrics(rt_forbidden, operations=[{"op": "delta", "a": "10", "b": "5"}])
+
+
+def test_variance_findings_skips_empty_sections_only_when_unscoped(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "stage3_var_group", list(UNIT_IDS), allow_group=True)
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id=COMPANY_ID,
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        partial_report = {
+            "status": "blocked_mismatch",
+            "ready": False,
+            "sections": [
+                {
+                    "key": "Ringkasan_Grup",
+                    "rows": [
+                        {
+                            "key": "consolidated_revenue",
+                            "label": "Pendapatan Konsolidasian",
+                            "value": Decimal("1000000000.00"),
+                            "delta": Decimal("50000000.00"),
+                            "bva_pct": Decimal("5.00"),
+                            "unit": "IDR",
+                        },
+                        {
+                            "key": "sum_entities_revenue",
+                            "label": "Pendapatan Bruto",
+                            "value": Decimal("1100000000.00"),
+                            "delta": Decimal("40000000.00"),
+                            "bva_pct": Decimal("3.77"),
+                            "unit": "IDR",
+                        },
+                        {
+                            "key": "total_eliminated_revenue",
+                            "label": "Eliminasi",
+                            "value": Decimal("-100000000.00"),
+                            "delta": Decimal("10000000.00"),
+                            "bva_pct": Decimal("11.11"),
+                            "unit": "IDR",
+                        },
+                        {
+                            "key": "consolidated_net_income",
+                            "label": "Laba Bersih Konsolidasian",
+                            "value": Decimal("150000000.00"),
+                            "delta": Decimal("10000000.00"),
+                            "bva_pct": Decimal("7.14"),
+                            "unit": "IDR",
+                        },
+                    ],
+                },
+                {
+                    "key": "Laba_Rugi",
+                    "rows": [
+                        {
+                            "key": "GRP-4100",
+                            "label": "Pendapatan Usaha",
+                            "value": None,
+                            "delta": None,
+                            "unit": "IDR",
+                        }
+                    ],
+                },
+            ],
+        }
+        monkeypatch.setattr(bot_tools, "_load_report_and_sha", lambda _rt, _eid: (partial_report, "a" * 64))
+
+        res = get_variance_findings(rt, section_key=None)
+        assert res["skipped_sections"] == ["Laba_Rugi"]
+        assert res["findings"]
+        assert len(partial_report["sections"]) == 2
+
+        with pytest.raises(ValueError, match="belum memiliki angka terverifikasi"):
+            get_variance_findings(rt, section_key="Laba_Rugi")
+
+        empty_report = {"status": "blocked_mismatch", "ready": False, "sections": [{"key": "Laba_Rugi", "rows": []}]}
+        monkeypatch.setattr(bot_tools, "_load_report_and_sha", lambda _rt, _eid: (empty_report, "b" * 64))
+        with pytest.raises(ValueError):
+            get_variance_findings(rt, section_key=None)
+
+
+def test_cash_and_payables_returns_runway_buffer_days_and_allows_it(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "stage3_cash_fnb", ["bu_01_fnb"])
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=True,
+        )
+        res = get_cash_and_payables_status(rt)
+        expected_buffer = quantize_money(Decimal(str(res["runway_days"])) - Decimal(14))
+        assert res["runway_buffer_days"] == expected_buffer
+        assert format(expected_buffer, "f") in res["allowed_numbers"]
+
+
+def test_web_menu_bantuan_help_fast_path_without_knowledge_search(
+    bot_runtime_env: dict[str, Any],  # noqa: F811
+) -> None:
+    dsn = bot_runtime_env["dsn"]
+    db = bot_runtime_env["db"]
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "stage3_web_menu", list(UNIT_IDS), allow_group=True)
+        for cmd in ("menu", "  Menu  ", "BANTUAN", "help"):
+            res = handle_incoming_message(
+                conn,
+                ROOT,
+                db,
+                operator=op,
+                message=cmd,
+                channel="web",
+                entity_hint="bu_01_fnb",
+                period_hint="2026-11",
+                stateless=True,
+            )
+            assert res["blocked"] is False
+            assert res["graph_used"] == "fast_path", cmd
+            assert res["llm_mode"] == "deterministic", cmd
+            assert "search_company_knowledge" not in res["tools_called"]
+            assert res["tools_called"] == []
+            assert res.get("citations", []) == []
+            assert "\u2014" not in res["reply_text"] and "\u2013" not in res["reply_text"]
+            assert "|" not in res["reply_text"]
+
+        # Pertanyaan natural bebas tetap masuk ke investigation_graph.
+        free = handle_incoming_message(
+            conn,
+            ROOT,
+            db,
+            operator=op,
+            message="jelaskan menu bantuan kebijakan kas 14 hari",
+            channel="web",
+            entity_hint="bu_01_fnb",
+            period_hint="2026-11",
+            stateless=True,
+        )
+        assert free["graph_used"] == "investigation_graph"
+

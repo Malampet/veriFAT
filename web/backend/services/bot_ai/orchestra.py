@@ -1350,6 +1350,46 @@ def handle_incoming_message(
     wants_analyst_lead_in = bool(_ANALYTICAL_TRIGGERS_RE.search(clean)) and not is_avail_query
     availability_check = False
 
+    # Kanal web memberi panduan ringkas deterministik untuk perintah menu, bantuan, atau help.
+    if channel == "web" and verdict.normalized_text.strip().lower() in ("menu", "bantuan", "help"):
+        active_label = unit_labels.get(canonical.entity_id, canonical.entity_id)
+        web_guide = (
+            f"Panduan Asisten Keuangan Web veriFAT (unit aktif: {active_label}, periode: {resolved_period}).\n"
+            "Ajukan pertanyaan langsung dalam bahasa alami untuk menelusuri:\n"
+            "- Ringkasan laporan laba rugi, arus kas, neraca, pajak, atau proyeksi kas.\n"
+            "- Posisi kas likuid, ketahanan kas 14 hari, utang pemasok, dan umur piutang.\n"
+            "- Perbandingan kinerja antarunit sesuai hak akses akun Anda.\n"
+            "- Tren multi-bulan serta kebijakan atau SOP perusahaan yang sudah disahkan."
+        )
+        web_menu_turns_count = (
+            len(load_web_conversation_thread(conn, operator.user_id, operator.company_id, max_turns=MAX_MEMORY_TURNS))
+            if not stateless
+            else 0
+        )
+        menu_canonical = CanonicalIntent(
+            intent="menu",
+            company_id=operator.company_id,
+            entity_id=canonical.entity_id,
+            period_id=resolved_period,
+            channel=channel,
+            context_pointer=f"ctx://{operator.company_id}/{canonical.entity_id}/{resolved_period}/menu",
+        )
+        return {
+            "blocked": False,
+            "security_category": "ok",
+            "canonical_intent": menu_canonical.to_dict(),
+            "metrics": {},
+            "reply_text": web_guide,
+            "source_sha256": None,
+            "audit_status": "verified",
+            "llm_mode": "deterministic",
+            "graph_used": "fast_path",
+            "tools_called": [],
+            "citations": [],
+            "entities_analyzed": [],
+            "memory_turns_count": web_menu_turns_count,
+        }
+
     # Kanal web langsung diarahkan ke graf investigasi untuk seluruh pertanyaan non-mutasi.
     # Kanal WhatsApp mempertahankan alur cepat, menu dua arah, dan eskalasi selektif.
     is_simple_cash_explain = (

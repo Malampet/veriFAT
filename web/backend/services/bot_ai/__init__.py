@@ -28,8 +28,10 @@ from web.backend.services.bot_ai.orchestra import (
     unbind_user_whatsapp,
 )
 from web.backend.services.bot_ai.security_guard import (
+    NumberAuditResult,
     SecurityVerdict,
     audit_numbers_against_source,
+    audit_numbers_detailed,
     inspect_user_input,
     sanitize_llm_output,
 )
@@ -37,9 +39,11 @@ from web.backend.services.bot_ai.security_guard import (
 __all__ = [
     "DEFAULT_ALERT_RULES",
     "CanonicalIntent",
+    "NumberAuditResult",
     "SecurityVerdict",
     "answer_canonical_intent",
     "audit_numbers_against_source",
+    "audit_numbers_detailed",
     "bind_user_whatsapp",
     "build_context_summary",
     "evaluate_alert_rules",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import time
@@ -26,12 +27,15 @@ from web.backend.services.bot_ai.prompts import (
 )
 from web.backend.services.bot_ai.report_formatter import REPORT_SECTIONS
 from web.backend.services.bot_ai.security_guard import (
-    audit_numbers_against_source,
+    NumberAuditResult,
+    audit_numbers_detailed,
+    build_audit_failure_code,
     inspect_user_input,
     sanitize_llm_output,
 )
 from web.backend.services.erp_oauth import decrypt_secret, encrypt_secret
 
+LOG = logging.getLogger(__name__)
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
@@ -1151,39 +1155,57 @@ def _to_gemini_tool_declarations(tools: list[dict[str, Any]]) -> list[dict[str, 
 
 def _to_gemini_contents(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     contents: list[dict[str, Any]] = []
-    for msg in messages:
+    known_fc_ids: set[str] = set()
+    idx = 0
+    while idx < len(messages):
+        msg = messages[idx]
         role = str(msg.get("role") or "user")
         if role == "assistant":
-            parts: list[dict[str, Any]] = []
-            text = str(msg.get("content") or "").strip()
-            if text:
-                parts.append({"text": text})
-            for tc in msg.get("tool_calls") or []:
-                args = tc.get("arguments")
-                if not isinstance(args, dict):
-                    args = {}
-                parts.append({"functionCall": {"name": str(tc["name"]), "args": args}})
-            if parts:
-                contents.append({"role": "model", "parts": parts})
-        elif role == "tool":
-            payload = msg.get("content")
-            if not isinstance(payload, dict):
-                payload = {"text": str(payload or "")}
-            contents.append(
-                {
-                    "role": "user",
-                    "parts": [
-                        {
-                            "functionResponse": {
-                                "name": str(msg.get("name") or "tool"),
-                                "response": {"result": payload},
-                            }
-                        }
-                    ],
+            raw_parts = msg.get("raw_parts")
+            if isinstance(raw_parts, list) and raw_parts and all(isinstance(p, dict) for p in raw_parts):
+                contents.append({"role": "model", "parts": raw_parts})
+                known_fc_ids = {
+                    str(p["functionCall"]["id"])
+                    for p in raw_parts
+                    if isinstance(p.get("functionCall"), dict) and p["functionCall"].get("id")
                 }
-            )
+            else:
+                parts: list[dict[str, Any]] = []
+                text = str(msg.get("content") or "").strip()
+                if text:
+                    parts.append({"text": text})
+                for tc in msg.get("tool_calls") or []:
+                    args = tc.get("arguments")
+                    if not isinstance(args, dict):
+                        args = {}
+                    parts.append({"functionCall": {"name": str(tc["name"]), "args": args}})
+                if parts:
+                    contents.append({"role": "model", "parts": parts})
+                known_fc_ids = set()
+            idx += 1
+        elif role == "tool":
+            # Gabungkan pesan alat berurutan ke satu giliran user sesuai protokol paralel Gemini.
+            tool_parts: list[dict[str, Any]] = []
+            while idx < len(messages) and str(messages[idx].get("role") or "user") == "tool":
+                tmsg = messages[idx]
+                payload = tmsg.get("content")
+                if not isinstance(payload, dict):
+                    payload = {"text": str(payload or "")}
+                fr: dict[str, Any] = {
+                    "name": str(tmsg.get("name") or "tool"),
+                    "response": {"result": payload},
+                }
+                tc_id = str(tmsg.get("tool_call_id") or "").strip()
+                if tc_id and tc_id in known_fc_ids:
+                    fr["id"] = tc_id
+                tool_parts.append({"functionResponse": fr})
+                idx += 1
+            contents.append({"role": "user", "parts": tool_parts})
+            known_fc_ids = set()
         else:
             contents.append({"role": "user", "parts": [{"text": str(msg.get("content") or "")}]})
+            known_fc_ids = set()
+            idx += 1
     return contents
 
 
@@ -1212,7 +1234,7 @@ def _call_gemini_tools(
     tools: list[dict[str, Any]],
     timeout_sec: int,
     http_client: httpx.Client | None = None,
-) -> tuple[str, list[dict[str, Any]]]:
+) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
     url = f"{GEMINI_API_ROOT}/{model_name}:generateContent"
     headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
     body: dict[str, Any] = {
@@ -1235,10 +1257,11 @@ def _call_gemini_tools(
     data = resp.json()
     candidates = data.get("candidates") or []
     parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+    raw_parts = [p for p in parts if isinstance(p, dict)]
     text_parts: list[str] = []
     tool_calls: list[dict[str, Any]] = []
-    for part in parts:
-        if not isinstance(part, dict) or part.get("thought"):
+    for part in raw_parts:
+        if part.get("thought"):
             continue
         if "functionCall" in part and isinstance(part["functionCall"], dict):
             fc = part["functionCall"]
@@ -1246,10 +1269,17 @@ def _call_gemini_tools(
             if not name:
                 raise ValueError("Nama functionCall Gemini kosong.")
             args = _parse_tool_args_dict(fc.get("args"))
-            tool_calls.append({"id": f"call_{uuid.uuid4().hex[:10]}", "name": name, "arguments": args})
+            fc_id = str(fc.get("id") or "").strip()
+            tool_calls.append(
+                {
+                    "id": fc_id or f"call_{uuid.uuid4().hex[:10]}",
+                    "name": name,
+                    "arguments": args,
+                }
+            )
         elif part.get("text"):
             text_parts.append(str(part["text"]))
-    return "".join(text_parts).strip(), tool_calls
+    return "".join(text_parts).strip(), tool_calls, raw_parts
 
 
 def _to_ollama_tool_messages(system_prompt: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1407,11 +1437,12 @@ def call_llm_with_tools(
 
         started = time.perf_counter()
         try:
+            raw_parts: list[dict[str, Any]] | None = None
             if provider == "gemini":
                 api_key, _ = _resolve_runtime_api_key(row)
                 if not api_key:
                     raise ValueError("Kunci API Gemini belum tersedia.")
-                text, tool_calls = _call_gemini_tools(
+                text, tool_calls, raw_parts = _call_gemini_tools(
                     model_name=model_name,
                     api_key=api_key,
                     system_prompt=system_prompt,
@@ -1463,6 +1494,7 @@ def call_llm_with_tools(
                 "model_name": model_name,
                 "text": text,
                 "tool_calls": tool_calls,
+                "raw_parts": raw_parts,
                 "fallback_used": idx > 0,
                 "reason": "ok" if idx == 0 else "fallback_provider",
                 "latency_ms": elapsed_ms,
@@ -1671,6 +1703,7 @@ def generate_audited_text(
                     user_prompt=verdict.normalized_text,
                     timeout_sec=timeout_sec,
                     http_client=http_client,
+                    max_output_tokens=768 if channel == "web" else 384,
                 )
             elif provider == "ollama":
                 raw_text = _call_ollama(
@@ -1687,12 +1720,36 @@ def generate_audited_text(
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             completion_tokens = estimate_tokens(raw_text)
             cleaned = sanitize_llm_output(raw_text, channel=channel)
-            if not cleaned or not audit_numbers_against_source(
-                cleaned,
-                allowed_numbers,
-                approved_context_numbers=approved_context_numbers,
-            ):
+            audit_res = (
+                audit_numbers_detailed(
+                    cleaned,
+                    allowed_numbers,
+                    approved_context_numbers=approved_context_numbers,
+                )
+                if cleaned
+                else NumberAuditResult(False, ())
+            )
+            if not cleaned or not audit_res.passed:
                 last_reason = "audit_failed"
+                step_err = build_audit_failure_code(audit_res.rejected_tokens)
+                LOG.warning(
+                    "Audit angka gagal (%s) entitas=%s kanal=%s",
+                    step_err,
+                    entity_id or "",
+                    channel,
+                )
+                fail_steps = list(steps or [])
+                fail_steps.append(
+                    {
+                        "step_index": len(fail_steps),
+                        "node": "audit_numbers",
+                        "tool_name": "security_guard",
+                        "entity_id": entity_id or "",
+                        "latency_ms": 0,
+                        "status": "error",
+                        "error_code": step_err,
+                    }
+                )
                 record_llm_trace(
                     conn,
                     company_id=company_id,
@@ -1708,7 +1765,7 @@ def generate_audited_text(
                     fallback_used=True,
                     error_code="audit_failed",
                     source_sha256=source_sha256,
-                    steps=steps,
+                    steps=fail_steps,
                 )
                 continue
 

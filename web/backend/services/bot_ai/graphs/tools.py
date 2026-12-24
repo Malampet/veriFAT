@@ -170,8 +170,21 @@ def get_variance_findings(
     """Mengambil kandidat temuan varians teratas berbasis analyzer deterministik."""
     entity_id = _assert_entity_read_access(rt, target_entity_id or rt.entity_id)
     report, source_sha = _load_report_and_sha(rt, entity_id)
+    skipped_sections: list[str] = []
+    report_for_analysis = report
+    if section_key is None:
+        valid_sections: list[dict[str, Any]] = []
+        for sec in report.get("sections", []):
+            has_numeric = any(_to_decimal_or_none(r.get("value")) is not None for r in sec.get("rows", []))
+            if has_numeric:
+                valid_sections.append(sec)
+            else:
+                skipped_sections.append(str(sec.get("key") or ""))
+        if not valid_sections:
+            raise ValueError("Laporan belum memiliki seksi dengan angka terverifikasi untuk dianalisis.")
+        report_for_analysis = {**report, "sections": valid_sections}
     raw = analyze_findings(
-        report=report,
+        report=report_for_analysis,
         cycle=rt.cycle,
         period=rt.period_id,
         entity_id=entity_id,
@@ -223,6 +236,7 @@ def get_variance_findings(
         "period_id": rt.period_id,
         "mode": str(raw.get("mode") or "deterministic"),
         "findings": findings,
+        "skipped_sections": skipped_sections,
         "source_sha256": source_sha,
         "allowed_numbers": allowed_numbers,
     }
@@ -333,7 +347,9 @@ def get_cash_and_payables_status(
     ap_sum = payables.get("summary", {})
     liquid_dec = quantize_money(_to_decimal_or_none(ov_sum.get("liquid_cash_idr")) or ZERO_DECIMAL)
     floor_dec = quantize_money(_to_decimal_or_none(ov_sum.get("cash_floor_14d_idr")) or ZERO_DECIMAL)
-    runway_dec = quantize_money(_to_decimal_or_none(ov_sum.get("runway_days")) or ZERO_DECIMAL)
+    raw_runway = _to_decimal_or_none(ov_sum.get("runway_days"))
+    runway_dec = quantize_money(raw_runway or ZERO_DECIMAL)
+    runway_buffer_days = quantize_money(raw_runway - Decimal(14)) if raw_runway is not None else None
     open_ap_dec = quantize_money(_to_decimal_or_none(ap_sum.get("total_open_idr")) or ZERO_DECIMAL)
     overdue_ap_dec = quantize_money(_to_decimal_or_none(ap_sum.get("overdue_idr")) or ZERO_DECIMAL)
     due_7d_dec = quantize_money(_to_decimal_or_none(ap_sum.get("due_7d_idr")) or ZERO_DECIMAL)
@@ -342,6 +358,7 @@ def get_cash_and_payables_status(
     for raw_num in (
         *ov_sum.values(),
         *ap_sum.values(),
+        runway_buffer_days,
     ):
         _collect_number(allowed_numbers, raw_num)
 
@@ -354,6 +371,7 @@ def get_cash_and_payables_status(
         "cash_floor_14d": floor_dec,
         "cash_floor_14d_idr": format_money(floor_dec),
         "runway_days": runway_dec,
+        "runway_buffer_days": runway_buffer_days,
         "cash_band": str(ov_sum.get("cash_band") or ""),
         "open_ap": open_ap_dec,
         "open_ap_idr": format_money(open_ap_dec),

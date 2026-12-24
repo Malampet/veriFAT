@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from decimal import Decimal
 from typing import Any
 
@@ -28,7 +29,12 @@ from web.backend.services.bot_ai.graphs.tools import (
     compare_entities_metrics,
     get_multi_period_trend,
 )
-from web.backend.services.bot_ai.llm_provider import save_llm_config
+from web.backend.services.bot_ai.llm_provider import (
+    _call_gemini_tools,
+    _to_gemini_contents,
+    generate_audited_text,
+    save_llm_config,
+)
 from web.backend.services.bot_ai.memory.store import (
     MAX_WEB_SUMMARY_CHARS,
     WEB_THREAD_STATE_KEY,
@@ -566,3 +572,277 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
         assert after_state == before_state
         assert after_trace == before_trace
         assert after_ckpt == before_ckpt
+
+
+def test_gemini_raw_parts_thought_signature_and_parallel_tool_responses() -> None:
+    raw_model_parts = [
+        {
+            "functionCall": {
+                "id": "fc_cash_01",
+                "name": "get_cash_and_payables_status",
+                "args": {"target_entity_id": "bu_01_fnb"},
+            },
+            "thoughtSignature": "sig_opaque_abc123",
+        },
+        {
+            "functionCall": {
+                "name": "get_financial_statement_summary",
+                "args": {"target_entity_id": "bu_01_fnb"},
+            },
+            "thoughtSignature": "sig_opaque_def456",
+        },
+    ]
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": raw_model_parts}}]},
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        text, tool_calls, returned_raw = _call_gemini_tools(
+            model_name="gemini-2.5-flash",
+            api_key="AIzaSyFakeKey",
+            system_prompt="Sistem uji",
+            messages=[{"role": "user", "content": "Cek kas dan laba rugi"}],
+            tools=[],
+            timeout_sec=10,
+            http_client=client,
+        )
+
+    assert text == ""
+    assert returned_raw == raw_model_parts
+    assert tool_calls[0]["id"] == "fc_cash_01"
+    assert tool_calls[1]["name"] == "get_financial_statement_summary"
+
+    contents = _to_gemini_contents(
+        [
+            {"role": "user", "content": "Cek kas dan laba rugi"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": tool_calls,
+                "raw_parts": returned_raw,
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "fc_cash_01",
+                "name": "get_cash_and_payables_status",
+                "content": {"liquid_cash_idr": "100.00"},
+            },
+            {
+                "role": "tool",
+                "tool_call_id": tool_calls[1]["id"],
+                "name": "get_financial_statement_summary",
+                "content": {"rows": []},
+            },
+        ]
+    )
+    assert len(contents) == 3
+    assert contents[1] == {"role": "model", "parts": raw_model_parts}
+    assert contents[2]["role"] == "user"
+    assert len(contents[2]["parts"]) == 2
+    fr0 = contents[2]["parts"][0]["functionResponse"]
+    fr1 = contents[2]["parts"][1]["functionResponse"]
+    assert fr0["id"] == "fc_cash_01"
+    assert fr0["name"] == "get_cash_and_payables_status"
+    assert "id" not in fr1
+    assert fr1["name"] == "get_financial_statement_summary"
+
+
+def test_generate_audited_text_max_tokens_by_channel_and_audit_step_tracking(
+    stage2_adv_env: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    dsn = stage2_adv_env["dsn"]
+    observed_max_tokens: dict[str, int] = {}
+
+    def ok_handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        max_tok = int((body.get("generationConfig") or {}).get("maxOutputTokens") or 0)
+        key = "web" if max_tok == 768 else f"other_{max_tok}"
+        observed_max_tokens[key] = max_tok
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Saldo kas sebesar Rp 100,00."}]}}]},
+        )
+
+    def bad_audit_handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "Saldo fiktif Rp 999.888.777,00 dan margin 42,5%."}]}}]},
+        )
+
+    with transaction(dsn) as conn:
+        save_llm_config(
+            conn,
+            COMPANY_ID,
+            {
+                "provider": "gemini",
+                "model_name": "gemini-2.5-flash-lite",
+                "api_key": "AIzaSyStage2MaxTokFake001",
+                "max_daily_calls": 50,
+            },
+            actor="admin_uji",
+        )
+        with httpx.Client(transport=httpx.MockTransport(ok_handler)) as client:
+            res_web = generate_audited_text(
+                conn,
+                COMPANY_ID,
+                prompt="Ringkas kas web",
+                deterministic_fallback="Saldo kas Rp 100,00.",
+                allowed_numbers=[Decimal("100.00")],
+                channel="web",
+                http_client=client,
+                entity_id="bu_01_fnb",
+            )
+            res_wa = generate_audited_text(
+                conn,
+                COMPANY_ID,
+                prompt="Ringkas kas wa",
+                deterministic_fallback="Saldo kas Rp 100,00.",
+                allowed_numbers=[Decimal("100.00")],
+                channel="whatsapp",
+                http_client=client,
+                entity_id="bu_01_fnb",
+            )
+        assert res_web["mode"] == "gemini"
+        assert res_wa["mode"] == "gemini"
+        assert observed_max_tokens.get("web") == 768
+        assert observed_max_tokens.get("other_384") == 384
+
+        with caplog.at_level(logging.WARNING), httpx.Client(transport=httpx.MockTransport(bad_audit_handler)) as client:
+            res_fail = generate_audited_text(
+                conn,
+                COMPANY_ID,
+                prompt="Ringkas kas audit gagal",
+                deterministic_fallback="Saldo kas Rp 100,00.",
+                allowed_numbers=[Decimal("100.00")],
+                channel="web",
+                http_client=client,
+                entity_id="bu_01_fnb",
+                steps=[],
+            )
+        assert res_fail["mode"] == "deterministic"
+        assert res_fail["reason"] == "audit_failed"
+        assert any("audit_failed" in rec.message for rec in caplog.records)
+
+        rows = conn.execute(
+            """
+            SELECT error_code, steps_json
+            FROM llm_trace_logs
+            WHERE company_id = %s AND error_code = 'audit_failed'
+            """,
+            (COMPANY_ID,),
+        ).fetchall()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["error_code"] == "audit_failed"
+        audit_steps = [s for s in row["steps_json"] if s.get("node") == "audit_numbers"]
+        assert len(audit_steps) == 1
+        assert audit_steps[0]["tool_name"] == "security_guard"
+        assert audit_steps[0]["status"] == "error"
+        assert audit_steps[0]["error_code"].startswith("audit_failed:")
+        assert "999.888.777,00" in audit_steps[0]["error_code"]
+        assert "42,5%" in audit_steps[0]["error_code"]
+        assert len(audit_steps[0]["error_code"]) <= 80
+
+
+def test_investigation_graph_preserves_raw_parts_and_logs_audit_step(
+    stage2_adv_env: dict[str, Any],
+) -> None:
+    dsn = stage2_adv_env["dsn"]
+    db = stage2_adv_env["db"]
+    init_langgraph_checkpointer(dsn)
+
+    with transaction(dsn) as conn:
+        op = _make_op(conn, "sig_audit_cfo", list(UNIT_IDS), allow_group=True)
+        rt = ToolRuntimeContext(
+            conn=conn,
+            root=ROOT,
+            db_path=db,
+            operator=op,
+            company_id=COMPANY_ID,
+            entity_id="bu_01_fnb",
+            cycle="monthly",
+            period_id="2026-11",
+            stateless=False,
+        )
+        save_llm_config(
+            conn,
+            COMPANY_ID,
+            {
+                "provider": "gemini",
+                "model_name": "gemini-2.5-flash",
+                "api_key": "AIzaSyStage2SigFake001",
+                "max_daily_calls": 50,
+            },
+            actor="admin_uji",
+        )
+        seen_second_req: dict[str, Any] = {}
+        call_num = 0
+
+        def sig_handler(req: httpx.Request) -> httpx.Response:
+            nonlocal call_num
+            call_num += 1
+            body = json.loads(req.content.decode("utf-8"))
+            if call_num == 1:
+                return httpx.Response(
+                    200,
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {
+                                            "functionCall": {
+                                                "id": "fc_stmt_01",
+                                                "name": "get_financial_statement_summary",
+                                                "args": {"target_entity_id": "bu_01_fnb", "section_key": "Laba_Rugi"},
+                                            },
+                                            "thoughtSignature": "sig_roundtrip_999",
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    },
+                )
+            seen_second_req.update(body)
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "Omzet fiktif Rp 777.666.555,00."}]}}]},
+            )
+
+        with httpx.Client(transport=httpx.MockTransport(sig_handler)) as client:
+            res = run_investigation_graph(
+                rt,
+                question="Ringkas laba rugi kuliner",
+                channel="web",
+                http_client=client,
+                allowed_entities=list(UNIT_IDS),
+            )
+        assert res["llm_mode"] == "deterministic"
+        model_turn = seen_second_req["contents"][1]
+        assert model_turn["role"] == "model"
+        assert model_turn["parts"][0]["thoughtSignature"] == "sig_roundtrip_999"
+        assert model_turn["parts"][0]["functionCall"]["id"] == "fc_stmt_01"
+        tool_turn = seen_second_req["contents"][2]
+        assert tool_turn["role"] == "user"
+        assert tool_turn["parts"][0]["functionResponse"]["id"] == "fc_stmt_01"
+
+        rows = conn.execute(
+            """
+            SELECT error_code, steps_json
+            FROM llm_trace_logs
+            WHERE company_id = %s AND graph_name = 'investigation_graph' AND error_code = 'audit_failed'
+            """,
+            (COMPANY_ID,),
+        ).fetchall()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row["error_code"] == "audit_failed"
+        audit_steps = [s for s in row["steps_json"] if s.get("node") == "audit_numbers"]
+        assert len(audit_steps) == 1
+        assert "777.666.555,00" in audit_steps[0]["error_code"]
+

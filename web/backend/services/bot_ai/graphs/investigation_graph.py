@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -38,11 +39,15 @@ from web.backend.services.bot_ai.llm_provider import (
     generate_audited_text,
 )
 from web.backend.services.bot_ai.observability.tracing import record_llm_trace
+from web.backend.services.bot_ai.prompts import REACT_TOOL_METRIC_HINT
 from web.backend.services.bot_ai.security_guard import (
-    audit_numbers_against_source,
+    audit_numbers_detailed,
+    build_audit_failure_code,
     inspect_user_input,
     sanitize_llm_output,
 )
+
+LOG = logging.getLogger(__name__)
 from web.backend.services.bot_ai.semantic_layer import render_semantic_glossary_prompt
 from web.backend.services.common import digest
 from web.backend.services.findings_analyzer import _format_id_claim_value
@@ -339,6 +344,7 @@ def _react_system_prompt(state: InvestigationState) -> str:
         "Jawab dalam bahasa Indonesia sederhana, baik, formal sesuai EYD, tanpa em-dash, en-dash, atau emoji.",
         "Gunakan alat baca-saja yang tersedia untuk menarik angka aktual dari DuckDB sebelum menyimpulkan.",
         "Dilarang mengarang angka apa pun di luar keluaran alat dan kebijakan yang disahkan.",
+        REACT_TOOL_METRIC_HINT,
         f"Konteks aktif: perusahaan={state['company_id']}, entitas={state['entity_id']}, siklus={state['cycle']}, periode={state['period_id']}.",
         f"Entitas yang diizinkan RBAC: {', '.join(state['allowed_entities']) or state['entity_id']}.",
     ]
@@ -436,6 +442,7 @@ def _build_graph(
                             "role": "assistant",
                             "content": str(res.get("text") or ""),
                             "tool_calls": capped,
+                            "raw_parts": res.get("raw_parts"),
                         },
                     ]
                     return {
@@ -619,8 +626,13 @@ def _build_graph(
                         val_txt = _format_num(row["value_idr"], row["unit"])
                         if row["delta_idr"] is not None:
                             delta_txt = _format_num(row["delta_idr"], row["unit"])
+                            pct_part = (
+                                f" ({_format_num(row['delta_pct'], '%')})"
+                                if row.get("delta_pct") not in (None, "")
+                                else ""
+                            )
                             tool_summaries.append(
-                                f"Pos {row['label']} tercatat {val_txt} dengan selisih {delta_txt}."
+                                f"Pos {row['label']} tercatat {val_txt} dengan selisih {delta_txt}{pct_part}."
                             )
                         else:
                             tool_summaries.append(f"Pos {row['label']} tercatat {val_txt}.")
@@ -762,6 +774,7 @@ def _build_graph(
                                     "entity_id": res["entity_id"],
                                     "liquid_cash_idr": res["liquid_cash_idr"],
                                     "runway_days": res["runway_days"],
+                                    "runway_buffer_days": res["runway_buffer_days"],
                                     "open_ap_idr": res["open_ap_idr"],
                                     "overdue_ap_idr": res["overdue_ap_idr"],
                                 }
@@ -1190,11 +1203,16 @@ def _build_graph(
                 cleaned = sanitize_llm_output(draft_text, channel=channel)
             except ValueError:
                 cleaned = ""
-            if cleaned and audit_numbers_against_source(
-                cleaned,
-                state["collected_numbers"],
-                approved_context_numbers=state["approved_context_numbers"],
-            ):
+            audit_res = (
+                audit_numbers_detailed(
+                    cleaned,
+                    state["collected_numbers"],
+                    approved_context_numbers=state["approved_context_numbers"],
+                )
+                if cleaned
+                else None
+            )
+            if cleaned and audit_res is not None and audit_res.passed:
                 record_llm_trace(
                     rt.conn,
                     company_id=rt.company_id,
@@ -1217,6 +1235,27 @@ def _build_graph(
                     "llm_mode": state["llm_mode"],
                     "audit_status": "verified",
                 }
+            step_err = build_audit_failure_code(
+                audit_res.rejected_tokens if audit_res is not None else ()
+            )
+            LOG.warning(
+                "Audit angka investigasi gagal (%s) entitas=%s kanal=%s",
+                step_err,
+                state["entity_id"],
+                channel,
+            )
+            fail_steps = list(state["trace_steps"])
+            fail_steps.append(
+                {
+                    "step_index": len(fail_steps),
+                    "node": "audit_numbers",
+                    "tool_name": "security_guard",
+                    "entity_id": state["entity_id"],
+                    "latency_ms": 0,
+                    "status": "error",
+                    "error_code": step_err,
+                }
+            )
             record_llm_trace(
                 rt.conn,
                 company_id=rt.company_id,
@@ -1232,7 +1271,7 @@ def _build_graph(
                 fallback_used=True,
                 error_code="audit_failed",
                 source_sha256=state["source_sha256"],
-                steps=state["trace_steps"],
+                steps=fail_steps,
             )
             return {
                 "summary_text": deterministic_summary,

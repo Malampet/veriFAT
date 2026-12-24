@@ -18,7 +18,20 @@ _BASE64_CANDIDATE_RE = re.compile(r"(?<![A-Za-z0-9+/=])([A-Za-z0-9+/]{16,}={0,2}
 _EMOJI_RE = re.compile(
     r"[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF]"
 )
-_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])-?\d+(?:[.,]\d+)*(?:\s*(?:%|persen|hari|juta|jt|miliar|m|rb|ribu))?", re.IGNORECASE)
+_NUMBER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])-?\d+(?:[.,]\d+)*(?:\s*(?:%|persen|hari|juta|jt|miliar|m|rb|ribu)(?![A-Za-z]))?",
+    re.IGNORECASE,
+)
+_REGULATION_CODE_RE = re.compile(
+    r"(?i)\b(?:PMK|KMK|UU|PP|PER|SE|PSAK|PPh|PPN)[\s-]*\d+(?:/\d+)?\b"
+)
+_HYPHEN_CODE_RE = re.compile(r"[A-Za-z]{2,}(?:-[A-Za-z0-9]+)+")
+_AGING_RANGE_RE = re.compile(r"(?i)\b(?:0-30|31-60|61-90|91-120|121-180)\s*hari\b")
+_CURRENCY_PREFIX_RE = re.compile(r"(?i)\b(?:rp|idr)\.?\s*$")
+_ALLOWED_AGING_BUCKETS = frozenset(
+    {Decimal(45), Decimal(60), Decimal(61), Decimal(90), Decimal(120), Decimal(180), Decimal(365)}
+)
+_ALLOWED_PERCENT_BENCHMARKS = frozenset({Decimal(50), Decimal(100)})
 
 _HOMOGLYPH_MAP = str.maketrans(
     {
@@ -104,6 +117,12 @@ class SecurityVerdict:
     category: str
     reason: str
     normalized_text: str
+
+
+@dataclass(frozen=True)
+class NumberAuditResult:
+    passed: bool
+    rejected_tokens: tuple[str, ...]
 
 
 def normalize_for_inspection(text: str) -> str:
@@ -242,22 +261,73 @@ def _parse_text_number(token: str) -> Decimal | None:
         return None
 
 
-def audit_numbers_against_source(
+def _scrub_non_metric_tokens(text: str) -> str:
+    # Hapus kode regulasi, kode alfanumerik, dan rentang umur hanya untuk kebutuhan audit angka.
+    cleaned = _REGULATION_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    cleaned = _HYPHEN_CODE_RE.sub(lambda m: " " * len(m.group(0)), cleaned)
+    return _AGING_RANGE_RE.sub(lambda m: " " * len(m.group(0)), cleaned)
+
+
+def _is_contextual_benchmark(token: str, prefix: str, parsed: Decimal) -> bool:
+    if _CURRENCY_PREFIX_RE.search(prefix):
+        return False
+    lower_tok = token.strip().lower()
+    if lower_tok.endswith("hari") and parsed in _ALLOWED_AGING_BUCKETS:
+        return True
+    return (
+        lower_tok.endswith(("%", "persen"))
+        and parsed in _ALLOWED_PERCENT_BENCHMARKS
+    )
+
+
+def build_audit_failure_code(rejected_tokens: tuple[str, ...]) -> str:
+    """Menyusun kode galat ringkas dan bebas PII untuk pelacakan kegagalan audit angka."""
+    if not rejected_tokens:
+        return "audit_failed"
+    joined = ",".join(str(tok).strip() for tok in rejected_tokens if str(tok).strip())
+    if not joined or find_pii_violations(joined):
+        return "audit_failed"
+    return f"audit_failed:{joined}"[:80]
+
+
+def audit_numbers_detailed(
     text: str,
     source_numbers: Iterable[Decimal | str | int | float],
     approved_context_numbers: Iterable[Decimal | str | int | float] | None = None,
-) -> bool:
-    """Memastikan seluruh angka yang disebut pada narasi LLM cocok dengan angka sumber terverifikasi atau kebijakan disahkan."""
+) -> NumberAuditResult:
+    """Memeriksa kesesuaian seluruh angka narasi terhadap sumber terverifikasi dan mengembalikan token yang ditolak."""
     allowed = _canonical_number_tokens(source_numbers)
     if approved_context_numbers is not None:
         allowed.update(_canonical_number_tokens(approved_context_numbers))
     # Izinkan angka tanggal/tahun/penomoran dasar (1-31, 2020-2035, 14 hari).
     allowed.update(Decimal(n).normalize() for n in range(32))
     allowed.update(Decimal(y).normalize() for y in range(2020, 2036))
-    for match in _NUMBER_RE.finditer(text or ""):
-        parsed = _parse_text_number(match.group(0))
+
+    scrubbed = _scrub_non_metric_tokens(text or "")
+    rejected: list[str] = []
+    for match in _NUMBER_RE.finditer(scrubbed):
+        token = match.group(0).strip()
+        parsed = _parse_text_number(token)
         if parsed is None:
             continue
-        if parsed not in allowed and abs(parsed) not in allowed:
-            return False
-    return True
+        if parsed in allowed or abs(parsed) in allowed:
+            continue
+        prefix = scrubbed[max(0, match.start() - 8) : match.start()]
+        if _is_contextual_benchmark(token, prefix, parsed):
+            continue
+        if token not in rejected:
+            rejected.append(token)
+    return NumberAuditResult(passed=not rejected, rejected_tokens=tuple(rejected))
+
+
+def audit_numbers_against_source(
+    text: str,
+    source_numbers: Iterable[Decimal | str | int | float],
+    approved_context_numbers: Iterable[Decimal | str | int | float] | None = None,
+) -> bool:
+    """Memastikan seluruh angka yang disebut pada narasi LLM cocok dengan angka sumber terverifikasi atau kebijakan disahkan."""
+    return audit_numbers_detailed(
+        text,
+        source_numbers,
+        approved_context_numbers=approved_context_numbers,
+    ).passed

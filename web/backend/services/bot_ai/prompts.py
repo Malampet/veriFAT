@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from web.backend.services.bot_ai.security_guard import SYSTEM_CANARY_TOKEN
 
+REACT_TOOL_METRIC_HINT = (
+    "Gunakan alat compute_financial_metrics apabila membutuhkan selisih, "
+    "pertumbuhan, atau rasio baru di luar angka yang tersedia pada alat sumber."
+)
+
 
 def build_base_system_prompt(
     *,
