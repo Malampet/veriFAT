@@ -27,7 +27,7 @@ VALID_NOTE_TYPES: tuple[str, ...] = (
 
 _UNSET: Any = object()
 WEB_THREAD_STATE_KEY = "web:__thread__"
-MAX_WEB_SUMMARY_CHARS = 220
+MAX_WEB_SUMMARY_CHARS = 360
 
 
 def _iso(value: Any) -> str:

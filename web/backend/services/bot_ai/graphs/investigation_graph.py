@@ -36,6 +36,9 @@ from web.backend.services.bot_ai.graphs.tools import (
     get_variance_findings,
     search_company_knowledge,
 )
+from web.backend.services.bot_ai.landscape_snapshot import (
+    build_company_landscape_snapshot,
+)
 from web.backend.services.bot_ai.llm_provider import (
     call_llm_with_tools,
     generate_audited_text,
@@ -424,6 +427,7 @@ def _react_system_prompt(
     *,
     entity_map_line: str = "",
     readiness_line: str = "",
+    landscape_line: str = "",
 ) -> str:
     parts = [
         "Anda adalah analis keuangan veriFAT.",
@@ -439,7 +443,10 @@ def _react_system_prompt(
         parts.append(entity_map_line)
     if readiness_line:
         parts.append(readiness_line)
-    if state["conversation_summary"]:
+    if landscape_line:
+        parts.append(landscape_line)
+    has_web_multiturn = state.get("channel") == "web" and bool(state.get("recent_turns"))
+    if state["conversation_summary"] and not has_web_multiturn:
         parts.append(
             "Ringkasan percakapan sebelumnya (gunakan untuk rujukan lintas unit/periode):\n"
             + state["conversation_summary"]
@@ -466,7 +473,7 @@ def _build_graph(
     http_client: Any = None,
     entity_aliases: list[tuple[str, str]] | None = None,
 ):
-    prompt_ctx_cache: dict[str, str] = {"entity_map": "", "readiness": ""}
+    prompt_ctx_cache: dict[str, str] = {"entity_map": "", "readiness": "", "landscape": ""}
 
     def intake_guard(state: InvestigationState) -> dict[str, Any]:
         question = state["question"].strip()
@@ -498,19 +505,73 @@ def _build_graph(
         prompt_ctx_cache["readiness"] = readiness_line
 
         collected_init = list(state["collected_numbers"])
+        sha_parts_init = list(state["sha_parts"])
+        citations_init = list(state["citations"])
+        source_sha_init = state["source_sha256"]
         if state["channel"] == "web" and normalized_q:
             for num_str in _extract_web_scenario_numbers(normalized_q):
                 _append_unique(collected_init, num_str)
 
+        if state["channel"] == "web":
+            try:
+                snapshot = build_company_landscape_snapshot(
+                    rt,
+                    allowed_entities=state["allowed_entities"],
+                )
+            except Exception:  # noqa: BLE001 - snapshot bersifat pengaya konteks aman
+                snapshot = None
+            if snapshot is not None and snapshot.text:
+                prompt_ctx_cache["landscape"] = snapshot.text
+                for num_str in snapshot.allowed_numbers:
+                    _append_unique(collected_init, num_str)
+                sha_parts_init.append(["landscape_snapshot", snapshot.source_sha256])
+                citations_init.append(
+                    {
+                        "tool": "landscape_snapshot",
+                        "entity_id": state["entity_id"],
+                        "period_id": state["period_id"],
+                        "label": "Lanskap Keuangan Perusahaan",
+                        "source_sha256": snapshot.source_sha256,
+                    }
+                )
+                source_sha_init = digest(
+                    {
+                        "company_id": state["company_id"],
+                        "entity_id": state["entity_id"],
+                        "cycle": state["cycle"],
+                        "period_id": state["period_id"],
+                        "tools": sorted(tuple(p) for p in sha_parts_init),
+                    }
+                )
+
         user_prompt = normalized_q or "Telusuri penyebab varians keuangan utama."
+        messages_init: list[dict[str, Any]] = []
+        if state["channel"] == "web" and state["recent_turns"]:
+            for turn in state["recent_turns"][-3:]:
+                ent = str(turn.get("entity_id") or state["entity_id"])
+                per = str(turn.get("period_id") or state["period_id"])
+                user_q = str(turn.get("user_intent_summary") or "").strip()
+                asst_a = str(turn.get("assistant_conclusion_summary") or "").strip()
+                if user_q:
+                    messages_init.append({"role": "user", "content": f"[{ent} | {per}] {user_q}"})
+                elif asst_a:
+                    messages_init.append(
+                        {"role": "user", "content": f"[{ent} | {per}] Ringkasan giliran sebelumnya."}
+                    )
+                if asst_a:
+                    messages_init.append({"role": "assistant", "content": asst_a})
+        messages_init.append({"role": "user", "content": user_prompt})
 
         return {
             "question": normalized_q,
             "blocked": False,
             "security_category": "ok",
-            "agent_messages": [{"role": "user", "content": user_prompt}],
+            "agent_messages": messages_init,
             "entities_analyzed": [state["entity_id"]],
             "collected_numbers": collected_init,
+            "sha_parts": sha_parts_init,
+            "citations": citations_init,
+            "source_sha256": source_sha_init,
         }
 
     def agent_decide(state: InvestigationState) -> dict[str, Any]:
@@ -525,6 +586,7 @@ def _build_graph(
                     state,
                     entity_map_line=prompt_ctx_cache["entity_map"],
                     readiness_line=prompt_ctx_cache["readiness"],
+                    landscape_line=prompt_ctx_cache["landscape"],
                 ),
                 messages=list(state["agent_messages"]),
                 tools=list(TOOL_CATALOG),
@@ -564,7 +626,11 @@ def _build_graph(
                     "completion_tokens_est": int(res.get("completion_tokens_est") or 0),
                     "fallback_used": bool(res.get("fallback_used")),
                 }
-                if text and state["tools_called"]:
+                has_grounding = bool(state["tools_called"]) or bool(prompt_ctx_cache.get("landscape"))
+                if text and (
+                    state["tools_called"]
+                    or (state["channel"] == "web" and not state["stateless"] and has_grounding)
+                ):
                     return {
                         "pending_tool_calls": [],
                         "draft_llm_text": text,
@@ -1323,6 +1389,7 @@ def _build_graph(
                     state,
                     entity_map_line=prompt_ctx_cache["entity_map"],
                     readiness_line=prompt_ctx_cache["readiness"],
+                    landscape_line=prompt_ctx_cache["landscape"],
                 ),
                 messages=[
                     *state["agent_messages"],
@@ -1397,7 +1464,8 @@ def _build_graph(
                     "llm_mode": draft_mode,
                     "audit_status": "verified",
                 }
-            if cleaned and audit_res is not None and channel == "web" and bool(state["tools_called"]):
+            has_grounding = bool(state["tools_called"]) or bool(prompt_ctx_cache.get("landscape"))
+            if cleaned and audit_res is not None and channel == "web" and has_grounding:
                 soft_err = build_audit_failure_code(audit_res.rejected_tokens).replace(
                     "audit_failed", "audit_soft_flagged", 1
                 )[:80]
@@ -1536,7 +1604,10 @@ def _build_graph(
             channel=channel,
             http_client=http_client,
             steps=state["trace_steps"],
-            soft_flag_unverified=(channel == "web" and bool(state["tools_called"])),
+            soft_flag_unverified=(
+                channel == "web"
+                and (bool(state["tools_called"]) or bool(prompt_ctx_cache.get("landscape")))
+            ),
         )
         if llm_res.get("reason") == "configured_deterministic" and not state["stateless"]:
             record_llm_trace(

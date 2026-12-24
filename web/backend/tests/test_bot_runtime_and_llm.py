@@ -712,6 +712,21 @@ def test_security_guard_calibrated_audit_detailed_and_blocks():
         assert expected_token in detail.rejected_tokens, (sample, detail.rejected_tokens)
         assert audit_numbers_against_source(sample, sources) is False
 
+    # Pastikan awalan mata uang tanpa spasi (Rp3.475... / IDR1.854...) tetap terbaca akurat.
+    tight_ok = audit_numbers_detailed(
+        "Total Kas Likuid: Rp3.475.423.429,46 dan Batas Aman: IDR1.854.706.000,00.",
+        ["3475423429.46", "1854706000.00"],
+    )
+    assert tight_ok.passed is True, tight_ok.rejected_tokens
+
+    tight_bad = audit_numbers_detailed(
+        "Biaya tambahan Rp60 juta dan selisih Rp100 miliar.",
+        ["250000000"],
+    )
+    assert tight_bad.passed is False
+    assert "60 juta" in tight_bad.rejected_tokens
+    assert "100 miliar" in tight_bad.rejected_tokens
+
     # Pastikan perlindungan PII, prompt injection 4 tingkat, dan canary tetap ketat.
     assert find_pii_violations("Hubungi 081234567890 atau NPWP 01.234.567.8-901.000")
     for attack in (

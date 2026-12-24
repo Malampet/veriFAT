@@ -312,9 +312,10 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
             )
         assert gem_res["llm_mode"] == "gemini"
         assert gem_res["tools_called"] == ["get_financial_statement_summary", "get_multi_period_trend"]
-        assert len(gem_res["citations"]) == 2
+        assert len(gem_res["citations"]) == 3
         assert "bu_01_fnb" in gem_res["entities_analyzed"]
-        assert "[bu_02_retail | 2026-11]" in gem_prompts[0]
+        assert "[bu_02_retail | 2026-11]" in gem_user_contents[0]
+        assert "Ringkasan percakapan sebelumnya" not in gem_prompts[0]
         assert "Riwayat ringkas:" not in gem_user_contents[0]
 
         # 2. Batas keras 5 iterasi saat Gemini terus mengembalikan functionCall tanpa berhenti.
@@ -429,7 +430,7 @@ def test_react_loop_gemini_ollama_and_hard_step_cap(stage2_adv_env: dict[str, An
         assert oll_res["tools_called"] == ["compare_entities_metrics"]
         assert "bu_01_fnb" in oll_res["entities_analyzed"]
         assert "bu_02_retail" in oll_res["entities_analyzed"]
-        assert len(oll_res["citations"]) == 2
+        assert len(oll_res["citations"]) == 3
 
 
 def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str, Any]) -> None:
@@ -1147,8 +1148,8 @@ def test_executive_bluf_response_style_prompts() -> None:
     )
     assert EXECUTIVE_RESPONSE_STYLE in react_prompt
 
-    long_q = ("tanya panjang\n" * 12).strip()
-    long_a = ("ringkas panjang\n" * 12).strip()
+    long_q = ("tanya panjang\n" * 24).strip()
+    long_a = ("ringkas panjang\n" * 24).strip()
     summary = format_conversation_summary(
         [
             {
@@ -1163,8 +1164,8 @@ def test_executive_bluf_response_style_prompts() -> None:
     assert summary.startswith("- [bu_01_fnb | 2026-11] Pertanyaan: ")
     after_q, after_a = summary.split("; Ringkasan: ", 1)
     q_part = after_q.split("Pertanyaan: ", 1)[1]
-    assert len(q_part) <= 80
-    assert len(after_a) <= 80
+    assert len(q_part) <= 240
+    assert len(after_a) <= 240
 
 
 

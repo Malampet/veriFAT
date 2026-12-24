@@ -34,6 +34,8 @@ from web.backend.services.bot_ai.memory.store import (
 )
 from web.backend.services.bot_ai.report_formatter import resolve_available_periods
 from web.backend.services.bot_ai.security_guard import (
+    ESTIMATE_FOOTNOTE,
+    ESTIMATE_FOOTNOTE_MARKER,
     inspect_user_input,
     sanitize_llm_output,
 )
@@ -1461,7 +1463,16 @@ def handle_incoming_message(
         if not stateless and not inv_res["blocked"]:
             if channel == "web":
                 topic_label = ", ".join(inv_res["tools_called"][:2]) or "investigasi_keuangan"
-                conclusion = str(inv_res["summary_text"] or "").replace("\n", " ")[:220]
+                raw_conclusion = str(inv_res["summary_text"] or "").replace(ESTIMATE_FOOTNOTE, "")
+                if ESTIMATE_FOOTNOTE_MARKER in raw_conclusion:
+                    raw_conclusion = raw_conclusion.split(ESTIMATE_FOOTNOTE_MARKER, 1)[0]
+                    raw_conclusion = re.sub(
+                        r"\s*Catatan:\s*Angka proyeksi.*$",
+                        "",
+                        raw_conclusion,
+                        flags=re.DOTALL,
+                    )
+                conclusion = re.sub(r"\s+", " ", raw_conclusion).strip()[:320]
                 inv_turns_count = append_web_conversation_turn(
                     conn,
                     operator.user_id,

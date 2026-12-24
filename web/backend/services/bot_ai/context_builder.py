@@ -104,10 +104,10 @@ def format_conversation_summary(recent_turns: list[dict[str, Any]]) -> str:
         per = str(item.get("period_id") or "n.a.")
         user_sum = re.sub(
             r"\s+", " ", str(item.get("user_intent_summary") or item.get("topic") or "")
-        ).strip()[:80]
+        ).strip()[:240]
         asst_sum = re.sub(
             r"\s+", " ", str(item.get("assistant_conclusion_summary") or "")
-        ).strip()[:80]
+        ).strip()[:240]
         parts: list[str] = []
         if user_sum:
             parts.append(f"Pertanyaan: {user_sum}")

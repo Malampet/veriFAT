@@ -267,8 +267,9 @@ def _parse_text_number(token: str) -> Decimal | None:
 
 
 def _scrub_non_metric_tokens(text: str) -> str:
-    # Hapus kode regulasi, kode alfanumerik, dan rentang umur hanya untuk kebutuhan audit angka.
-    cleaned = _REGULATION_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    # Pisahkan awalan mata uang yang menempel dengan angka, lalu hapus kode non-nominal khusus audit.
+    cleaned = re.sub(r"(?i)\b(rp|idr)\.?(?=\d)", r"\1 ", text)
+    cleaned = _REGULATION_CODE_RE.sub(lambda m: " " * len(m.group(0)), cleaned)
     cleaned = _HYPHEN_CODE_RE.sub(lambda m: " " * len(m.group(0)), cleaned)
     return _AGING_RANGE_RE.sub(lambda m: " " * len(m.group(0)), cleaned)
 
