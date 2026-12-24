@@ -1103,3 +1103,43 @@ def test_arah_a_whatsapp_pii_canary_hard_block_and_max_steps_synthesis(
         assert "Untuk angka pembukuan resmi, tetap rujuk tabel Laporan Resmi." in soft_out["text"]
 
 
+def test_executive_bluf_response_style_prompts() -> None:
+    import re
+
+    from web.backend.services.bot_ai.graphs.investigation_graph import (
+        _react_system_prompt,
+    )
+    from web.backend.services.bot_ai.prompts import (
+        EXECUTIVE_RESPONSE_STYLE,
+        build_base_system_prompt,
+    )
+
+    emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\U0001F1E6-\U0001F1FF]")
+    assert "\u2014" not in EXECUTIVE_RESPONSE_STYLE
+    assert "\u2013" not in EXECUTIVE_RESPONSE_STYLE
+    assert emoji_re.search(EXECUTIVE_RESPONSE_STYLE) is None
+    lower = EXECUTIVE_RESPONSE_STYLE.lower()
+    assert "kalimat pertama" in lower
+    assert "3 sampai 4 butir" in lower
+    assert "60 sampai 120 kata" in lower
+    assert "tanpa kalimat pembuka klise" in lower
+    assert "tanpa paragraf penutup" in lower
+
+    base_prompt = build_base_system_prompt()
+    assert EXECUTIVE_RESPONSE_STYLE in base_prompt
+
+    react_prompt = _react_system_prompt(
+        {  # type: ignore[typeddict-item]
+            "company_id": COMPANY_ID,
+            "entity_id": "bu_01_fnb",
+            "cycle": "monthly",
+            "period_id": "2026-11",
+            "allowed_entities": ["bu_01_fnb"],
+            "conversation_summary": "",
+            "question": "Bagaimana kondisi kas?",
+        }
+    )
+    assert EXECUTIVE_RESPONSE_STYLE in react_prompt
+
+
+

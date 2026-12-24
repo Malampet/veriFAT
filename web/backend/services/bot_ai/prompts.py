@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from web.backend.services.bot_ai.security_guard import SYSTEM_CANARY_TOKEN
 
+EXECUTIVE_RESPONSE_STYLE = (
+    "Gaya jawaban bawaan: singkat, padat, jelas, dan langsung ke inti. "
+    "Mulai kalimat pertama dengan kesimpulan atau status tegas tanpa kalimat pembuka klise "
+    "(seperti Berdasarkan data keuangan atau Berikut adalah rincian). "
+    "Sajikan maksimal 3 sampai 4 butir angka kunci yang langsung relevan dengan pertanyaan, "
+    "tanpa subjudul berulang dan tanpa paragraf penutup yang mengulang kesimpulan. "
+    "Tambahkan maksimal 1 kalimat saran singkat bila relevan. "
+    "Target panjang 60 sampai 120 kata; uraikan lebih panjang hanya jika pengguna secara eksplisit "
+    "meminta detail, rinci, lengkap, atau penjelasan bertahap."
+)
 REACT_TOOL_METRIC_HINT = (
     "Gunakan alat compute_financial_metrics apabila membutuhkan selisih, "
     "pertumbuhan, atau rasio baru di luar angka yang tersedia pada alat sumber."
@@ -25,7 +35,8 @@ def build_base_system_prompt(
             "tanpa tanda pisah panjang em-dash, tanpa en-dash, tanpa emoji, dan tanpa karakter pipa. "
             "Dilarang keras mengarang angka baru; gunakan hanya angka persis yang tersedia pada fakta masukan "
             "atau konteks kebijakan resmi yang disahkan."
-        )
+        ),
+        EXECUTIVE_RESPONSE_STYLE,
     ]
     if extra_instruction.strip():
         parts.append(extra_instruction.strip())

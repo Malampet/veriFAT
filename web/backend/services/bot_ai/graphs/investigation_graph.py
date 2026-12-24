@@ -41,7 +41,10 @@ from web.backend.services.bot_ai.llm_provider import (
     generate_audited_text,
 )
 from web.backend.services.bot_ai.observability.tracing import record_llm_trace
-from web.backend.services.bot_ai.prompts import REACT_TOOL_METRIC_HINT
+from web.backend.services.bot_ai.prompts import (
+    EXECUTIVE_RESPONSE_STYLE,
+    REACT_TOOL_METRIC_HINT,
+)
 from web.backend.services.bot_ai.security_guard import (
     apply_estimate_footnote,
     audit_numbers_detailed,
@@ -427,6 +430,7 @@ def _react_system_prompt(
         "Jawab dalam bahasa Indonesia sederhana, baik, formal sesuai EYD, tanpa em-dash, en-dash, atau emoji.",
         "Gunakan alat baca-saja yang tersedia untuk menarik angka aktual dari DuckDB sebelum menyimpulkan.",
         "Dilarang mengarang angka apa pun di luar keluaran alat dan kebijakan yang disahkan.",
+        EXECUTIVE_RESPONSE_STYLE,
         REACT_TOOL_METRIC_HINT,
         f"Konteks aktif: perusahaan={state['company_id']}, entitas={state['entity_id']}, siklus={state['cycle']}, periode={state['period_id']}.",
         f"Entitas yang diizinkan RBAC: {', '.join(state['allowed_entities']) or state['entity_id']}.",
@@ -1327,9 +1331,12 @@ def _build_graph(
                     {
                         "role": "user",
                         "content": (
-                            "Batas pemanggilan alat tercapai. Susun jawaban akhir yang ringkas, jelas, "
-                            "formal sesuai EYD, dan langsung menjawab pertanyaan pengguna berdasarkan "
-                            "seluruh data alat di atas."
+                            "Batas pemanggilan alat tercapai. Susun jawaban akhir formal sesuai EYD "
+                            "berdasarkan seluruh data alat di atas dengan gaya BLUF singkat: mulai "
+                            "kalimat pertama langsung dengan kesimpulan atau status tegas tanpa basa-basi "
+                            "pembuka maupun penutup, sajikan maksimal 3 sampai 4 butir angka kunci yang "
+                            "relevan, tambahkan maksimal 1 kalimat saran bila perlu, dan jaga panjang "
+                            "sekitar 60 sampai 120 kata (kecuali pengguna meminta detail atau rinci)."
                         ),
                     },
                 ],
