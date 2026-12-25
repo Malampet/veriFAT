@@ -850,14 +850,6 @@ function bindTrendsDrawerEvents(
   });
 }
 
-function syncHeaderTieOutBadge(data: TrendsEarningsSupplementResponse | null): void {
-  if (!data) return;
-  const host = document.querySelector(".tonal-band .ctx-right");
-  if (!host) return;
-  const tie = data.tie_out;
-  host.innerHTML = `<span class="badge ${tie.is_balanced ? "is-ok" : "is-warn"} tabular">Rekonsiliasi ${tie.passed_count}/${tie.total_count}${tie.is_balanced ? " Cocok (Rp 0)" : ""}</span>`;
-}
-
 export function syncTrendsRangeButtons(range: TrendsRangeMonths): void {
   document.querySelectorAll<HTMLButtonElement>("[data-trends-range]").forEach((btn) => {
     const val = Number(btn.dataset.trendsRange);
@@ -877,7 +869,6 @@ export function syncTrendsViewDom(state: AppState, handlers: TrendsHandlers): bo
     return true;
   }
   renderTrendsView(slot, state, handlers);
-  syncHeaderTieOutBadge(state.trendsData);
   return true;
 }
 

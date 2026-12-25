@@ -432,15 +432,12 @@ export function renderAppShell(
 
   const tieChecks = state.workspace?.report.checks ?? [];
   const passedCount = tieChecks.filter((c) => c.passed).length;
-  const trendsTie = state.trendsData?.tie_out;
   const statusChipHtml = isMonitoring
     ? `<span class="badge is-ok">Rentang aktif: ${esc(fmtDateId(state.monStartDate))} s.d. ${esc(fmtDateId(state.monEndDate))}</span>`
     : isPlanning
       ? `<span class="badge is-ok">FY ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bulanan"}</span>`
       : isTrends
-        ? trendsTie
-          ? `<span class="badge ${trendsTie.is_balanced ? "is-ok" : "is-warn"} tabular">Rekonsiliasi ${trendsTie.passed_count}/${trendsTie.total_count}${trendsTie.is_balanced ? " Cocok (Rp 0)" : ""}</span>`
-          : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`
+        ? ""
         : tieChecks.length > 0
           ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
           : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
@@ -511,7 +508,7 @@ export function renderAppShell(
           <label for="ctx-period">${isTrends ? "Periode Akhir" : "Periode"}</label>
           <select id="ctx-period">${periodOptions}</select>
         </div>
-        <div class="ctx-right">${statusChipHtml}</div>
+        ${isTrends ? "" : `<div class="ctx-right">${statusChipHtml}</div>`}
       </div>
     `;
 

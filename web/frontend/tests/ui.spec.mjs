@@ -3296,6 +3296,29 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       };
     `);
     assert.deepEqual(trendsMainCheck, { titleOk: true, metricsOk: true, hasMix: true, hasBridge: true, copyOk: true }, "Halaman Tren Kinerja wajib menampilkan 4 metrik, grafik rincian, 3 dasar pembanding, dan diksi formal EYD");
+    const trendsHeaderCheck = await cdp.evalJS(`
+      const band = document.querySelector(".tonal-band");
+      const fields = Array.from(band?.querySelectorAll(".ctx-controls .field") || []);
+      const rects = fields.map((f) => f.getBoundingClientRect());
+      const bottoms = rects.map((r) => Math.round(r.bottom));
+      const labels = fields.map((f) => (f.querySelector(".field-label, label")?.textContent || "").trim());
+      return {
+        noCtxRight: band?.querySelector(".ctx-right") === null,
+        noRekonText: !(band?.textContent || "").includes("Rekonsiliasi"),
+        labels,
+        oneRow: bottoms.length === 3 && Math.max(...bottoms) - Math.min(...bottoms) <= 4,
+      };
+    `);
+    assert.deepEqual(
+      trendsHeaderCheck,
+      {
+        noCtxRight: true,
+        noRekonText: true,
+        labels: ["Siklus Laporan", "Rentang Periode", "Periode Akhir"],
+        oneRow: true,
+      },
+      `Header Tren Kinerja wajib tanpa lencana Rekonsiliasi dan 3 kontrol sejajar 1 baris: ${JSON.stringify(trendsHeaderCheck)}`,
+    );
     await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
     await waitMs(220);
     // Uji pemilih 16 pos keuangan (#trends-metric-more): total_assets & cash tersinkron dua arah dengan 4 tombol cepat
