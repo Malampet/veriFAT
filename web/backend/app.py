@@ -27,6 +27,7 @@ from web.backend.api.routes_notifications import router as notifications_router
 from web.backend.api.routes_planning import router as planning_router
 from web.backend.api.routes_publications import router as publications_router
 from web.backend.api.routes_sources import router as sources_router
+from web.backend.api.routes_trends import router as trends_router
 from web.backend.api.routes_workspace import entity_context_router
 from web.backend.api.routes_workspace import router as workspace_router
 from web.backend.db import (
@@ -218,6 +219,7 @@ def create_app(
     app.include_router(publications_router)
     app.include_router(planning_router)
     app.include_router(sources_router)
+    app.include_router(trends_router)
 
     dist_dir = Path(__file__).resolve().parents[1] / "frontend" / "dist"
     if dist_dir.is_dir():
@@ -225,10 +227,16 @@ def create_app(
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
-        @app.get("/{full_path:path}", include_in_schema=False)
-        def spa_entry(full_path: str):
+        @app.api_route(
+            "/{full_path:path}",
+            methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            include_in_schema=False,
+        )
+        def spa_entry(full_path: str, request: Request):
             if full_path.startswith("api/"):
                 return JSONResponse({"detail": "Rute API tidak ditemukan."}, status_code=404)
+            if request.method != "GET":
+                return JSONResponse({"detail": "Metode tidak diizinkan."}, status_code=405)
             candidate = (dist_dir / full_path).resolve()
             if full_path and candidate.is_relative_to(dist_dir.resolve()) and candidate.is_file():
                 return FileResponse(candidate)

@@ -743,7 +743,6 @@ class AssistantChatRequest(StrictModel):
     entity_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
     cycle: Literal["monthly", "quarterly", "annual"]
     period_id: PeriodId
-    reset_thread: bool = False
 
 
 class AnalysisInvestigateRequest(StrictModel):

@@ -35,6 +35,8 @@ tags:
     description: Pintu masuk runtime verifat-bot WhatsApp terikat RBAC akun PostgreSQL, pagar llm-security, dan dual-provider LLM.
   - name: Approvals
     description: Alur persetujuan manusia dua kanal (web dan WhatsApp) berbasis tiket APR dan pemisahan pengaju-penyetuju.
+  - name: Trends
+    description: Halaman Tren Perubahan (Opsi 3 Earnings Supplement) dengan dekomposisi segmen, jembatan pendorong, Neraca 3 Periode, dan ekspor Excel.
   - name: Sistem
     description: Pemeriksaan kesehatan layanan PostgreSQL, DuckDB, dan gateway WhatsApp veriFAT-bot.
 
@@ -1503,22 +1505,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorDetailResponse"
 
-  /assistant/thread/reset:
-    post:
-      tags: [Bot]
-      summary: Hapus ringkasan memori percakapan asisten keuangan web untuk pengguna aktif
-      responses:
-        "200":
-          description: Riwayat ringkasan percakapan kanal web berhasil direset.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AssistantThreadResetResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
   /analysis/investigate:
     post:
       tags: [Bot]
@@ -2293,6 +2279,131 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /trends/earnings-supplement:
+    get:
+      tags: [Trends]
+      summary: Ambil Suplemen Tren Perubahan lintas periode (Opsi 3) berbasis Decimal DuckDB
+      parameters:
+        - name: company_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: cycle
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [monthly, quarterly, annual]
+            default: monthly
+        - name: period_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: range_months
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [3, 6, 12]
+            default: 6
+        - name: metric
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [revenue, ebitda, ebit, ocf]
+            default: revenue
+        - name: bridge_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [span, mom, budget]
+            default: span
+      responses:
+        "200":
+          description: Suplemen tren kinerja segmen, jembatan pendorong maksimal 5 faktor, Neraca 3 Periode, indikator likuiditas, dan tabel pendukung.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrendsEarningsSupplementResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+
+  /trends/earnings-supplement.xlsx:
+    get:
+      tags: [Trends]
+      summary: Unduh buku kerja Excel (.xlsx) 4 lembar untuk Suplemen Tren Perubahan
+      parameters:
+        - name: company_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: entity_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: cycle
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [monthly, quarterly, annual]
+            default: monthly
+        - name: period_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: range_months
+          in: query
+          required: false
+          schema:
+            type: integer
+            enum: [3, 6, 12]
+            default: 6
+        - name: metric
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [revenue, ebitda, ebit, ocf]
+            default: revenue
+        - name: bridge_mode
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [span, mom, budget]
+            default: span
+      responses:
+        "200":
+          description: Berkas Excel (.xlsx) 4 lembar suplemen tren perubahan.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
 
 components:
   securitySchemes:
@@ -5577,9 +5688,6 @@ components:
           enum: [monthly, quarterly, annual]
         period_id:
           type: string
-        reset_thread:
-          type: boolean
-          default: false
 
     InvestigationCitationItem:
       type: object
@@ -5595,16 +5703,6 @@ components:
           type: string
         source_sha256:
           type: [string, "null"]
-
-    AssistantThreadResetResponse:
-      type: object
-      required: [reset, channel]
-      properties:
-        reset:
-          type: boolean
-        channel:
-          type: string
-          enum: [web]
 
     AssistantChatResponse:
       type: object
@@ -6016,3 +6114,310 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SemanticMetricItem"
+
+    TrendsTieOut:
+      type: object
+      required: [passed_count, total_count, is_balanced, diff_idr]
+      properties:
+        passed_count:
+          type: integer
+        total_count:
+          type: integer
+        is_balanced:
+          type: boolean
+        diff_idr:
+          type: string
+
+    TrendsSegmentItem:
+      type: object
+      required:
+        - key
+        - label
+        - tag
+        - entity_id
+        - drilldown_account_key
+        - values_idr
+        - share_latest_pct
+        - overhead_ratio_pct
+        - prior_change_pct
+        - yoy_change_pct
+        - span_change_pct
+        - is_elimination
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        tag:
+          type: string
+        entity_id:
+          type: string
+        drilldown_account_key:
+          type: string
+        values_idr:
+          type: array
+          items:
+            type: string
+        share_latest_pct:
+          type: [string, "null"]
+        overhead_ratio_pct:
+          type: [string, "null"]
+        prior_change_pct:
+          type: [string, "null"]
+        yoy_change_pct:
+          type: [string, "null"]
+        span_change_pct:
+          type: [string, "null"]
+        is_elimination:
+          type: boolean
+
+    TrendsTotalsRow:
+      type: object
+      required:
+        - label
+        - values_idr
+        - overhead_ratio_pct
+        - prior_change_pct
+        - yoy_change_pct
+        - span_change_pct
+      properties:
+        label:
+          type: string
+        values_idr:
+          type: array
+          items:
+            type: string
+        overhead_ratio_pct:
+          type: [string, "null"]
+        prior_change_pct:
+          type: [string, "null"]
+        yoy_change_pct:
+          type: [string, "null"]
+        span_change_pct:
+          type: [string, "null"]
+
+    TrendsBridgeFactor:
+      type: object
+      required: [key, label, delta_idr, detail, entity_id, drilldown_account_key, is_other]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        delta_idr:
+          type: string
+        detail:
+          type: string
+        entity_id:
+          type: string
+        drilldown_account_key:
+          type: string
+        is_other:
+          type: boolean
+
+    TrendsBridge:
+      type: object
+      required:
+        - start_label
+        - end_label
+        - start_idr
+        - end_idr
+        - net_delta_idr
+        - tie_out_diff_idr
+        - available
+        - unavailable_reason
+        - factors
+      properties:
+        start_label:
+          type: string
+        end_label:
+          type: string
+        start_idr:
+          type: [string, "null"]
+        end_idr:
+          type: [string, "null"]
+        net_delta_idr:
+          type: [string, "null"]
+        tie_out_diff_idr:
+          type: string
+        available:
+          type: boolean
+        unavailable_reason:
+          type: [string, "null"]
+        factors:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendsBridgeFactor"
+
+    TrendsBalance3PRow:
+      type: object
+      required: [code, label, values_idr, delta_3p_pct, higher_better, is_total]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        values_idr:
+          type: array
+          items:
+            type: [string, "null"]
+        delta_3p_pct:
+          type: [string, "null"]
+        higher_better:
+          type: boolean
+        is_total:
+          type: boolean
+
+    TrendsBalance3P:
+      type: object
+      required: [available, unavailable_reason, labels, period_ids, rows]
+      properties:
+        available:
+          type: boolean
+        unavailable_reason:
+          type: [string, "null"]
+        labels:
+          type: array
+          items:
+            type: string
+        period_ids:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendsBalance3PRow"
+
+    TrendsLiquidityRatio:
+      type: object
+      required: [key, label, subtitle, value_display, status_label, status_tone]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        subtitle:
+          type: string
+        value_display:
+          type: string
+        status_label:
+          type: string
+        status_tone:
+          type: string
+          enum: [ok, warn, danger, neutral, blue]
+
+    TrendsAnalystTable:
+      type: object
+      required: [title, columns, rows]
+      properties:
+        title:
+          type: string
+        columns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: [string, "null"]
+
+    TrendsEarningsSupplementResponse:
+      type: object
+      required:
+        - company_id
+        - entity_id
+        - entity_name
+        - entity_level
+        - reporting_scope
+        - cycle
+        - period_id
+        - range_months
+        - metric
+        - metric_label
+        - bridge_mode
+        - source_sha256
+        - tie_out
+        - period_labels
+        - period_ids
+        - totals_idr
+        - span_change_idr
+        - span_change_pct
+        - segment_type_label
+        - segments
+        - totals_row
+        - bridge
+        - balance_3p
+        - liquidity_ratios
+        - analyst_tables
+      properties:
+        company_id:
+          type: string
+        entity_id:
+          type: string
+        entity_name:
+          type: string
+        entity_level:
+          type: string
+          enum: [group, unit, branch]
+        reporting_scope:
+          type: string
+          enum: [full_5_fat, pnl_cash_only]
+        cycle:
+          type: string
+          enum: [monthly, quarterly, annual]
+        period_id:
+          type: string
+        range_months:
+          type: integer
+          enum: [3, 6, 12]
+        metric:
+          type: string
+          enum: [revenue, ebitda, ebit, ocf]
+        metric_label:
+          type: string
+        bridge_mode:
+          type: string
+          enum: [span, mom, budget]
+        source_sha256:
+          type: string
+        tie_out:
+          $ref: "#/components/schemas/TrendsTieOut"
+        period_labels:
+          type: array
+          items:
+            type: string
+        period_ids:
+          type: array
+          items:
+            type: string
+        totals_idr:
+          type: array
+          items:
+            type: string
+        span_change_idr:
+          type: [string, "null"]
+        span_change_pct:
+          type: [string, "null"]
+        segment_type_label:
+          type: string
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendsSegmentItem"
+        totals_row:
+          $ref: "#/components/schemas/TrendsTotalsRow"
+        bridge:
+          $ref: "#/components/schemas/TrendsBridge"
+        balance_3p:
+          $ref: "#/components/schemas/TrendsBalance3P"
+        liquidity_ratios:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendsLiquidityRatio"
+        analyst_tables:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrendsAnalystTable"

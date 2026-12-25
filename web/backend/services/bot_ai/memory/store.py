@@ -694,35 +694,3 @@ def append_web_conversation_turn(
         (user_id, company_id, wa_turns_json, wa_entity, wa_period, pack(entity_states)),
     )
     return len(trimmed)
-
-
-def reset_web_conversation_thread(
-    conn: Any,
-    user_id: str,
-    company_id: str,
-) -> bool:
-    """Menghapus bucket web:__thread__ tanpa mengganggu state percakapan kanal WhatsApp."""
-    existing = conn.execute(
-        """
-        SELECT entity_states_json
-        FROM wa_conversation_state
-        WHERE user_id = %s AND company_id = %s
-        FOR UPDATE
-        """,
-        (user_id, company_id),
-    ).fetchone()
-    if not existing:
-        return True
-    entity_states = _parse_json_obj(existing.get("entity_states_json"))
-    if WEB_THREAD_STATE_KEY in entity_states:
-        entity_states.pop(WEB_THREAD_STATE_KEY, None)
-        conn.execute(
-            """
-            UPDATE wa_conversation_state
-            SET entity_states_json = %s::jsonb,
-                updated_at = NOW()
-            WHERE user_id = %s AND company_id = %s
-            """,
-            (pack(entity_states), user_id, company_id),
-        )
-    return True

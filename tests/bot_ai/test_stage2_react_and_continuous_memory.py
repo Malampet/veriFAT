@@ -493,13 +493,12 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
         assert login.status_code == 200
         hdr = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
-        # Reset eksplisit via endpoint menghapus web:__thread__, mempertahankan WA.
+        # Endpoint lama /assistant/thread/reset wajib sudah dihapus (HTTP 404).
         reset_resp = client.post("/api/v1/assistant/thread/reset", headers=hdr)
-        assert reset_resp.status_code == 200, reset_resp.text
-        assert reset_resp.json() == {"reset": True, "channel": "web"}
+        assert reset_resp.status_code == 404, reset_resp.text
 
         with transaction(dsn) as conn:
-            assert load_web_conversation_thread(conn, op.user_id, COMPANY_ID) == []
+            assert len(load_web_conversation_thread(conn, op.user_id, COMPANY_ID)) == 5
             wa_state = load_scoped_conversation_state(
                 conn, op.user_id, COMPANY_ID, channel="whatsapp", entity_id="bu_01_fnb"
             )
@@ -513,8 +512,8 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
                 "message": "Ringkas performa laba rugi kuliner",
                 "company_id": COMPANY_ID,
                 "entity_id": "bu_01_fnb",
-                "cycle": "monthly",
-                "period_id": "2026-11",
+                "cycle": "quarterly",
+                "period_id": "2026-09",
             },
         )
         assert r1.status_code == 200, r1.text
@@ -522,9 +521,10 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
         assert d1["graph_used"] == "investigation_graph"
         assert d1["citations"]
         assert "bu_01_fnb" in d1["entities_analyzed"]
-        assert d1["memory_turns_count"] == 1
+        assert d1["period_id"] == "2026-09"
+        assert d1["memory_turns_count"] == 5
 
-        # Chat dengan reset_thread=True membersihkan riwayat lama lalu menulis 1 giliran baru.
+        # Field reset_thread wajib ditolak validasi ketat (HTTP 422).
         r2 = client.post(
             "/api/v1/assistant/chat",
             headers=hdr,
@@ -537,8 +537,7 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
                 "reset_thread": True,
             },
         )
-        assert r2.status_code == 200, r2.text
-        assert r2.json()["memory_turns_count"] == 1
+        assert r2.status_code == 422, r2.text
 
         with transaction(dsn) as conn:
             row = conn.execute(
@@ -546,7 +545,7 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
                 (op.user_id, COMPANY_ID),
             ).fetchone()
             assert WEB_THREAD_STATE_KEY in row["entity_states_json"]
-            assert len(row["entity_states_json"][WEB_THREAD_STATE_KEY]["turns"]) == 1
+            assert len(row["entity_states_json"][WEB_THREAD_STATE_KEY]["turns"]) == 5
 
         # Mode Demo wajib stateless (0 baris baru di wa_conversation_state, llm_trace_logs, checkpoints).
         demo_login = client.post("/api/v1/auth/demo-login", json={"role": "cfo"})
@@ -575,8 +574,7 @@ def test_web_thread_memory_pii_reset_and_demo_stateless(stage2_adv_env: dict[str
         assert demo_chat.json()["citations"]
 
         demo_reset = client.post("/api/v1/assistant/thread/reset", headers=demo_hdr)
-        assert demo_reset.status_code == 200, demo_reset.text
-        assert demo_reset.json() == {"reset": True, "channel": "web"}
+        assert demo_reset.status_code == 404, demo_reset.text
 
         with transaction(dsn) as conn:
             after_state = int(conn.execute("SELECT COUNT(*) AS cnt FROM wa_conversation_state").fetchone()["cnt"])
