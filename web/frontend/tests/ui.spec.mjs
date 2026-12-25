@@ -1595,8 +1595,33 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         const rangeMonths = Number(urlObj.searchParams.get("range_months") || "6");
         const metric = urlObj.searchParams.get("metric") || "revenue";
         const bridgeMode = urlObj.searchParams.get("bridge_mode") || "span";
-        const metricLabels = { revenue: "Pendapatan Bersih", ebitda: "EBITDA", ebit: "Laba Usaha", ocf: "Arus Kas Operasi" };
-        const scale = metric === "revenue" ? 1 : metric === "ebitda" ? 0.25 : metric === "ebit" ? 0.19 : 0.16;
+        const metricLabels = {
+          revenue: "Pendapatan Bersih",
+          gross_profit: "Laba Kotor",
+          cogs: "Harga Pokok Penjualan",
+          opex: "Beban Operasional",
+          ebitda: "EBITDA",
+          ebit: "Laba Usaha",
+          net_income: "Laba Bersih",
+          ocf: "Arus Kas Operasi",
+          fcf: "Arus Kas Bebas",
+          cash: "Kas & Setara Kas",
+          total_assets: "Total Aset",
+          ar: "Piutang Usaha (AR)",
+          inventory: "Persediaan",
+          ap: "Utang Usaha (AP)",
+          total_liabilities: "Total Liabilitas",
+          total_equity: "Total Ekuitas",
+        };
+        const metricGroups = {
+          revenue: "laba_rugi", gross_profit: "laba_rugi", cogs: "laba_rugi", opex: "laba_rugi", ebitda: "laba_rugi", ebit: "laba_rugi", net_income: "laba_rugi",
+          ocf: "arus_kas", fcf: "arus_kas", cash: "arus_kas",
+          total_assets: "neraca", ar: "neraca", inventory: "neraca", ap: "neraca", total_liabilities: "neraca", total_equity: "neraca",
+        };
+        const lowerIsBetter = new Set(["cogs", "opex", "ap", "total_liabilities"]);
+        const metricGroup = metricGroups[metric] || "laba_rugi";
+        const higherBetter = !lowerIsBetter.has(metric);
+        const scale = metric === "revenue" ? 1 : metric === "total_assets" ? 1.7 : metric === "cash" ? 0.46 : metric === "ebitda" ? 0.25 : metric === "ebit" ? 0.19 : 0.16;
         const labels = cycle === "quarterly"
           ? ["Q1 2026", "Q2 2026", "Q3 2026", "Q4 2026"]
           : cycle === "annual"
@@ -1617,6 +1642,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         const f2 = Math.round(deltaVal * 0.3);
         const f3 = deltaVal - f1 - f2;
         const isBranch = entId === "unit_01_cabang_a";
+        const metricAvailable = !(isBranch && metricGroup === "neraca");
         return reply(200, {
           company_id: urlObj.searchParams.get("company_id") || "induk_group_01",
           entity_id: entId,
@@ -1628,6 +1654,10 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           range_months: rangeMonths,
           metric,
           metric_label: metricLabels[metric] || "Pendapatan Bersih",
+          metric_group: metricGroup,
+          higher_better: higherBetter,
+          metric_available: metricAvailable,
+          metric_unavailable_reason: metricAvailable ? null : "Pos Neraca dikonsolidasikan pada Unit Induk karena cabang ini bercakupan Laba Rugi dan Kas.",
           bridge_mode: bridgeMode,
           source_sha256: "abc12345def67890",
           tie_out: { passed_count: 6, total_count: 6, is_balanced: true, diff_idr: "0.00" },
@@ -3235,8 +3265,55 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     assert.deepEqual(trendsMainCheck, { titleOk: true, metricsOk: true, hasMix: true, hasBridge: true }, "Halaman Tren Perubahan Opsi 3 wajib menampilkan 4 metrik, grafik komposisi, dan 3 basis jembatan");
     await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
     await waitMs(220);
-    await cdp.evalJS(`document.querySelector('[data-trends-mix="pct"]')?.click();`);
+    // Uji pemilih 16 pos keuangan (#trends-metric-more): total_assets & cash tersinkron dua arah dengan 4 tombol cepat
+    await cdp.evalJS(`
+      const sel = document.getElementById("trends-metric-more");
+      sel.value = "total_assets";
+      sel.dispatchEvent(new Event("change"));
+    `);
+    await waitMs(220);
+    const moreAssetsCheck = await cdp.evalJS(`
+      const selVal = document.getElementById("trends-metric-more")?.value;
+      const nonePressed = Array.from(document.querySelectorAll("[data-trends-metric]")).every((b) => b.getAttribute("aria-pressed") === "false");
+      const h2Txt = document.querySelector("#trends-root h2")?.innerText || "";
+      return { selVal, nonePressed, hasAssets: h2Txt.includes("Total Aset") };
+    `);
+    assert.deepEqual(moreAssetsCheck, { selVal: "total_assets", nonePressed: true, hasAssets: true }, "Pemilih #trends-metric-more harus memuat Total Aset dan melepas tombol cepat");
+    await cdp.evalJS(`
+      const sel = document.getElementById("trends-metric-more");
+      sel.value = "cash";
+      sel.dispatchEvent(new Event("change"));
+    `);
+    await waitMs(220);
+    const moreCashOk = await cdp.evalJS(`return (document.querySelector("#trends-root h2")?.innerText || "").includes("Kas & Setara Kas");`);
+    assert.equal(moreCashOk, true, "Pemilih #trends-metric-more harus memuat Kas & Setara Kas");
+
+    // Uji cache klien: kembali ke EBITDA tidak memicu request jaringan baru
+    const reqsBeforeCachedEbitda = fx.trendsRequests || 0;
+    await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
     await waitMs(120);
+    const cachedSyncCheck = await cdp.evalJS(`
+      return {
+        selReset: document.getElementById("trends-metric-more")?.value === "",
+        ebitdaPressed: document.querySelector('[data-trends-metric="ebitda"]')?.getAttribute("aria-pressed") === "true",
+      };
+    `);
+    assert.equal(fx.trendsRequests || 0, reqsBeforeCachedEbitda, "Cache hit EBITDA tidak boleh memicu request jaringan baru");
+    assert.deepEqual(cachedSyncCheck, { selReset: true, ebitdaPressed: true }, "Klik tombol cepat wajib mengembalikan #trends-metric-more ke Pos Lainnya...");
+
+    // Uji in-place sync menjaga window.scrollY saat berpindah Porsi (100%) / Suplemen Segmen
+    const scrollCheck = await cdp.evalJS(`
+      window.scrollTo(0, 220);
+      const beforeY = window.scrollY;
+      document.querySelector('[data-trends-mix="pct"]')?.click();
+      const afterMixY = window.scrollY;
+      document.querySelector('[data-trends-supp="balance3p"]')?.click();
+      const afterTabY = window.scrollY;
+      document.querySelector('[data-trends-supp="segments"]')?.click();
+      const afterBackY = window.scrollY;
+      return { moved: beforeY > 0, sameMix: afterMixY === beforeY, sameTab: afterTabY === beforeY, sameBack: afterBackY === beforeY };
+    `);
+    assert.deepEqual(scrollCheck, { moved: true, sameMix: true, sameTab: true, sameBack: true }, "Perpindahan tampilan lokal Tren Perubahan tidak boleh melompat ke scrollY 0");
     await cdp.evalJS(`document.querySelector('[data-trends-bridge="budget"]')?.click();`);
     await waitMs(220);
     await cdp.evalJS(`document.querySelector('[data-trends-supp="balance3p"]')?.click();`);
@@ -3309,6 +3386,10 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await waitMs(120);
     const dockOpenCheck = await cdp.evalJS(`
       const p = document.getElementById("assistant-panel");
+      const inp = document.getElementById("assistant-input");
+      const inpSt = inp ? getComputedStyle(inp) : null;
+      const inpHandle = document.getElementById("assistant-input-resize-handle");
+      const panelHandle = document.getElementById("assistant-panel-resize-handle");
       const txt = p?.innerText || "";
       return {
         open: p?.classList.contains("is-open") === true,
@@ -3318,12 +3399,30 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         hasNoDivider: document.querySelectorAll(".assistant-context-divider").length === 0,
         hasNoHint: document.querySelectorAll(".assistant-composer-hint").length === 0,
         hasNoPrototype: !txt.includes("PROTOTYPE"),
+        inputResizeNone: inpSt?.resize === "none",
+        inputThinScroll: inpSt?.scrollbarWidth === "thin",
+        handlesReady:
+          inpHandle?.getAttribute("role") === "separator" &&
+          panelHandle?.getAttribute("role") === "separator" &&
+          getComputedStyle(inpHandle).touchAction === "none" &&
+          getComputedStyle(panelHandle).touchAction === "none",
       };
     `);
     assert.deepEqual(
       dockOpenCheck,
-      { open: true, ariaHidden: "false", hasWelcome: true, hasNoNewThreadBtn: true, hasNoDivider: true, hasNoHint: true, hasNoPrototype: true },
-      "Panel Fiannce wajib menampilkan sapaan awal tanpa tombol Baru, divider lama, hint statis, atau PROTOTYPE",
+      {
+        open: true,
+        ariaHidden: "false",
+        hasWelcome: true,
+        hasNoNewThreadBtn: true,
+        hasNoDivider: true,
+        hasNoHint: true,
+        hasNoPrototype: true,
+        inputResizeNone: true,
+        inputThinScroll: true,
+        handlesReady: true,
+      },
+      "Panel Fiannce wajib menampilkan sapaan awal, scrollbar tipis gelap kotak ketik, resize: none, dan 2 gagang tarik atas tanpa elemen lama",
     );
 
     // Uji mode perbesar melayang (#btn-assistant-expand) bukan sidebar
@@ -3778,11 +3877,19 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         if (tab === "trends" && vp.mobile) {
           const mobTrendsCheck = await cdp.evalJS(`
             const hasCards = document.querySelectorAll(".trends-mob-seg-card").length > 0;
+            const defaultHasSvg = Boolean(document.getElementById("trends-bridge-svg"));
+            const chartOverflow = document.documentElement.scrollWidth - window.innerWidth;
+            document.querySelector('[data-trends-mob-bridge="list"]')?.click();
             const bridgeRows = Array.from(document.querySelectorAll(".trends-mob-bridge-row"));
             const bridgeTall = bridgeRows.length > 0 && bridgeRows.every((r) => r.getBoundingClientRect().height >= 51.5);
-            return { hasCards, bridgeTall };
+            document.querySelector('[data-trends-mob-bridge="chart"]')?.click();
+            return { hasCards, defaultHasSvg, chartOverflowOk: chartOverflow <= 0, bridgeTall };
           `);
-          assert.deepEqual(mobTrendsCheck, { hasCards: true, bridgeTall: true }, "Tren Perubahan ponsel 390px wajib menampilkan kartu segmen dan daftar air terjun >= 52px");
+          assert.deepEqual(
+            mobTrendsCheck,
+            { hasCards: true, defaultHasSvg: true, chartOverflowOk: true, bridgeTall: true },
+            "Tren Perubahan ponsel 390px wajib default menampilkan SVG jembatan asli (0 overflow) dan sakelar Daftar >= 52px",
+          );
         }
         if (tab === "admin") {
           for (const sub of ["users", "llm", "alerts"]) {

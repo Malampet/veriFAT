@@ -3,16 +3,38 @@
 from __future__ import annotations
 
 import io
+import time
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from openpyxl import load_workbook
 
+from web.backend.services.trends_supplement import invalidate_trends_cache
 from web.backend.tools.seed_2026_jan_sep import COMPANY_ID
 
 BASE_URL = "/api/v1/trends/earnings-supplement"
 XLSX_URL = "/api/v1/trends/earnings-supplement.xlsx"
+ALL_16_METRICS = [
+    "revenue",
+    "gross_profit",
+    "cogs",
+    "opex",
+    "ebitda",
+    "ebit",
+    "net_income",
+    "ocf",
+    "fcf",
+    "cash",
+    "total_assets",
+    "ar",
+    "inventory",
+    "ap",
+    "total_liabilities",
+    "total_equity",
+]
+BALANCE_METRICS = {"total_assets", "ar", "inventory", "ap", "total_liabilities", "total_equity"}
+LOWER_IS_BETTER_METRICS = {"cogs", "opex", "ap", "total_liabilities"}
 
 
 def _assert_segment_tie_out(payload: dict[str, Any]) -> None:
@@ -262,3 +284,119 @@ def test_trends_rbac_validation_demo_and_xlsx_export(
         "4_Neraca_3P_Pendukung",
     ]
     assert wb["2_Suplemen_Segmen"].max_row >= 5
+
+
+def test_all_16_metrics_tie_out_group_unit_and_pnl_cash_only(api_env: dict[str, Any]) -> None:
+    admin = api_env["admin"]
+    for metric in ALL_16_METRICS:
+        # 1. Konsolidasi Grup
+        g_resp = admin.get(
+            BASE_URL,
+            params={
+                "company_id": COMPANY_ID,
+                "entity_id": COMPANY_ID,
+                "cycle": "monthly",
+                "period_id": "2026-09",
+                "range_months": 6,
+                "metric": metric,
+                "bridge_mode": "span",
+            },
+        )
+        assert g_resp.status_code == 200, (metric, g_resp.text)
+        g_data = g_resp.json()
+        assert g_data["metric"] == metric
+        assert g_data["metric_available"] is True
+        assert g_data["metric_unavailable_reason"] is None
+        assert g_data["higher_better"] is (metric not in LOWER_IS_BETTER_METRICS)
+        assert g_data["metric_group"] in {"laba_rugi", "arus_kas", "neraca"}
+        _assert_segment_tie_out(g_data)
+        _assert_bridge_tie_out(g_data)
+
+        # 2. Unit tunggal (bu_01_fnb)
+        u_resp = admin.get(
+            BASE_URL,
+            params={
+                "company_id": COMPANY_ID,
+                "entity_id": "bu_01_fnb",
+                "cycle": "monthly",
+                "period_id": "2026-09",
+                "range_months": 6,
+                "metric": metric,
+                "bridge_mode": "mom",
+            },
+        )
+        assert u_resp.status_code == 200, (metric, u_resp.text)
+        u_data = u_resp.json()
+        assert u_data["metric_available"] is True
+        _assert_segment_tie_out(u_data)
+        _assert_bridge_tie_out(u_data)
+
+        # 3. Cabang pnl_cash_only (bu_04_coffee_selatan)
+        c_resp = admin.get(
+            BASE_URL,
+            params={
+                "company_id": COMPANY_ID,
+                "entity_id": "bu_04_coffee_selatan",
+                "cycle": "monthly",
+                "period_id": "2026-09",
+                "range_months": 6,
+                "metric": metric,
+                "bridge_mode": "span",
+            },
+        )
+        assert c_resp.status_code == 200, (metric, c_resp.text)
+        c_data = c_resp.json()
+        if metric in BALANCE_METRICS:
+            assert c_data["metric_available"] is False
+            assert c_data["metric_unavailable_reason"]
+            assert c_data["segments"] == []
+            assert c_data["bridge"]["available"] is False
+        else:
+            assert c_data["metric_available"] is True
+            _assert_segment_tie_out(c_data)
+            _assert_bridge_tie_out(c_data)
+
+    # 4. Unit bercabang (bu_04_coffee) dengan pos Neraca (total_assets) tetap seimbang Rp 0.
+    coffee_bs = admin.get(
+        BASE_URL,
+        params={
+            "company_id": COMPANY_ID,
+            "entity_id": "bu_04_coffee",
+            "cycle": "monthly",
+            "period_id": "2026-09",
+            "range_months": 6,
+            "metric": "total_assets",
+            "bridge_mode": "span",
+        },
+    )
+    assert coffee_bs.status_code == 200, coffee_bs.text
+    coffee_data = coffee_bs.json()
+    assert coffee_data["metric_available"] is True
+    _assert_segment_tie_out(coffee_data)
+    _assert_bridge_tie_out(coffee_data)
+
+
+def test_trends_lru_cache_hit_faster_than_miss(api_env: dict[str, Any]) -> None:
+    admin = api_env["admin"]
+    params = {
+        "company_id": COMPANY_ID,
+        "entity_id": COMPANY_ID,
+        "cycle": "monthly",
+        "period_id": "2026-09",
+        "range_months": 6,
+        "metric": "total_assets",
+        "bridge_mode": "span",
+    }
+    invalidate_trends_cache()
+    t0 = time.perf_counter()
+    first = admin.get(BASE_URL, params=params)
+    miss_ms = (time.perf_counter() - t0) * 1000.0
+    assert first.status_code == 200, first.text
+
+    t1 = time.perf_counter()
+    second = admin.get(BASE_URL, params=params)
+    hit_ms = (time.perf_counter() - t1) * 1000.0
+    assert second.status_code == 200, second.text
+    assert first.json() == second.json()
+    print(f"TRENDS_CACHE_TIMING miss_ms={miss_ms:.2f} hit_ms={hit_ms:.2f}")
+    assert hit_ms < miss_ms

@@ -42,8 +42,10 @@ import type {
   SectionKey,
   SourceModeType,
   TrendsBridgeMode,
+  TrendsEarningsSupplementResponse,
   TrendsMetricKey,
   TrendsMixMode,
+  TrendsMobBridgeView,
   TrendsMobSuppView,
   TrendsRangeMonths,
   TrendsSuppTab,
@@ -90,7 +92,7 @@ import {
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
 import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
-import { renderTrendsView, syncTrendsDrawerDom, type TrendsHandlers } from "./views/trends";
+import { renderTrendsView, syncTrendsDrawerDom, syncTrendsViewDom, type TrendsHandlers } from "./views/trends";
 import { parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
@@ -315,6 +317,11 @@ interface WorkspaceCacheEntry {
 
 const WORKSPACE_CACHE_MAX = 24;
 const workspaceCache = new Map<string, WorkspaceCacheEntry>();
+const trendsCache = new Map<string, TrendsEarningsSupplementResponse>();
+
+function trendsCacheKey(): string {
+  return `${state.companyId}|${state.entityId}|${state.cycle}|${state.period}|${state.trendsRange}|${state.trendsMetric}|${state.trendsBridgeMode}`;
+}
 
 function currentWorkspaceCacheKey(): string {
   return `${state.companyId}::${state.entityId}::${state.cycle}::${state.period}`;
@@ -322,6 +329,7 @@ function currentWorkspaceCacheKey(): string {
 
 function clearWorkspaceCache(): void {
   workspaceCache.clear();
+  trendsCache.clear();
 }
 
 function storeWorkspaceCacheEntry(key: string, entry: WorkspaceCacheEntry): void {
@@ -986,12 +994,32 @@ async function loadAdmin(): Promise<void> {
   }
 }
 
-async function loadTrends(): Promise<void> {
+async function loadTrends(bypassCache = false): Promise<void> {
   if (!state.session || !state.companyId || !state.entityId) return;
+  const cacheKey = trendsCacheKey();
+  if (!bypassCache) {
+    const cached = trendsCache.get(cacheKey);
+    if (cached) {
+      ++trendsReqSeq;
+      state.trendsData = cached;
+      state.trendsLoading = false;
+      state.trendsError = null;
+      const len = cached.period_labels.length;
+      if (len > 0 && (state.trendsFocusedIdx === null || state.trendsFocusedIdx >= len)) {
+        state.trendsFocusedIdx = len - 1;
+      }
+      if (!syncTrendsViewDom(state, trendsHandlers)) {
+        render();
+      }
+      return;
+    }
+  }
   const seq = ++trendsReqSeq;
   state.trendsLoading = true;
   state.trendsError = null;
-  render();
+  if (!syncTrendsViewDom(state, trendsHandlers)) {
+    render();
+  }
   try {
     const res = await api.getTrendsEarningsSupplement({
       company_id: state.companyId,
@@ -1003,6 +1031,7 @@ async function loadTrends(): Promise<void> {
       bridge_mode: state.trendsBridgeMode,
     });
     if (seq !== trendsReqSeq) return;
+    trendsCache.set(cacheKey, res);
     state.trendsData = res;
     const len = res.period_labels.length;
     if (len > 0 && (state.trendsFocusedIdx === null || state.trendsFocusedIdx >= len)) {
@@ -1015,7 +1044,9 @@ async function loadTrends(): Promise<void> {
   } finally {
     if (seq === trendsReqSeq) {
       state.trendsLoading = false;
-      render();
+      if (!syncTrendsViewDom(state, trendsHandlers)) {
+        render();
+      }
     }
   }
 }
@@ -1308,6 +1339,9 @@ const shellHandlers: ShellHandlers = {
   },
 
   onSelectEntity(companyId: string, entityId: string) {
+    if (companyId !== state.companyId) {
+      trendsCache.clear();
+    }
     state.companyId = companyId;
     state.entityId = entityId;
     state.unitPopoverOpen = false;
@@ -2093,7 +2127,7 @@ const analystHandlers: AnalystHandlers = {
 };
 
 const trendsHandlers: TrendsHandlers = {
-  onReloadTrends: loadTrends,
+  onReloadTrends: () => loadTrends(true),
   async onSelectMetric(metric: TrendsMetricKey) {
     state.trendsMetric = metric;
     state.trendsFocusedIdx = null;
@@ -2101,7 +2135,9 @@ const trendsHandlers: TrendsHandlers = {
   },
   onSelectMixMode(mode: TrendsMixMode) {
     state.trendsMixMode = mode;
-    render();
+    if (!syncTrendsViewDom(state, trendsHandlers)) {
+      render();
+    }
   },
   async onSelectBridgeMode(mode: TrendsBridgeMode) {
     state.trendsBridgeMode = mode;
@@ -2109,15 +2145,27 @@ const trendsHandlers: TrendsHandlers = {
   },
   onSelectSuppTab(tab: TrendsSuppTab) {
     state.trendsSuppTab = tab;
-    render();
+    if (!syncTrendsViewDom(state, trendsHandlers)) {
+      render();
+    }
   },
   onSelectMobSuppView(view: TrendsMobSuppView) {
     state.trendsMobSuppView = view;
-    render();
+    if (!syncTrendsViewDom(state, trendsHandlers)) {
+      render();
+    }
+  },
+  onSelectMobBridgeView(view: TrendsMobBridgeView) {
+    state.trendsMobBridgeView = view;
+    if (!syncTrendsViewDom(state, trendsHandlers)) {
+      render();
+    }
   },
   onSelectFocusedIdx(idx: number) {
     state.trendsFocusedIdx = idx;
-    render();
+    if (!syncTrendsViewDom(state, trendsHandlers)) {
+      render();
+    }
   },
   onExportXlsx: exportTrendsXlsx,
   onOpenDrilldown: openTrendsDrilldown,

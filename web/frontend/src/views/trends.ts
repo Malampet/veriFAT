@@ -1,12 +1,13 @@
 import type {
   TrendsBridgeFactor,
   TrendsBridgeMode,
+  TrendsEarningsSupplementResponse,
   TrendsMetricKey,
   TrendsMixMode,
+  TrendsMobBridgeView,
   TrendsMobSuppView,
   TrendsSegmentItem,
   TrendsSuppTab,
-  TrendsEarningsSupplementResponse,
 } from "../api/types";
 import { renderCardBlockSkeleton } from "../components/skeleton";
 import type { AppState, TrendsDrawerMeta } from "../state";
@@ -20,6 +21,7 @@ export interface TrendsHandlers {
   onSelectBridgeMode: (mode: TrendsBridgeMode) => Promise<void>;
   onSelectSuppTab: (tab: TrendsSuppTab) => void;
   onSelectMobSuppView: (view: TrendsMobSuppView) => void;
+  onSelectMobBridgeView: (view: TrendsMobBridgeView) => void;
   onSelectFocusedIdx: (idx: number) => void;
   onExportXlsx: () => Promise<void>;
   onOpenDrilldown: (meta: TrendsDrawerMeta) => Promise<void>;
@@ -34,11 +36,58 @@ const METRIC_OPTIONS: Array<{ key: TrendsMetricKey; label: string }> = [
   { key: "ocf", label: "Arus Kas Operasi" },
 ];
 
+const METRIC_MORE_GROUPS: Array<{
+  label: string;
+  items: Array<{ key: TrendsMetricKey; label: string }>;
+}> = [
+  {
+    label: "Laba Rugi",
+    items: [
+      { key: "gross_profit", label: "Laba Kotor" },
+      { key: "cogs", label: "Harga Pokok Penjualan" },
+      { key: "opex", label: "Beban Operasional" },
+      { key: "net_income", label: "Laba Bersih" },
+    ],
+  },
+  {
+    label: "Arus Kas",
+    items: [
+      { key: "cash", label: "Kas & Setara Kas" },
+      { key: "fcf", label: "Arus Kas Bebas" },
+    ],
+  },
+  {
+    label: "Neraca",
+    items: [
+      { key: "total_assets", label: "Total Aset" },
+      { key: "ar", label: "Piutang Usaha (AR)" },
+      { key: "inventory", label: "Persediaan" },
+      { key: "ap", label: "Utang Usaha (AP)" },
+      { key: "total_liabilities", label: "Total Liabilitas" },
+      { key: "total_equity", label: "Total Ekuitas" },
+    ],
+  },
+];
+
+const METRIC_QUICK_KEYS = new Set<TrendsMetricKey>(METRIC_OPTIONS.map((m) => m.key));
+
 const METRIC_DEFAULT_ACCOUNT: Record<TrendsMetricKey, string> = {
   revenue: "GRP-4100",
+  gross_profit: "GRP-GP",
+  cogs: "GRP-5100",
+  opex: "GRP-6100",
   ebitda: "GRP-EBITDA",
   ebit: "GRP-EBIT",
+  net_income: "GRP-NI",
   ocf: "CF-CFO",
+  fcf: "CF-FCF",
+  cash: "GRP-1110",
+  total_assets: "GRP-1000",
+  ar: "GRP-1120",
+  inventory: "GRP-1130",
+  ap: "GRP-2110",
+  total_liabilities: "GRP-2000",
+  total_equity: "GRP-3000",
 };
 
 const SEGMENT_COLORS = ["#141D2E", "#5266EB", "#3E8E7E", "#8B95C9", "#C27803", "#64748B"];
@@ -122,7 +171,7 @@ function renderMixLegendAndStrip(
   if (prevTot !== null && Math.abs(prevTot) >= 0.005) {
     const pct = ((tot - prevTot) / Math.abs(prevTot)) * 100;
     momText = fmtCompactPercent(pct, true);
-    momCls = versusClass(pct, true, true);
+    momCls = versusClass(pct, true, data.higher_better ?? true);
   }
 
   const absSum = data.segments.reduce((acc, s) => acc + Math.abs(parseNumeric(s.values_idr[focusIdx]) ?? 0), 0);
@@ -387,6 +436,7 @@ function buildBridgeNodes(data: TrendsEarningsSupplementResponse): WaterfallNode
 
 function renderBridgeBody(
   data: TrendsEarningsSupplementResponse,
+  state: AppState,
 ): { html: string; nodes: WaterfallNode[] } {
   const b = data.bridge;
   if (!b.available) {
@@ -396,18 +446,23 @@ function renderBridgeBody(
     };
   }
 
+  const higherBetter = data.higher_better ?? true;
+  const isFavorable = (val: number) => (higherBetter ? val >= 0 : val <= 0);
   const nodes = buildBridgeNodes(data);
-  if (isCompactChartViewport()) {
+  const compact = isCompactChartViewport();
+
+  if (compact && state.trendsMobBridgeView === "list") {
     const maxRef = Math.max(Math.abs(parseNumeric(b.start_idr) ?? 0), Math.abs(parseNumeric(b.end_idr) ?? 0), 1);
     const maxDrv = Math.max(...b.factors.map((f) => Math.abs(parseNumeric(f.delta_idr) ?? 0)), 1);
 
     const listHtml = nodes
       .map((it, idx) => {
         const isTotal = it.type === "base" || it.type === "end";
+        const good = isFavorable(it.val);
         const pctWidth = Math.max(10, Math.min(100, Math.round((Math.abs(it.val) / (isTotal ? maxRef : maxDrv)) * 100)));
         const barColor =
-          it.type === "base" ? "#475569" : it.type === "end" ? "#5266EB" : it.type === "pos" ? "#0F6B43" : "#B42318";
-        const valCls = it.type === "pos" ? "is-versus vs-pos" : it.type === "neg" ? "is-versus vs-neg" : "";
+          it.type === "base" ? "#475569" : it.type === "end" ? "#5266EB" : good ? "#0F6B43" : "#B42318";
+        const valCls = isTotal ? "" : good ? "is-versus vs-pos" : "is-versus vs-neg";
         const valStr = fmtCompactRp(it.val, !isTotal);
         const rowCls = it.type === "base" ? " is-base" : it.type === "end" ? " is-end" : "";
         return `
@@ -456,8 +511,9 @@ function renderBridgeBody(
     const topY = scaleY(it.y1);
     const botY = scaleY(it.y0);
     const h = Math.max(4, botY - topY);
+    const good = isFavorable(it.val);
     const fill =
-      it.type === "base" ? "#475569" : it.type === "end" ? "#5266EB" : it.type === "pos" ? "#0F6B43" : "#B42318";
+      it.type === "base" ? "#475569" : it.type === "end" ? "#5266EB" : good ? "#0F6B43" : "#B42318";
 
     if (idx < nodes.length - 1) {
       const connVal = it.type === "base" ? (it.val >= 0 ? it.y1 : it.y0) : it.val >= 0 ? it.y1 : it.y0;
@@ -468,7 +524,7 @@ function renderBridgeBody(
 
     const isTotal = it.type === "base" || it.type === "end";
     const valTxt = `${!isTotal && it.val > 0 ? "+" : ""}${fmtShortAxis(it.val)}`;
-    const lblColor = it.type === "pos" ? "#0F6B43" : it.type === "neg" ? "#B42318" : "#141D2E";
+    const lblColor = isTotal ? "#141D2E" : good ? "#0F6B43" : "#B42318";
     const shortLbl = it.short.length > 11 ? `${it.short.slice(0, 10)}.` : it.short;
 
     svgBody +=
@@ -479,7 +535,10 @@ function renderBridgeBody(
       `</g>`;
   });
 
-  const html = `<svg class="trends-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik jembatan pendorong kinerja">${svgBody}</svg>`;
+  const svgEl = `<svg class="trends-chart-svg" id="trends-bridge-svg"${compact ? ` style="min-width:480px;"` : ""} viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik jembatan pendorong kinerja">${svgBody}</svg>`;
+  const html = compact
+    ? `<div class="trends-swipe-cue">Geser grafik jembatan ke samping untuk membaca seluruh faktor.</div><div class="trends-chart-scroll-x">${svgEl}</div>`
+    : svgEl;
   return { html, nodes };
 }
 
@@ -490,14 +549,15 @@ function renderSupplementSegments(
   const mobile = isMobileViewport();
   const showCards = mobile && state.trendsMobSuppView === "cards";
   const lastIdx = Math.max(0, data.period_labels.length - 1);
+  const higherBetter = data.higher_better ?? true;
 
   if (showCards) {
     const cards = data.segments
       .map((seg, idx) => {
         const latestVal = seg.values_idr[lastIdx] ?? null;
-        const priorCls = versusClass(seg.prior_change_pct, true, true);
-        const yoyCls = versusClass(seg.yoy_change_pct, true, true);
-        const spanCls = versusClass(seg.span_change_pct, true, true);
+        const priorCls = versusClass(seg.prior_change_pct, true, higherBetter);
+        const yoyCls = versusClass(seg.yoy_change_pct, true, higherBetter);
+        const spanCls = versusClass(seg.span_change_pct, true, higherBetter);
         return `
           <button type="button" class="trends-mob-seg-card" data-trends-seg-idx="${idx}">
             <div class="trends-mob-seg-top">
@@ -545,15 +605,15 @@ function renderSupplementSegments(
           </div>
           <div class="trends-mob-seg-m">
             <small>Periode Lalu</small>
-            <strong class="tabular ${versusClass(tot.prior_change_pct, true, true)}">${esc(fmtPctNullable(tot.prior_change_pct, true))}</strong>
+            <strong class="tabular ${versusClass(tot.prior_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.prior_change_pct, true))}</strong>
           </div>
           <div class="trends-mob-seg-m">
             <small>YoY</small>
-            <strong class="tabular ${versusClass(tot.yoy_change_pct, true, true)}">${esc(fmtPctNullable(tot.yoy_change_pct, true))}</strong>
+            <strong class="tabular ${versusClass(tot.yoy_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.yoy_change_pct, true))}</strong>
           </div>
         </div>
         <div class="trends-mob-seg-foot">
-          <span>Tren rentang: <strong class="tabular ${versusClass(tot.span_change_pct, true, true)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</strong></span>
+          <span>Tren rentang: <strong class="tabular ${versusClass(tot.span_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</strong></span>
           <span class="tabular">Porsi 100%</span>
         </div>
       </div>
@@ -586,9 +646,9 @@ function renderSupplementSegments(
           </th>
           ${valCells}
           <td class="num ${seg.overhead_ratio_pct === null ? "val-na" : ""}">${esc(fmtPctNullable(seg.overhead_ratio_pct, false))}</td>
-          <td class="num ${versusClass(seg.prior_change_pct, true, true)}">${esc(fmtPctNullable(seg.prior_change_pct, true))}</td>
-          <td class="num ${versusClass(seg.yoy_change_pct, true, true)}">${esc(fmtPctNullable(seg.yoy_change_pct, true))}</td>
-          <td class="num ${versusClass(seg.span_change_pct, true, true)}">${esc(fmtPctNullable(seg.span_change_pct, true))}</td>
+          <td class="num ${versusClass(seg.prior_change_pct, true, higherBetter)}">${esc(fmtPctNullable(seg.prior_change_pct, true))}</td>
+          <td class="num ${versusClass(seg.yoy_change_pct, true, higherBetter)}">${esc(fmtPctNullable(seg.yoy_change_pct, true))}</td>
+          <td class="num ${versusClass(seg.span_change_pct, true, higherBetter)}">${esc(fmtPctNullable(seg.span_change_pct, true))}</td>
         </tr>
       `;
     })
@@ -618,9 +678,9 @@ function renderSupplementSegments(
             <th scope="row" class="trends-sticky-col">${esc(tot.label)}</th>
             ${totCells}
             <td class="num ${tot.overhead_ratio_pct === null ? "val-na" : ""}">${esc(fmtPctNullable(tot.overhead_ratio_pct, false))}</td>
-            <td class="num ${versusClass(tot.prior_change_pct, true, true)}">${esc(fmtPctNullable(tot.prior_change_pct, true))}</td>
-            <td class="num ${versusClass(tot.yoy_change_pct, true, true)}">${esc(fmtPctNullable(tot.yoy_change_pct, true))}</td>
-            <td class="num ${versusClass(tot.span_change_pct, true, true)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</td>
+            <td class="num ${versusClass(tot.prior_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.prior_change_pct, true))}</td>
+            <td class="num ${versusClass(tot.yoy_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.yoy_change_pct, true))}</td>
+            <td class="num ${versusClass(tot.span_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</td>
           </tr>
         </tbody>
       </table>
@@ -825,6 +885,29 @@ function bindTrendsDrawerEvents(
   });
 }
 
+function syncHeaderTieOutBadge(data: TrendsEarningsSupplementResponse | null): void {
+  if (!data) return;
+  const host = document.querySelector(".tonal-band .ctx-right");
+  if (!host) return;
+  const tie = data.tie_out;
+  host.innerHTML = `<span class="badge ${tie.is_balanced ? "is-ok" : "is-warn"} tabular">Rekonsiliasi ${tie.passed_count}/${tie.total_count}${tie.is_balanced ? " Cocok (Rp 0)" : ""}</span>`;
+}
+
+export function syncTrendsViewDom(state: AppState, handlers: TrendsHandlers): boolean {
+  if (state.activeTab !== "trends") return false;
+  const slot = document.getElementById("workspace-slot");
+  if (!slot) return false;
+  const existingRoot = slot.querySelector<HTMLElement>("#trends-root");
+  if (existingRoot && state.trendsLoading && state.trendsData) {
+    existingRoot.classList.add("is-refreshing");
+    existingRoot.setAttribute("aria-busy", "true");
+    return true;
+  }
+  renderTrendsView(slot, state, handlers);
+  syncHeaderTieOutBadge(state.trendsData);
+  return true;
+}
+
 export function renderTrendsView(
   slot: HTMLElement,
   state: AppState,
@@ -833,7 +916,7 @@ export function renderTrendsView(
   ensureViewportListeners();
   activeMqCallback = () => {
     if (state.activeTab === "trends" && document.getElementById("trends-root")) {
-      renderTrendsView(slot, state, handlers);
+      syncTrendsViewDom(state, handlers);
     }
   };
 
@@ -863,6 +946,21 @@ export function renderTrendsView(
     return;
   }
 
+  const higherBetter = data.higher_better ?? true;
+  const metricAvailable = data.metric_available !== false;
+  const selectedMoreVal = METRIC_QUICK_KEYS.has(state.trendsMetric) ? "" : state.trendsMetric;
+  const metricMoreOptionsHtml =
+    `<option value="" ${selectedMoreVal === "" ? "selected" : ""}>Pos Lainnya...</option>` +
+    METRIC_MORE_GROUPS.map(
+      (grp) =>
+        `<optgroup label="${esc(grp.label)}">${grp.items
+          .map(
+            (item) =>
+              `<option value="${esc(item.key)}" ${selectedMoreVal === item.key ? "selected" : ""}>${esc(item.label)}</option>`,
+          )
+          .join("")}</optgroup>`,
+    ).join("");
+
   const n = data.period_labels.length;
   const focusIdx =
     state.trendsFocusedIdx !== null && state.trendsFocusedIdx >= 0 && state.trendsFocusedIdx < n
@@ -870,7 +968,7 @@ export function renderTrendsView(
       : Math.max(0, n - 1);
   const latestTotal = n > 0 ? data.totals_idr[n - 1] : null;
   const latestLabel = n > 0 ? data.period_labels[n - 1] : data.period_id;
-  const spanCls = versusClass(data.span_change_pct ?? data.span_change_idr, true, true);
+  const spanCls = versusClass(data.span_change_pct ?? data.span_change_idr, true, higherBetter);
   const spanSummary =
     data.span_change_idr === null && data.span_change_pct === null
       ? `<span class="val-na">n.a.</span>`
@@ -878,9 +976,9 @@ export function renderTrendsView(
 
   const mixChart = renderMixChartSvg(data, focusIdx, state.trendsMixMode);
   const mixMeta = renderMixLegendAndStrip(data, focusIdx, state.trendsMixMode);
-  const bridge = renderBridgeBody(data);
+  const bridge = renderBridgeBody(data, state);
 
-  const bridgeNetCls = versusClass(data.bridge.net_delta_idr, true, true);
+  const bridgeNetCls = versusClass(data.bridge.net_delta_idr, true, higherBetter);
   const bridgeNetText = data.bridge.available
     ? `Selisih Bersih: ${fmtCompactRp(data.bridge.net_delta_idr, true)}`
     : "Basis belum tersedia";
@@ -896,35 +994,8 @@ export function renderTrendsView(
       ? renderSupplementSegments(data, state)
       : renderBalance3PAndSupport(data);
 
-  slot.innerHTML = `
-    <div id="trends-root" class="trends-root ${state.trendsLoading ? "is-refreshing" : ""}">
-      ${state.trendsError ? `<div class="feedback-banner is-error" role="alert"><span>${esc(state.trendsError)}</span><button type="button" class="btn" id="btn-trends-retry">Muat Ulang</button></div>` : ""}
-
-      <div class="trends-toolbar" aria-label="Pemilih pos tren utama">
-        <div class="trends-toolbar-left">
-          <span class="trends-toolbar-label" id="lbl-trends-metric">Pos Tren Utama</span>
-          <div class="seg-group" role="group" aria-labelledby="lbl-trends-metric">
-            ${METRIC_OPTIONS.map(
-              (m) =>
-                `<button type="button" class="seg-btn" data-trends-metric="${m.key}" aria-pressed="${state.trendsMetric === m.key}">${esc(m.label)}</button>`,
-            ).join("")}
-          </div>
-        </div>
-        <div class="trends-toolbar-right">
-          <div class="trends-delta-pill">
-            <span>${esc(latestLabel)}: <strong class="tabular">${esc(fmtCompactRp(latestTotal))}</strong></span>
-            <span>Rentang: ${spanSummary}</span>
-          </div>
-          <button
-            type="button"
-            class="btn btn-soft"
-            id="btn-trends-export"
-            ${state.trendsExporting ? 'disabled aria-busy="true"' : ""}
-          >${state.trendsExporting ? "Mengekspor..." : "Ekspor Suplemen (.xlsx)"}</button>
-        </div>
-      </div>
-
-      <div class="trends-grid">
+  const mainVisualsHtml = metricAvailable
+    ? `<div class="trends-grid">
         <article class="card">
           <div class="card-head">
             <div>
@@ -955,10 +1026,16 @@ export function renderTrendsView(
               <h2>${esc(bridgeTitles[state.trendsBridgeMode])}</h2>
               <p class="subline">Maksimal 5 faktor material utama; selisih kecil dikelompokkan ke Lainnya.</p>
             </div>
-            <div class="seg-group" role="group" aria-label="Basis pembanding jembatan">
-              <button type="button" class="seg-btn" data-trends-bridge="span" aria-pressed="${state.trendsBridgeMode === "span"}">Rentang</button>
-              <button type="button" class="seg-btn" data-trends-bridge="mom" aria-pressed="${state.trendsBridgeMode === "mom"}">MoM</button>
-              <button type="button" class="seg-btn" data-trends-bridge="budget" aria-pressed="${state.trendsBridgeMode === "budget"}">vs Anggaran</button>
+            <div class="trends-bridge-controls">
+              <div class="seg-group" role="group" aria-label="Basis pembanding jembatan">
+                <button type="button" class="seg-btn" data-trends-bridge="span" aria-pressed="${state.trendsBridgeMode === "span"}">Rentang</button>
+                <button type="button" class="seg-btn" data-trends-bridge="mom" aria-pressed="${state.trendsBridgeMode === "mom"}">MoM</button>
+                <button type="button" class="seg-btn" data-trends-bridge="budget" aria-pressed="${state.trendsBridgeMode === "budget"}">vs Anggaran</button>
+              </div>
+              <div class="trends-mob-bridge-switch seg-group" role="group" aria-label="Tampilan jembatan ponsel">
+                <button type="button" class="seg-btn" data-trends-mob-bridge="chart" aria-pressed="${state.trendsMobBridgeView === "chart"}">Grafik</button>
+                <button type="button" class="seg-btn" data-trends-mob-bridge="list" aria-pressed="${state.trendsMobBridgeView === "list"}">Daftar</button>
+              </div>
             </div>
           </div>
 
@@ -971,7 +1048,48 @@ export function renderTrendsView(
             </span>
           </div>
         </article>
+      </div>`
+    : `<article class="card" style="margin-bottom:18px;">
+        <div class="state-box trends-unavail-box" id="trends-metric-unavail" role="status">
+          <p><strong>${esc(data.metric_label)}</strong> belum tersedia pada cakupan entitas ini.</p>
+          <p class="subline" style="margin:6px 0 0;">${esc(data.metric_unavailable_reason || "Pilih pos Laba Rugi atau Arus Kas, atau beralih ke Unit Induk untuk melihat data Neraca.")}</p>
+        </div>
+      </article>`;
+
+  slot.innerHTML = `
+    <div id="trends-root" class="trends-root ${state.trendsLoading ? "is-refreshing" : ""}" ${state.trendsLoading ? 'aria-busy="true"' : ""}>
+      ${state.trendsError ? `<div class="feedback-banner is-error" role="alert"><span>${esc(state.trendsError)}</span><button type="button" class="btn" id="btn-trends-retry">Muat Ulang</button></div>` : ""}
+
+      <div class="trends-toolbar" aria-label="Pemilih pos tren utama">
+        <div class="trends-toolbar-left">
+          <span class="trends-toolbar-label" id="lbl-trends-metric">Pos Tren Utama</span>
+          <div class="trends-metric-controls">
+            <div class="seg-group" role="group" aria-labelledby="lbl-trends-metric">
+              ${METRIC_OPTIONS.map(
+                (m) =>
+                  `<button type="button" class="seg-btn" data-trends-metric="${m.key}" aria-pressed="${state.trendsMetric === m.key}">${esc(m.label)}</button>`,
+              ).join("")}
+            </div>
+            <select id="trends-metric-more" class="trends-metric-select" aria-label="Pilih pos keuangan lainnya">
+              ${metricMoreOptionsHtml}
+            </select>
+          </div>
+        </div>
+        <div class="trends-toolbar-right">
+          <div class="trends-delta-pill">
+            <span>${esc(latestLabel)}: <strong class="tabular">${metricAvailable ? esc(fmtCompactRp(latestTotal)) : `<span class="val-na">n.a.</span>`}</strong></span>
+            <span>Rentang: ${metricAvailable ? spanSummary : `<span class="val-na">n.a.</span>`}</span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-soft"
+            id="btn-trends-export"
+            ${state.trendsExporting ? 'disabled aria-busy="true"' : ""}
+          >${state.trendsExporting ? "Mengekspor..." : "Ekspor Suplemen (.xlsx)"}</button>
+        </div>
       </div>
+
+      ${mainVisualsHtml}
 
       <article class="card">
         <div class="card-head">
@@ -980,7 +1098,7 @@ export function renderTrendsView(
             <button type="button" role="tab" class="seg-btn" data-trends-supp="balance3p" aria-selected="${state.trendsSuppTab === "balance3p"}">Neraca 3 Periode</button>
           </div>
           ${
-            state.trendsSuppTab === "segments"
+            state.trendsSuppTab === "segments" && metricAvailable
               ? `<div class="trends-mob-view-switch seg-group" role="group" aria-label="Tampilan suplemen ponsel">
                   <button type="button" class="seg-btn" data-trends-mob-view="cards" aria-pressed="${state.trendsMobSuppView === "cards"}">Kartu Ringkas</button>
                   <button type="button" class="seg-btn" data-trends-mob-view="table" aria-pressed="${state.trendsMobSuppView === "table"}">Tabel Penuh</button>
@@ -988,7 +1106,11 @@ export function renderTrendsView(
               : ""
           }
         </div>
-        ${suppContentHtml}
+        ${
+          state.trendsSuppTab === "segments" && !metricAvailable
+            ? `<div class="state-box trends-unavail-box" role="status"><p>${esc(data.metric_unavailable_reason || "Suplemen segmen belum tersedia untuk pos ini pada cakupan entitas aktif.")}</p></div>`
+            : suppContentHtml
+        }
         <div class="trends-supplement-foot">
           <span>Warna hijau/merah khusus kolom pembanding versus. Nilai kosong ditampilkan sebagai "n.a.".</span>
           ${data.source_sha256 ? `<span class="tabular">Sumber SHA-256: ${esc(data.source_sha256.slice(0, 8))}</span>` : ""}
@@ -1019,6 +1141,13 @@ export function renderTrendsView(
     });
   });
 
+  slot.querySelector<HTMLSelectElement>("#trends-metric-more")?.addEventListener("change", (ev) => {
+    const val = (ev.target as HTMLSelectElement).value as TrendsMetricKey | "";
+    if (val && val !== state.trendsMetric) {
+      void handlers.onSelectMetric(val);
+    }
+  });
+
   slot.querySelectorAll<HTMLButtonElement>("[data-trends-mix]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mode = btn.dataset.trendsMix as TrendsMixMode;
@@ -1030,6 +1159,13 @@ export function renderTrendsView(
     btn.addEventListener("click", () => {
       const mode = btn.dataset.trendsBridge as TrendsBridgeMode;
       if (mode && mode !== state.trendsBridgeMode) void handlers.onSelectBridgeMode(mode);
+    });
+  });
+
+  slot.querySelectorAll<HTMLButtonElement>("[data-trends-mob-bridge]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = btn.dataset.trendsMobBridge as TrendsMobBridgeView;
+      if (view && view !== state.trendsMobBridgeView) handlers.onSelectMobBridgeView(view);
     });
   });
 

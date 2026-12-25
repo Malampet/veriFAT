@@ -4682,6 +4682,37 @@ footer.foot {
   height: min(82dvh, 740px);
 }
 
+.assistant-panel.is-resizing {
+  transition: none;
+}
+
+.assistant-panel-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+}
+
+.assistant-panel-resize-handle > span {
+  width: 40px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(156, 180, 232, 0.28);
+  transition: background-color 140ms ease, width 140ms ease;
+}
+
+.assistant-panel-resize-handle:hover > span,
+.assistant-panel-resize-handle.is-dragging > span {
+  width: 56px;
+  background: rgba(195, 200, 247, 0.78);
+}
+
 .assistant-header {
   background: #141D2E;
   padding: 12px 14px;
@@ -5371,10 +5402,35 @@ footer.foot {
 }
 
 .assistant-composer {
-  padding: 10px 14px 12px;
+  position: relative;
+  padding: 6px 14px 12px;
   background: #141D2E;
   border-top: 1px solid rgba(195, 200, 247, 0.16);
   flex-shrink: 0;
+}
+
+.assistant-input-resize-handle {
+  width: 100%;
+  height: 12px;
+  margin-bottom: 4px;
+  cursor: ns-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+
+.assistant-input-resize-handle > span {
+  width: 36px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(156, 180, 232, 0.28);
+  transition: background-color 140ms ease, width 140ms ease;
+}
+
+.assistant-input-resize-handle:hover > span,
+.assistant-input-resize-handle.is-dragging > span {
+  width: 52px;
+  background: rgba(195, 200, 247, 0.78);
 }
 
 .assistant-composer-form {
@@ -5387,8 +5443,9 @@ footer.foot {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 44px;
-  max-height: 112px;
-  resize: vertical;
+  max-height: 220px;
+  resize: none;
+  overflow-y: auto;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid rgba(195, 200, 247, 0.3);
@@ -5396,6 +5453,21 @@ footer.foot {
   color: #F1F5F9;
   font-size: 0.85rem;
   line-height: 1.4;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 180, 232, 0.35) transparent;
+}
+
+.assistant-input::-webkit-scrollbar {
+  width: 6px;
+}
+
+.assistant-input::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.assistant-input::-webkit-scrollbar-thumb {
+  background: rgba(156, 180, 232, 0.32);
+  border-radius: 999px;
 }
 
 .assistant-input::placeholder {
@@ -5613,8 +5685,65 @@ footer.foot {
 
 /* Halaman Tren Perubahan (Opsi 3: Earnings Supplement) */
 .trends-root.is-refreshing {
-  opacity: 0.78;
-  transition: opacity 150ms ease;
+  opacity: 0.65;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.trends-metric-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trends-metric-select {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  min-width: 170px;
+}
+
+.trends-bridge-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trends-mob-bridge-switch {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .trends-metric-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .trends-metric-select {
+    width: 100%;
+    border-radius: 12px;
+  }
+
+  .trends-bridge-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .trends-mob-bridge-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
 }
 
 .trends-toolbar {

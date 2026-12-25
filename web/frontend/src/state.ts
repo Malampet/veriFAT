@@ -54,6 +54,7 @@ import type {
   TrendsEarningsSupplementResponse,
   TrendsMetricKey,
   TrendsMixMode,
+  TrendsMobBridgeView,
   TrendsMobSuppView,
   TrendsRangeMonths,
   TrendsSuppTab,
@@ -223,6 +224,7 @@ export interface AppState {
   trendsBridgeMode: TrendsBridgeMode;
   trendsSuppTab: TrendsSuppTab;
   trendsMobSuppView: TrendsMobSuppView;
+  trendsMobBridgeView: TrendsMobBridgeView;
   trendsFocusedIdx: number | null;
   trendsData: TrendsEarningsSupplementResponse | null;
   trendsLoading: boolean;
@@ -444,6 +446,7 @@ export function createInitialState(): AppState {
     trendsBridgeMode: "span",
     trendsSuppTab: "segments",
     trendsMobSuppView: "cards",
+    trendsMobBridgeView: "chart",
     trendsFocusedIdx: null,
     trendsData: null,
     trendsLoading: false,

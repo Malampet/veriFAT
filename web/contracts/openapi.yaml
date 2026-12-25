@@ -2319,7 +2319,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [revenue, ebitda, ebit, ocf]
+            enum: [revenue, gross_profit, cogs, opex, ebitda, ebit, net_income, ocf, fcf, cash, total_assets, ar, inventory, ap, total_liabilities, total_equity]
             default: revenue
         - name: bridge_mode
           in: query
@@ -2381,7 +2381,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [revenue, ebitda, ebit, ocf]
+            enum: [revenue, gross_profit, cogs, opex, ebitda, ebit, net_income, ocf, fcf, cash, total_assets, ar, inventory, ap, total_liabilities, total_equity]
             default: revenue
         - name: bridge_mode
           in: query
@@ -6337,6 +6337,10 @@ components:
         - range_months
         - metric
         - metric_label
+        - metric_group
+        - higher_better
+        - metric_available
+        - metric_unavailable_reason
         - bridge_mode
         - source_sha256
         - tie_out
@@ -6375,9 +6379,18 @@ components:
           enum: [3, 6, 12]
         metric:
           type: string
-          enum: [revenue, ebitda, ebit, ocf]
+          enum: [revenue, gross_profit, cogs, opex, ebitda, ebit, net_income, ocf, fcf, cash, total_assets, ar, inventory, ap, total_liabilities, total_equity]
         metric_label:
           type: string
+        metric_group:
+          type: string
+          enum: [laba_rugi, arus_kas, neraca]
+        higher_better:
+          type: boolean
+        metric_available:
+          type: boolean
+        metric_unavailable_reason:
+          type: [string, "null"]
         bridge_mode:
           type: string
           enum: [span, mom, budget]

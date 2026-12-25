@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import copy
+import json
+import os
+import threading
+from collections import OrderedDict, defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -12,6 +17,8 @@ from engine import (
     quantize_money,
 )
 from engine.duckdb_loader import open_readonly_connection
+from engine.group_5_fat_aggregator import _group_accounts
+from engine.group_consolidation_engine import run_group_consolidation
 from engine.period_comparison import NR_ACCOUNT_ORDER
 from engine.unit_financial_sources import read_period_sources
 from web.backend.services.common import (
@@ -24,22 +31,53 @@ from web.backend.services.common import (
     list_child_entities,
     load_entity_profiles,
     load_group_rules,
+    resolve_entity_dir,
 )
-from web.backend.services.duckdb_snapshot import adjusted_book
+from web.backend.services.duckdb_snapshot import _cached_file_sha256, adjusted_book
 from web.backend.services.financial_reports import (
     LENGTHS,
+    _compute_period_progress,
     _month,
+    _period_value,
+    _prorata_plan_value,
+    _resolve_as_of_date,
+    _scale_open_month_map,
+    _sub_consolidate_month,
+    _window,
     calculate,
 )
 
-VALID_METRICS: dict[str, tuple[str, str, str, str]] = {
-    "revenue": ("Pendapatan Bersih", "Laba_Rugi", "GRP-4100", "GRP-4100"),
-    "ebitda": ("EBITDA", "Laba_Rugi", "GRP-EBITDA", "GRP-4100"),
-    "ebit": ("Laba Usaha (EBIT)", "Laba_Rugi", "GRP-EBIT", "GRP-4100"),
-    "ocf": ("Arus Kas Operasi (OCF)", "Arus_Kas", "CF-CFO", "CF-CFO"),
+# (label, metric_group, section_key, report_code, drilldown_account_key, higher_better)
+VALID_METRICS: dict[str, tuple[str, str, str, str, str, bool]] = {
+    "revenue": ("Pendapatan Bersih", "laba_rugi", "Laba_Rugi", "GRP-4100", "GRP-4100", True),
+    "gross_profit": ("Laba Kotor", "laba_rugi", "Laba_Rugi", "GRP-GP", "GRP-4100", True),
+    "cogs": ("Harga Pokok Penjualan", "laba_rugi", "Laba_Rugi", "GRP-5000", "cogs", False),
+    "opex": ("Beban Operasional", "laba_rugi", "Laba_Rugi", "GRP-6100", "opex", False),
+    "ebitda": ("EBITDA", "laba_rugi", "Laba_Rugi", "GRP-EBITDA", "GRP-4100", True),
+    "ebit": ("Laba Usaha (EBIT)", "laba_rugi", "Laba_Rugi", "GRP-EBIT", "GRP-4100", True),
+    "net_income": ("Laba Bersih", "laba_rugi", "Laba_Rugi", "GRP-NI", "GRP-4100", True),
+    "ocf": ("Arus Kas Operasi (OCF)", "arus_kas", "Arus_Kas", "CF-CFO", "CF-CFO", True),
+    "fcf": ("Arus Kas Bebas", "arus_kas", "Arus_Kas", "CF-FCF", "CF-CFO", True),
+    "cash": ("Kas & Setara Kas", "arus_kas", "Arus_Kas", "CF-END", "cash", True),
+    "total_assets": ("Total Aset", "neraca", "Neraca", "BS-TA", "cash", True),
+    "ar": ("Piutang Usaha (AR)", "neraca", "Neraca", "BS-AR", "GRP-1120", True),
+    "inventory": ("Persediaan", "neraca", "Neraca", "BS-INV", "GRP-1130", True),
+    "ap": ("Utang Usaha (AP)", "neraca", "Neraca", "BS-AP", "GRP-2110", False),
+    "total_liabilities": ("Total Liabilitas", "neraca", "Neraca", "BS-TL", "GRP-2110", False),
+    "total_equity": ("Total Ekuitas", "neraca", "Neraca", "BS-EQ", "GRP-3100", True),
 }
+BALANCE_METRICS: frozenset[str] = frozenset(
+    key for key, meta in VALID_METRICS.items() if meta[1] == "neraca"
+)
 VALID_RANGES: frozenset[int] = frozenset({3, 6, 12})
 VALID_BRIDGE_MODES: frozenset[str] = frozenset({"span", "mom", "budget"})
+OPEX_SUB_LABELS: tuple[tuple[str, str, str, str], ...] = (
+    ("GRP-6100", "Beban Operasional dan SDM", "SDM & Ops", "GRP-6100"),
+    ("GRP-6200", "Beban Pemasaran dan Penjualan", "Pemasaran", "GRP-6200"),
+    ("GRP-6300", "Beban Penyusutan dan Amortisasi", "Penyusutan", "GRP-6300"),
+    ("GRP-6400", "Beban Umum dan Administrasi", "Umum", "GRP-6400"),
+    ("GRP-6900", "Beban Operasional Antarunit", "Antarunit", "GRP-6900"),
+)
 MONTH_SHORT_ID: dict[int, str] = {
     1: "Jan",
     2: "Feb",
@@ -71,6 +109,16 @@ SECTOR_LABELS: dict[str, str] = {
     "healthcare_clinic": "Klinik",
     "other_sector": "Usaha",
 }
+
+_TRENDS_CACHE_MAX = 128
+_TRENDS_CACHE_LOCK = threading.Lock()
+_TRENDS_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+
+
+def invalidate_trends_cache() -> None:
+    """Menghapus seluruh entri cache LRU suplemen tren."""
+    with _TRENDS_CACHE_LOCK:
+        _TRENDS_CACHE.clear()
 
 
 def _dec(raw: Any) -> Decimal | None:
@@ -127,6 +175,34 @@ def _section_rows(report: dict[str, Any], section_key: str) -> dict[str, dict[st
     return {}
 
 
+def _corrections_watermark(conn: Any, company_id: str, up_to_period: str | None) -> str:
+    if conn is None:
+        return "none"
+    if up_to_period:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(MAX(id)::text, '') AS max_id
+            FROM approved_corrections
+            WHERE company_id = %s AND period_id <= %s
+            """,
+            (company_id, up_to_period),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(MAX(id)::text, '') AS max_id
+            FROM approved_corrections
+            WHERE company_id = %s
+            """,
+            (company_id,),
+        ).fetchone()
+    if not row:
+        return "0:"
+    if isinstance(row, dict):
+        return f"{row.get('cnt', 0)}:{row.get('max_id', '')}"
+    return f"{row[0]}:{row[1]}"
+
+
 def _load_company_approved_corrections(conn: Any, company_id: str, up_to_period: str | None) -> list[dict[str, Any]]:
     if conn is None:
         return []
@@ -159,22 +235,21 @@ def _load_company_approved_corrections(conn: Any, company_id: str, up_to_period:
     return [dict(r) for r in rows]
 
 
-def _available_actual_periods(db_path: Path, entity_ids: list[str]) -> list[str]:
+def _available_actual_periods(dconn: Any, entity_ids: list[str]) -> list[str]:
     if not entity_ids:
         return []
-    with open_readonly_connection(db_path) as dconn:
-        rows = dconn.execute(
-            """
-            SELECT entity_id, period_id
-            FROM fact_ledger_monthly
-            WHERE entity_id = ANY(?)
-              AND basis_type = 'actual'
-              AND currency_code = 'IDR'
-              AND regexp_full_match(period_id, '[0-9]{4}-[0-9]{2}')
-            GROUP BY 1, 2
-            """,
-            [entity_ids],
-        ).fetchall()
+    rows = dconn.execute(
+        """
+        SELECT entity_id, period_id
+        FROM fact_ledger_monthly
+        WHERE entity_id = ANY(?)
+          AND basis_type = 'actual'
+          AND currency_code = 'IDR'
+          AND regexp_full_match(period_id, '[0-9]{4}-[0-9]{2}')
+        GROUP BY 1, 2
+        """,
+        [entity_ids],
+    ).fetchall()
     by_ent: dict[str, set[str]] = {}
     for eid, pid in rows:
         by_ent.setdefault(str(eid), set()).add(str(pid))
@@ -222,6 +297,324 @@ def _extract_metric_value(report: dict[str, Any], section_key: str, code: str, *
     if not row:
         return None
     return _dec(row.get(field))
+
+
+def _load_raw_ledger_map(
+    dconn: Any,
+    entity_id: str,
+    max_period: str,
+) -> dict[str, dict[str, dict[str, Decimal]]]:
+    rows = dconn.execute(
+        """
+        WITH plans AS (
+            SELECT * FROM fact_ledger_plan_versions
+            WHERE entity_id = ? AND effective_from <= last_day(CAST(? || '-01' AS DATE))
+            QUALIFY row_number() OVER (
+                PARTITION BY period_id, local_account_code, basis_type, counterparty_entity_id
+                ORDER BY effective_from DESC
+            ) = 1
+        ), available AS (
+            SELECT * EXCLUDE(effective_from) FROM plans
+            UNION ALL
+            SELECT * FROM fact_ledger_monthly
+            WHERE entity_id = ? AND period_id <= ? AND basis_type = 'actual'
+        )
+        SELECT basis_type, period_id, group_account_code, SUM(amount_decimal)
+        FROM available
+        WHERE currency_code = 'IDR'
+          AND comparator_status = 'present'
+          AND regexp_full_match(period_id, '[0-9]{4}-[0-9]{2}')
+        GROUP BY 1, 2, 3
+        """,
+        [entity_id, max_period, entity_id, max_period],
+    ).fetchall()
+    out: dict[str, dict[str, dict[str, Decimal]]] = {
+        "actual": defaultdict(dict),
+        "budget": defaultdict(dict),
+    }
+    for basis, pid, code, val in rows:
+        bkey = str(basis)
+        if bkey in out:
+            out[bkey][str(pid)][str(code)] = quantize_money(val)
+    return out
+
+
+def _scaled_history_for_window(
+    base_actual: dict[str, dict[str, Decimal]],
+    months: list[str],
+    cycle: str,
+    as_of_date: Any,
+) -> tuple[dict[str, dict[str, Decimal]], str | None, Decimal | None, bool]:
+    progress, open_month_id, open_month_ratio = _compute_period_progress(cycle, months, as_of_date)
+    is_open = bool(progress["is_open"])
+    if is_open and open_month_id and open_month_ratio is not None and open_month_id in base_actual and open_month_id in months:
+        copied = dict(base_actual)
+        copied[open_month_id] = _scale_open_month_map(base_actual[open_month_id], open_month_ratio)
+        return copied, open_month_id, open_month_ratio, True
+    return base_actual, open_month_id if is_open else None, open_month_ratio if is_open else None, is_open
+
+
+def _eval_book_metric(
+    book: dict[str, dict[str, Decimal]],
+    months: list[str],
+    code: str,
+    *,
+    is_budget: bool = False,
+    open_month_id: str | None = None,
+    open_month_ratio: Decimal | None = None,
+) -> Decimal | None:
+    if is_budget and open_month_id and open_month_ratio is not None and open_month_id in months:
+        raw = _prorata_plan_value(book, months, code, open_month_id, open_month_ratio)
+    else:
+        raw = _period_value(book, months, code)
+    return quantize_money(raw) if raw is not None else None
+
+
+def _compute_group_series_fast(
+    *,
+    dconn: Any,
+    root: Path,
+    snap_path: Path,
+    company_id: str,
+    rules: dict[str, Any],
+    all_profiles: dict[str, dict[str, Any]],
+    unit_members: list[str],
+    target_pids: list[str],
+    cycle: str,
+    end_period: str,
+    as_of_date: Any,
+    metric_code: str,
+) -> tuple[
+    dict[str, dict[str, Decimal]],
+    dict[str, dict[str, dict[str, Decimal]]],
+    dict[str, dict[str, dict[str, Decimal]]],
+    dict[str, Decimal | None],
+    dict[str, dict[str, Decimal | None]],
+    dict[str, Decimal | None],
+]:
+    """Menghitung seri konsolidasi grup dan anggota secara cepat pada satu koneksi DuckDB."""
+    step = LENGTHS[cycle]
+    max_pid = max(target_pids)
+    months_by_pid = {pid: _window(pid, step) for pid in target_pids}
+    all_needed_months = sorted({m for win in months_by_pid.values() for m in win})
+    min_prev_year = _month(min(all_needed_months), -12)
+
+    profiles_map: dict[str, dict[str, Any]] = {}
+    coa_maps: dict[str, dict[str, Any]] = {}
+    member_actual_base: dict[str, dict[str, dict[str, Decimal]]] = {}
+    member_budget_base: dict[str, dict[str, dict[str, Decimal]]] = {}
+    children_by_member: dict[str, list[str]] = {}
+    child_actual_base: dict[str, dict[str, dict[str, dict[str, Decimal]]]] = {}
+    child_budget_base: dict[str, dict[str, dict[str, dict[str, Decimal]]]] = {}
+
+    for m in unit_members:
+        folder = resolve_entity_dir(root, m)
+        profiles_map[m] = json.loads((folder / "unit_driver_profile.json").read_text(encoding="utf-8-sig"))
+        coa_maps[m] = json.loads((folder / "group_coa_map.json").read_text(encoding="utf-8-sig"))
+        m_hist, _ = read_period_sources(dconn, m, max_pid)
+        member_actual_base[m] = dict(m_hist.get("actual", {}))
+        member_budget_base[m] = dict(m_hist.get("budget", {}))
+        cids = list_child_entities(all_profiles, m)
+        if cids:
+            children_by_member[m] = cids
+            child_actual_base[m] = {}
+            child_budget_base[m] = {}
+            for cid in cids:
+                c_hist, _ = read_period_sources(dconn, cid, max_pid)
+                child_actual_base[m][cid] = dict(c_hist.get("actual", {}))
+                child_budget_base[m][cid] = dict(c_hist.get("budget", {}))
+
+    # Muat seluruh baris ledger dan kas aktual sekali untuk konsolidasi in-memory.
+    ledger_by_ent_period: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    cash_by_ent_period: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    ledger_rows = dconn.execute(
+        """
+        SELECT
+            f.entity_id, e.company_id, f.period_id, f.period_date,
+            f.local_account_code, f.group_account_code, f.statement_category,
+            f.basis_type, f.comparator_status, f.amount_decimal,
+            f.currency_code, f.counterparty_entity_id, f.is_provisional, f.source_row_count
+        FROM fact_ledger_monthly f
+        JOIN dim_entity e USING (entity_id)
+        WHERE f.entity_id = ANY(?)
+          AND f.basis_type = 'actual'
+          AND f.period_id >= ?
+          AND f.period_id <= ?
+        ORDER BY f.period_date ASC, f.group_account_code ASC, f.local_account_code ASC
+        """,
+        [unit_members, min_prev_year, max_pid],
+    ).fetchall()
+    for r in ledger_rows:
+        ledger_by_ent_period[(str(r[0]), str(r[2]))].append(
+            {
+                "entity_id": r[0],
+                "company_id": r[1],
+                "period_id": r[2],
+                "period_date": r[3].isoformat() if hasattr(r[3], "isoformat") else str(r[3]),
+                "local_account_code": r[4],
+                "group_account_code": r[5],
+                "statement_category": r[6],
+                "basis_type": r[7],
+                "comparator_status": r[8],
+                "amount_decimal": quantize_money(r[9]),
+                "currency_code": r[10],
+                "counterparty_entity_id": r[11],
+                "is_provisional": bool(r[12]),
+                "source_row_count": int(r[13]),
+            }
+        )
+    cash_rows = dconn.execute(
+        """
+        SELECT
+            entity_id, week_start_date, period_id, data_status,
+            opening_balance, cash_in, cash_out, net_cash,
+            closing_balance, peak_daily_burn, runway_days
+        FROM fact_cash_weekly
+        WHERE entity_id = ANY(?)
+          AND data_status = 'actual'
+          AND period_id >= ?
+          AND period_id <= ?
+        ORDER BY week_start_date ASC, data_status ASC
+        """,
+        [unit_members, min(all_needed_months), max_pid],
+    ).fetchall()
+    for r in cash_rows:
+        cash_by_ent_period[(str(r[0]), str(r[2]))].append(
+            {
+                "entity_id": r[0],
+                "week_start_date": r[1].isoformat() if hasattr(r[1], "isoformat") else str(r[1]),
+                "period_id": r[2],
+                "data_status": r[3],
+                "opening_balance": quantize_money(r[4]),
+                "cash_in": quantize_money(r[5]),
+                "cash_out": quantize_money(r[6]),
+                "net_cash": quantize_money(r[7]),
+                "closing_balance": quantize_money(r[8]),
+                "peak_daily_burn": quantize_money(r[9]),
+                "runway_days": quantize_money(r[10]),
+            }
+        )
+
+    eff_sha = _cached_file_sha256(snap_path)
+    month_bundles: dict[str, dict[str, Any]] = {}
+    for m_pid in all_needed_months:
+        prev_year_pid = _month(m_pid, -12)
+        ent_ledgers = {
+            m: [*ledger_by_ent_period.get((m, prev_year_pid), ()), *ledger_by_ent_period.get((m, m_pid), ())]
+            for m in unit_members
+        }
+        ent_cash = {m: list(cash_by_ent_period.get((m, m_pid), ())) for m in unit_members}
+        month_bundles[m_pid] = run_group_consolidation(
+            m_pid,
+            rules,
+            profiles_map,
+            coa_maps=coa_maps,
+            entity_ledgers=ent_ledgers,
+            entity_cash_feeds=ent_cash,
+            pdf_export_requested=False,
+            duckdb_snapshot_sha256=eff_sha,
+        )
+
+    # Sub-konsolidasi buku anggota bercabang untuk bulan yang lengkap (tanpa skala terbuka dulu).
+    def _build_member_actual_for_window(member_id: str, win: list[str]) -> dict[str, dict[str, Decimal]]:
+        progress, open_m_id, open_ratio = _compute_period_progress(cycle, win, as_of_date)
+        has_open = bool(progress["is_open"] and open_m_id and open_ratio is not None and open_m_id in win)
+        base_m = dict(member_actual_base[member_id])
+        if has_open and open_m_id in base_m:
+            base_m[open_m_id] = _scale_open_month_map(base_m[open_m_id], open_ratio)
+        cids = children_by_member.get(member_id, [])
+        if cids and all(all(p in child_actual_base[member_id][c] for p in win) for c in cids):
+            all_full = all(get_reporting_scope(all_profiles.get(c, {})) == "full_5_fat" for c in cids)
+            for p in win:
+                c_months = []
+                for c in cids:
+                    cm = child_actual_base[member_id][c][p]
+                    if has_open and p == open_m_id:
+                        cm = _scale_open_month_map(cm, open_ratio)
+                    c_months.append(cm)
+                base_m[p] = _sub_consolidate_month(base_m.get(p, {}), c_months, all_children_full_5_fat=all_full)
+        return base_m
+
+    group_actual_by_pid: dict[str, dict[str, Decimal]] = {}
+    group_totals: dict[str, Decimal | None] = {}
+    member_vals: dict[str, dict[str, Decimal | None]] = {m: {} for m in unit_members}
+    member_latest_book: dict[str, dict[str, Decimal]] = {}
+
+    for pid in target_pids:
+        win = months_by_pid[pid]
+        progress, open_m_id, open_ratio = _compute_period_progress(cycle, win, as_of_date)
+        has_open = bool(progress["is_open"] and open_m_id and open_ratio is not None and open_m_id in win)
+        m_books_win = {m: _build_member_actual_for_window(m, win) for m in unit_members}
+        grp_months: dict[str, dict[str, Decimal]] = {}
+        for m_pid in win:
+            bundle = month_bundles[m_pid]
+            if bundle["consolidation_status"] != "final" or any(m_pid not in m_books_win[m] for m in unit_members):
+                continue
+            elims = bundle["intercompany_eliminations"]
+            if has_open and m_pid == open_m_id:
+                scaled_elims = []
+                for elim in elims:
+                    ec = dict(elim)
+                    if ec.get("elim_type") != "ar_ap":
+                        ec["eliminated_amount"] = format_money(quantize_money(Decimal(str(ec["eliminated_amount"])) * open_ratio))
+                    scaled_elims.append(ec)
+                elims = scaled_elims
+            grp_months[m_pid] = _group_accounts([m_books_win[m][m_pid] for m in unit_members], elims)
+
+        if all(p in grp_months for p in win):
+            val = _eval_book_metric(grp_months, win, metric_code)
+            group_totals[pid] = val
+            if pid == end_period:
+                group_actual_by_pid = grp_months
+        else:
+            rep = calculate(root, snap_path, company_id, company_id, cycle, pid)
+            group_totals[pid] = _extract_metric_value(rep, _metric_section(metric_code), metric_code)
+
+        for m in unit_members:
+            if all(p in m_books_win[m] for p in win):
+                member_vals[m][pid] = _eval_book_metric(m_books_win[m], win, metric_code)
+            else:
+                member_vals[m][pid] = None
+            if pid == end_period:
+                member_latest_book[m] = {
+                    "GRP-4100": _eval_book_metric(m_books_win[m], win, "GRP-4100") or ZERO_DECIMAL,
+                    "GRP-6100": _eval_book_metric(m_books_win[m], win, "GRP-6100") or ZERO_DECIMAL,
+                } if all(p in m_books_win[m] for p in win) else {}
+
+    # Anggaran per anggota pada end_period (untuk jembatan mode budget).
+    end_win = months_by_pid[end_period]
+    end_prog, end_open_id, end_open_ratio = _compute_period_progress(cycle, end_win, as_of_date)
+    end_is_open = bool(end_prog["is_open"])
+    member_budgets: dict[str, Decimal | None] = {}
+    for m in unit_members:
+        b_map = dict(member_budget_base[m])
+        cids = children_by_member.get(m, [])
+        if cids and all(all(p in child_budget_base[m][c] for p in end_win) for c in cids):
+            all_full = all(get_reporting_scope(all_profiles.get(c, {})) == "full_5_fat" for c in cids)
+            for p in end_win:
+                c_months = [child_budget_base[m][c][p] for c in cids]
+                b_map[p] = _sub_consolidate_month(b_map.get(p, {}), c_months, all_children_full_5_fat=all_full)
+        member_budgets[m] = (
+            _eval_book_metric(
+                b_map,
+                end_win,
+                metric_code,
+                is_budget=end_is_open,
+                open_month_id=end_open_id,
+                open_month_ratio=end_open_ratio,
+            )
+            if all(p in b_map for p in end_win)
+            else None
+        )
+
+    return group_actual_by_pid, member_actual_base, member_budget_base, group_totals, member_vals, member_budgets
+
+
+def _metric_section(report_code: str) -> str:
+    for meta in VALID_METRICS.values():
+        if meta[3] == report_code:
+            return meta[2]
+    return "Laba_Rugi"
 
 
 def _liquidity_ratio_cards(report: dict[str, Any], reporting_scope: str) -> list[dict[str, str]]:
@@ -372,67 +765,198 @@ def _build_balance_3p(
     }
 
 
-def _unit_account_components(
-    report: dict[str, Any],
+def _sum_raw_account(
+    raw_hist: dict[str, dict[str, Decimal]],
+    months: list[str],
+    code: str,
+    *,
+    open_month_id: str | None = None,
+    open_month_ratio: Decimal | None = None,
+) -> Decimal | None:
+    found = False
+    total = ZERO_DECIMAL
+    for p in months:
+        val = raw_hist.get(p, {}).get(code)
+        if val is None:
+            continue
+        found = True
+        if open_month_id and open_month_ratio is not None and p == open_month_id:
+            val = quantize_money(val * open_month_ratio)
+        total += val
+    return quantize_money(total) if found else None
+
+
+def _unit_components_from_history(
+    book: dict[str, dict[str, Decimal]],
+    raw_hist: dict[str, dict[str, Decimal]],
+    months: list[str],
     *,
     metric: str,
     entity_id: str,
-    raw_actual_rev_ic: Decimal | None,
-    raw_budget_rev_ic: Decimal | None,
-    field: str = "value",
+    metric_code: str,
+    metric_dd_key: str,
+    is_budget: bool = False,
+    open_month_id: str | None = None,
+    open_month_ratio: Decimal | None = None,
+    target_override: Decimal | None = None,
 ) -> list[dict[str, Any]]:
-    lr = _section_rows(report, "Laba_Rugi")
-    ak = _section_rows(report, "Arus_Kas")
+    def val(code: str) -> Decimal | None:
+        return _eval_book_metric(
+            book,
+            months,
+            code,
+            is_budget=is_budget,
+            open_month_id=open_month_id,
+            open_month_ratio=open_month_ratio,
+        )
 
-    def val(sec: dict[str, dict[str, Any]], code: str) -> Decimal | None:
-        row = sec.get(code)
-        return _dec(row.get(field)) if row else None
+    def raw_sum(code: str) -> Decimal | None:
+        return _sum_raw_account(
+            raw_hist,
+            months,
+            code,
+            open_month_id=open_month_id,
+            open_month_ratio=open_month_ratio,
+        )
+
+    def item(key: str, label: str, tag: str, dd_key: str, value: Decimal | None) -> dict[str, Any]:
+        return {
+            "key": key,
+            "label": label,
+            "tag": tag,
+            "entity_id": entity_id,
+            "drilldown_account_key": dd_key,
+            "value": quantize_money(value) if value is not None else None,
+            "is_elimination": False,
+        }
+
+    target = target_override if target_override is not None else val(metric_code)
+    items: list[dict[str, Any]] = []
 
     if metric == "revenue":
-        total_rev = val(lr, "GRP-4100")
-        rev_ic = raw_actual_rev_ic if field == "value" else raw_budget_rev_ic
-        if rev_ic is not None and rev_ic != ZERO_DECIMAL and total_rev is not None:
-            return [
-                {"key": "GRP-4100", "label": "Pendapatan Usaha Pihak Ketiga", "tag": "Eksternal", "entity_id": entity_id, "drilldown_account_key": "GRP-4100", "value": quantize_money(total_rev - rev_ic), "is_elimination": False},
-                {"key": "GRP-4900", "label": "Pendapatan Antarunit", "tag": "Antarunit", "entity_id": entity_id, "drilldown_account_key": "GRP-4900", "value": quantize_money(rev_ic), "is_elimination": False},
+        rev_ic = raw_sum("GRP-4900")
+        if rev_ic is not None and rev_ic != ZERO_DECIMAL and target is not None:
+            items = [
+                item("GRP-4100", "Pendapatan Usaha Pihak Ketiga", "Eksternal", "GRP-4100", target - rev_ic),
+                item("GRP-4900", "Pendapatan Antarunit", "Antarunit", "GRP-4900", rev_ic),
             ]
-        return [
-            {"key": "GRP-4100", "label": "Pendapatan Usaha", "tag": "Pendapatan", "entity_id": entity_id, "drilldown_account_key": "GRP-4100", "value": total_rev, "is_elimination": False}
-        ]
-
-    if metric == "ebit":
-        rev = val(lr, "GRP-4100")
-        cogs = val(lr, "GRP-5000")
-        opex = val(lr, "GRP-6100")
-        target = val(lr, "GRP-EBIT")
+        else:
+            items = [item("GRP-4100", "Pendapatan Usaha", "Pendapatan", "GRP-4100", target)]
+    elif metric == "gross_profit":
+        rev = val("GRP-4100")
+        cogs = val("GRP-5000")
         items = [
-            {"key": "GRP-4100", "label": "Pendapatan Usaha", "tag": "Pendapatan", "entity_id": entity_id, "drilldown_account_key": "GRP-4100", "value": rev, "is_elimination": False},
-            {"key": "GRP-5000", "label": "Beban Pokok Pendapatan", "tag": "HPP", "entity_id": entity_id, "drilldown_account_key": "cogs", "value": -cogs if cogs is not None else None, "is_elimination": False},
-            {"key": "GRP-6100", "label": "Beban Operasional", "tag": "OpEx", "entity_id": entity_id, "drilldown_account_key": "opex", "value": -opex if opex is not None else None, "is_elimination": False},
+            item("GRP-4100", "Pendapatan Usaha", "Pendapatan", "GRP-4100", rev),
+            item("GRP-5000", "Beban Pokok Pendapatan", "HPP", "cogs", -cogs if cogs is not None else None),
+        ]
+    elif metric == "cogs":
+        cogs_ext = val("GRP-5100")
+        cogs_ic = val("GRP-5900")
+        if cogs_ext is not None:
+            items.append(item("GRP-5100", "HPP Pihak Ketiga", "Eksternal", "GRP-5100", cogs_ext))
+        if cogs_ic is not None and cogs_ic != ZERO_DECIMAL:
+            items.append(item("GRP-5900", "HPP Antarunit", "Antarunit", "GRP-5900", cogs_ic))
+        if not items:
+            items = [item("GRP-5000", "Harga Pokok Penjualan", "HPP", "cogs", target)]
+    elif metric == "opex":
+        for code, label, tag, dd_key in OPEX_SUB_LABELS:
+            sub_val = raw_sum(code)
+            if sub_val is not None and sub_val != ZERO_DECIMAL:
+                items.append(item(code, label, tag, dd_key, sub_val))
+        if not items:
+            items = [item("GRP-6100", "Beban Operasional", "OpEx", "opex", target)]
+    elif metric == "ebit":
+        rev = val("GRP-4100")
+        cogs = val("GRP-5000")
+        opex = val("GRP-6100")
+        items = [
+            item("GRP-4100", "Pendapatan Usaha", "Pendapatan", "GRP-4100", rev),
+            item("GRP-5000", "Beban Pokok Pendapatan", "HPP", "cogs", -cogs if cogs is not None else None),
+            item("GRP-6100", "Beban Operasional", "OpEx", "opex", -opex if opex is not None else None),
         ]
     elif metric == "ebitda":
-        rev = val(lr, "GRP-4100")
-        cogs = val(lr, "GRP-5000")
-        opex = val(lr, "GRP-6100")
-        ebit = val(lr, "GRP-EBIT")
-        ebitda = val(lr, "GRP-EBITDA")
-        target = ebitda
+        rev = val("GRP-4100")
+        cogs = val("GRP-5000")
+        opex = val("GRP-6100")
+        ebit = val("GRP-EBIT")
+        ebitda = val("GRP-EBITDA")
         opex_non_da: Decimal | None = None
         if opex is not None and ebit is not None and ebitda is not None:
             depr = ebitda - ebit
             opex_non_da = quantize_money(opex - depr)
         items = [
-            {"key": "GRP-4100", "label": "Pendapatan Usaha", "tag": "Pendapatan", "entity_id": entity_id, "drilldown_account_key": "GRP-4100", "value": rev, "is_elimination": False},
-            {"key": "GRP-5000", "label": "Beban Pokok Pendapatan", "tag": "HPP", "entity_id": entity_id, "drilldown_account_key": "cogs", "value": -cogs if cogs is not None else None, "is_elimination": False},
-            {"key": "OPEX-NON-DA", "label": "Beban Operasional di Luar Penyusutan", "tag": "OpEx Tunai", "entity_id": entity_id, "drilldown_account_key": "opex", "value": -opex_non_da if opex_non_da is not None else None, "is_elimination": False},
+            item("GRP-4100", "Pendapatan Usaha", "Pendapatan", "GRP-4100", rev),
+            item("GRP-5000", "Beban Pokok Pendapatan", "HPP", "cogs", -cogs if cogs is not None else None),
+            item("OPEX-NON-DA", "Beban Operasional di Luar Penyusutan", "OpEx Tunai", "opex", -opex_non_da if opex_non_da is not None else None),
         ]
-    else:
-        target = val(ak, "CF-CFO")
+    elif metric == "net_income":
+        rev = val("GRP-4100")
+        cogs = val("GRP-5000")
+        opex = val("GRP-6100")
+        tax = val("GRP-7100")
         items = [
-            {"key": "CF-IN", "label": "Penerimaan dari Pelanggan", "tag": "Kas Masuk", "entity_id": entity_id, "drilldown_account_key": "revenue", "value": val(ak, "CF-IN"), "is_elimination": False},
-            {"key": "CF-HPP", "label": "Pembayaran Bahan Baku dan HPP", "tag": "Kas HPP", "entity_id": entity_id, "drilldown_account_key": "cogs", "value": val(ak, "CF-HPP"), "is_elimination": False},
-            {"key": "CF-OPEX", "label": "Pembayaran Gaji dan Operasional", "tag": "Kas OpEx", "entity_id": entity_id, "drilldown_account_key": "opex", "value": val(ak, "CF-OPEX"), "is_elimination": False},
-            {"key": "CF-TAXWC", "label": "Pajak dan Modal Kerja", "tag": "Modal Kerja", "entity_id": entity_id, "drilldown_account_key": "CF-TAXWC", "value": val(ak, "CF-TAXWC"), "is_elimination": False},
+            item("GRP-4100", "Pendapatan Usaha", "Pendapatan", "GRP-4100", rev),
+            item("GRP-5000", "Beban Pokok Pendapatan", "HPP", "cogs", -cogs if cogs is not None else None),
+            item("GRP-6100", "Beban Operasional", "OpEx", "opex", -opex if opex is not None else None),
+            item("GRP-7100", "Beban Pajak Penghasilan", "Pajak", "GRP-7100", -tax if tax is not None else None),
+        ]
+    elif metric == "ocf":
+        items = [
+            item("CF-IN", "Penerimaan dari Pelanggan", "Kas Masuk", "revenue", val("CF-IN")),
+            item("CF-HPP", "Pembayaran Bahan Baku dan HPP", "Kas HPP", "cogs", val("CF-HPP")),
+            item("CF-OPEX", "Pembayaran Gaji dan Operasional", "Kas OpEx", "opex", val("CF-OPEX")),
+            item("CF-TAXWC", "Pajak dan Modal Kerja", "Modal Kerja", "CF-TAXWC", val("CF-TAXWC")),
+        ]
+    elif metric == "fcf":
+        items = [
+            item("CF-CFO", "Arus Kas Operasi", "Operasi", "CF-CFO", val("CF-CFO")),
+            item("CF-CFI", "Arus Kas Investasi", "Investasi", "CF-CFI", val("CF-CFI")),
+        ]
+    elif metric == "cash":
+        items = [
+            item("CF-BEGIN", "Saldo Kas Awal", "Saldo Awal", "cash", val("CF-BEGIN")),
+            item("CF-CFO", "Arus Kas Operasi", "Operasi", "CF-CFO", val("CF-CFO")),
+            item("CF-CFI", "Arus Kas Investasi", "Investasi", "CF-CFI", val("CF-CFI")),
+            item("CF-CFF", "Arus Kas Pendanaan", "Pendanaan", "CF-CFF", val("CF-CFF")),
+        ]
+    elif metric == "total_assets":
+        ar_ext = val("BS-AR-EXT")
+        ar_ic = val("GRP-1290")
+        items = [
+            item("GRP-1100", "Kas dan Setara Kas", "Aset Lancar", "cash", val("BS-CASH")),
+            item("GRP-1120", "Piutang Usaha", "Aset Lancar", "GRP-1120", ar_ext),
+        ]
+        if ar_ic is not None and ar_ic != ZERO_DECIMAL:
+            items.append(item("GRP-1290", "Piutang Antarunit", "Antarunit", "GRP-1290", ar_ic))
+        items.append(item("GRP-1130", "Persediaan", "Aset Lancar", "GRP-1130", val("BS-INV")))
+        items.append(item("GRP-1200", "Aset Tetap Neto", "Aset Tetap", "GRP-1200", val("BS-FA")))
+    elif metric == "ar":
+        ar_ext = val("BS-AR-EXT")
+        ar_ic = val("GRP-1290")
+        items = [item("GRP-1120", "Piutang Usaha Pihak Ketiga", "Eksternal", "GRP-1120", ar_ext)]
+        if ar_ic is not None and ar_ic != ZERO_DECIMAL:
+            items.append(item("GRP-1290", "Piutang Antarunit", "Antarunit", "GRP-1290", ar_ic))
+    elif metric == "inventory":
+        items = [item("GRP-1130", "Persediaan", "Aset Lancar", "GRP-1130", val("BS-INV"))]
+    elif metric == "ap":
+        ap_ext = val("BS-AP-EXT")
+        ap_ic = val("GRP-2190")
+        items = [item("GRP-2110", "Utang Usaha Pihak Ketiga", "Eksternal", "GRP-2110", ap_ext)]
+        if ap_ic is not None and ap_ic != ZERO_DECIMAL:
+            items.append(item("GRP-2190", "Utang Antarunit", "Antarunit", "GRP-2190", ap_ic))
+    elif metric == "total_liabilities":
+        ap_ext = val("BS-AP-EXT")
+        ap_ic = val("GRP-2190")
+        items = [item("GRP-2110", "Utang Usaha", "Lancar", "GRP-2110", ap_ext)]
+        if ap_ic is not None and ap_ic != ZERO_DECIMAL:
+            items.append(item("GRP-2190", "Utang Antarunit", "Antarunit", "GRP-2190", ap_ic))
+        items.append(item("GRP-2120", "Utang Pajak", "Lancar", "GRP-2120", val("BS-TAX")))
+        items.append(item("GRP-2200", "Utang Jangka Panjang", "Jangka Panjang", "GRP-2200", val("BS-LTD")))
+    else:
+        items = [
+            item("GRP-3100", "Modal Disetor", "Ekuitas", "GRP-3100", val("GRP-3100")),
+            item("GRP-3200", "Saldo Laba Ditahan", "Ekuitas", "GRP-3200", val("GRP-3200")),
+            item("GRP-3300", "Laba Tahun Berjalan", "Ekuitas", "GRP-3300", val("GRP-3300")),
         ]
 
     if target is not None and all(it["value"] is not None for it in items):
@@ -440,16 +964,18 @@ def _unit_account_components(
         diff = quantize_money(target - comp_sum)
         if diff != ZERO_DECIMAL:
             items.append(
-                {
-                    "key": "other_adj",
-                    "label": "Penyesuaian Lainnya",
-                    "tag": "Penyesuaian",
-                    "entity_id": entity_id,
-                    "drilldown_account_key": "CF-CFO" if metric == "ocf" else "GRP-4100",
-                    "value": diff,
-                    "is_elimination": False,
-                }
+                item("other_adj", "Penyesuaian Lainnya", "Penyesuaian", metric_dd_key, diff)
             )
+    elif target is not None and any(it["value"] is None for it in items):
+        valid_items = [it for it in items if it["value"] is not None]
+        if valid_items:
+            comp_sum = sum((quantize_money(it["value"]) for it in valid_items), ZERO_DECIMAL)
+            diff = quantize_money(target - comp_sum)
+            items = valid_items
+            if diff != ZERO_DECIMAL:
+                items.append(item("other_adj", "Penyesuaian Lainnya", "Penyesuaian", metric_dd_key, diff))
+        else:
+            items = [item(metric_code, VALID_METRICS[metric][0], "Total", metric_dd_key, target)]
     return items
 
 
@@ -638,6 +1164,14 @@ def _build_bridge(
     }
 
 
+def _store_trends_cache(key: tuple[Any, ...], payload: dict[str, Any]) -> None:
+    with _TRENDS_CACHE_LOCK:
+        _TRENDS_CACHE[key] = copy.deepcopy(payload)
+        _TRENDS_CACHE.move_to_end(key)
+        while len(_TRENDS_CACHE) > _TRENDS_CACHE_MAX:
+            _TRENDS_CACHE.popitem(last=False)
+
+
 def build_trends_earnings_supplement(
     *,
     conn: Any,
@@ -659,13 +1193,15 @@ def build_trends_earnings_supplement(
     if range_months not in VALID_RANGES:
         raise ValueError("Rentang bulan harus bernilai 3, 6, atau 12.")
     if metric not in VALID_METRICS:
-        raise ValueError("Pos tren harus revenue, ebitda, ebit, atau ocf.")
+        valid_str = ", ".join(VALID_METRICS)
+        raise ValueError(f"Pos tren tidak dikenal. Pilih salah satu dari: {valid_str}.")
     if bridge_mode not in VALID_BRIDGE_MODES:
         raise ValueError("Mode jembatan harus span, mom, atau budget.")
 
-    metric_label, metric_section, metric_code, metric_dd_key = VALID_METRICS[metric]
+    metric_label, metric_group, metric_section, metric_code, metric_dd_key, higher_better = VALID_METRICS[metric]
     all_profiles = load_entity_profiles(root, company_id)
     is_group = entity_id == company_id
+    rules: dict[str, Any] = {}
     if is_group:
         rules = load_group_rules(root)
         if rules.get("company_id") != company_id:
@@ -700,165 +1236,260 @@ def build_trends_earnings_supplement(
         avail_targets = child_ids if child_ids else [entity_id]
         segment_type_label = "Cabang" if child_ids else "Pos Akun"
 
+    # Periksa cache LRU aman-thread berbasis sidik jari DuckDB dan watermark koreksi PG.
+    cache_key: tuple[Any, ...] | None = None
+    try:
+        resolved_root = Path(root).resolve()
+        resolved_db = Path(db_path).resolve()
+        db_stat = resolved_db.stat()
+        as_of_date = _resolve_as_of_date(resolved_root, resolved_db)
+        watermark = _corrections_watermark(conn, company_id, period_id)
+        cache_key = (
+            str(resolved_root),
+            os.getenv("VERIFAT_CONFIG_PROFILE", ""),
+            str(resolved_db),
+            db_stat.st_mtime_ns,
+            db_stat.st_size,
+            watermark,
+            as_of_date.isoformat(),
+            company_id,
+            entity_id,
+            cycle,
+            period_id or "__latest__",
+            range_months,
+            metric,
+            bridge_mode,
+        )
+        with _TRENDS_CACHE_LOCK:
+            cached = _TRENDS_CACHE.get(cache_key)
+            if cached is not None:
+                _TRENDS_CACHE.move_to_end(cache_key)
+                return copy.deepcopy(cached)
+    except OSError:
+        cache_key = None
+
     changes = _load_company_approved_corrections(conn, company_id, period_id)
     with adjusted_book(db_path, company_id, changes) as (snap_path, source_sha, _):
-        available = _available_actual_periods(snap_path, avail_targets)
-        end_period, period_ids = _select_period_window(
-            available,
-            cycle=cycle,
-            period_id=period_id,
-            range_months=range_months,
-        )
-        period_labels = [_period_label(cycle, pid) for pid in period_ids]
-        step = LENGTHS[cycle]
-        yoy_period = _month(end_period, -12)
-        prior_period = _month(end_period, -step)
-        avail_set = set(available)
+        as_of_date = _resolve_as_of_date(root, snap_path)
+        with open_readonly_connection(snap_path) as dconn:
+            available = _available_actual_periods(dconn, avail_targets)
+            end_period, period_ids = _select_period_window(
+                available,
+                cycle=cycle,
+                period_id=period_id,
+                range_months=range_months,
+            )
+            period_labels = [_period_label(cycle, pid) for pid in period_ids]
+            step = LENGTHS[cycle]
+            yoy_period = _month(end_period, -12)
+            prior_period = _month(end_period, -step)
+            avail_set = set(available)
 
-        reports_by_pid = {
-            pid: calculate(root, snap_path, company_id, entity_id, cycle, pid)
-            for pid in period_ids
-        }
-        latest_report = reports_by_pid[end_period]
-        totals_dec = [
-            _extract_metric_value(reports_by_pid[pid], metric_section, metric_code) or ZERO_DECIMAL
-            for pid in period_ids
-        ]
+            latest_report = calculate(root, snap_path, company_id, entity_id, cycle, end_period)
+            balance_3p = _build_balance_3p(
+                latest_report,
+                reporting_scope=reporting_scope,
+                parent_entity_name=parent_entity_name,
+            )
+            liquidity_ratios = _liquidity_ratio_cards(latest_report, reporting_scope)
+            base_checks = list(latest_report.get("checks", []))
+            base_passed = sum(1 for c in base_checks if c.get("passed"))
 
-        # Muat laporan pembanding periode lalu dan YoY bila tersedia di DuckDB.
-        prior_report: dict[str, Any] | None = None
-        if len(period_ids) == 1 and prior_period in avail_set:
-            prior_report = calculate(root, snap_path, company_id, entity_id, cycle, prior_period)
-        yoy_report: dict[str, Any] | None = (
-            calculate(root, snap_path, company_id, entity_id, cycle, yoy_period)
-            if yoy_period in avail_set
-            else None
-        )
-
-        segments_dec: list[dict[str, Any]] = []
-        budget_total: Decimal | None = _extract_metric_value(latest_report, metric_section, metric_code, field="budget")
-        budget_segments: list[dict[str, Any]] | None = None
-        prior_segments: list[dict[str, Any]] | None = None
-
-        if is_group or child_ids:
-            members = unit_members if is_group else child_ids
-            member_reports: dict[str, dict[str, dict[str, Any]]] = {
-                m: {
-                    pid: calculate(root, snap_path, company_id, m, cycle, pid)
-                    for pid in period_ids
-                }
-                for m in members
-            }
-            for m in members:
-                m_prof = all_profiles.get(m, {})
-                m_label = str(m_prof.get("entity_name") or m)
-                m_tag = (
-                    SECTOR_LABELS.get(str(m_prof.get("sector") or ""), "Unit")
-                    if is_group
-                    else ("P&L & Kas" if get_reporting_scope(m_prof) == "pnl_cash_only" else "Cabang")
+            # Cabang berlingkup Laba Rugi dan Arus Kas mengembalikan status bersih untuk pos Neraca.
+            if reporting_scope == "pnl_cash_only" and metric in BALANCE_METRICS:
+                induk = parent_entity_name or "Unit Induk"
+                unavail_reason = (
+                    f"Pos {metric_label} dikonsolidasikan pada {induk} "
+                    "(cabang berlingkup Laba Rugi dan Arus Kas)."
                 )
-                vals = [
-                    _extract_metric_value(member_reports[m][pid], metric_section, metric_code) or ZERO_DECIMAL
+                payload_sha = digest(
+                    {
+                        "source_sha256": source_sha,
+                        "company_id": company_id,
+                        "entity_id": entity_id,
+                        "cycle": cycle,
+                        "period_id": end_period,
+                        "range_months": range_months,
+                        "metric": metric,
+                        "bridge_mode": bridge_mode,
+                        "metric_available": False,
+                    }
+                )
+                result = {
+                    "company_id": company_id,
+                    "entity_id": entity_id,
+                    "entity_name": entity_name,
+                    "entity_level": entity_level,
+                    "reporting_scope": reporting_scope,
+                    "cycle": cycle,
+                    "period_id": end_period,
+                    "range_months": range_months,
+                    "metric": metric,
+                    "metric_label": metric_label,
+                    "metric_group": metric_group,
+                    "higher_better": higher_better,
+                    "metric_available": False,
+                    "metric_unavailable_reason": unavail_reason,
+                    "bridge_mode": bridge_mode,
+                    "source_sha256": payload_sha,
+                    "tie_out": {
+                        "passed_count": base_passed,
+                        "total_count": len(base_checks),
+                        "is_balanced": base_passed == len(base_checks),
+                        "diff_idr": "0.00",
+                    },
+                    "period_labels": period_labels,
+                    "period_ids": period_ids,
+                    "totals_idr": [],
+                    "span_change_idr": None,
+                    "span_change_pct": None,
+                    "segment_type_label": segment_type_label,
+                    "segments": [],
+                    "totals_row": {
+                        "label": f"Total {metric_label}",
+                        "values_idr": [],
+                        "overhead_ratio_pct": None,
+                        "prior_change_pct": None,
+                        "yoy_change_pct": None,
+                        "span_change_pct": None,
+                    },
+                    "bridge": {
+                        "start_label": period_labels[0],
+                        "end_label": period_labels[-1],
+                        "start_idr": None,
+                        "end_idr": None,
+                        "net_delta_idr": None,
+                        "tie_out_diff_idr": "0.00",
+                        "available": False,
+                        "unavailable_reason": unavail_reason,
+                        "factors": [],
+                    },
+                    "balance_3p": balance_3p,
+                    "liquidity_ratios": liquidity_ratios,
+                    "analyst_tables": list(latest_report.get("analyst_tables", [])),
+                }
+                if cache_key is not None:
+                    _store_trends_cache(cache_key, result)
+                return result
+
+            need_prior = len(period_ids) == 1 and prior_period in avail_set
+            need_yoy = yoy_period in avail_set
+            target_pids = list(
+                dict.fromkeys(
+                    [
+                        *period_ids,
+                        *([prior_period] if need_prior else []),
+                        *([yoy_period] if need_yoy else []),
+                    ]
+                )
+            )
+            max_pid = max(target_pids)
+            budget_total = _extract_metric_value(latest_report, metric_section, metric_code, field="budget")
+            end_truth_val = _extract_metric_value(latest_report, metric_section, metric_code) or ZERO_DECIMAL
+
+            segments_dec: list[dict[str, Any]] = []
+            budget_segments: list[dict[str, Any]] | None = None
+            prior_segments: list[dict[str, Any]] | None = None
+            totals_dec: list[Decimal] = []
+            prior_total: Decimal | None = None
+            yoy_total: Decimal | None = None
+
+            if is_group:
+                _, member_actual_base, _, grp_totals_map, member_vals_map, member_budgets = (
+                    _compute_group_series_fast(
+                        dconn=dconn,
+                        root=root,
+                        snap_path=snap_path,
+                        company_id=company_id,
+                        rules=rules,
+                        all_profiles=all_profiles,
+                        unit_members=unit_members,
+                        target_pids=target_pids,
+                        cycle=cycle,
+                        end_period=end_period,
+                        as_of_date=as_of_date,
+                        metric_code=metric_code,
+                    )
+                )
+                totals_dec = [
+                    end_truth_val if pid == end_period else (grp_totals_map.get(pid) or ZERO_DECIMAL)
                     for pid in period_ids
                 ]
-                latest_m = member_reports[m][end_period]
-                m_rev = _extract_metric_value(latest_m, "Laba_Rugi", "GRP-4100")
-                m_opex = _extract_metric_value(latest_m, "Laba_Rugi", "GRP-6100")
-                overhead = _pct_ratio(abs(m_opex) if m_opex is not None else None, m_rev, places="0.1")
-                if len(period_ids) >= 2:
-                    prev_m_val: Decimal | None = vals[-2]
-                elif prior_period in avail_set:
-                    pm_rep = calculate(root, snap_path, company_id, m, cycle, prior_period)
-                    prev_m_val = _extract_metric_value(pm_rep, metric_section, metric_code)
-                else:
-                    prev_m_val = None
-                yoy_m_val: Decimal | None = (
-                    _extract_metric_value(
-                        calculate(root, snap_path, company_id, m, cycle, yoy_period),
-                        metric_section,
-                        metric_code,
+                prior_total = totals_dec[-2] if len(totals_dec) >= 2 else (grp_totals_map.get(prior_period) if need_prior else None)
+                yoy_total = grp_totals_map.get(yoy_period) if need_yoy else None
+                end_win = _window(end_period, step)
+                for m in unit_members:
+                    m_prof = all_profiles.get(m, {})
+                    m_label = str(m_prof.get("entity_name") or m)
+                    m_tag = SECTOR_LABELS.get(str(m_prof.get("sector") or ""), "Unit")
+                    vals = [member_vals_map[m].get(pid) or ZERO_DECIMAL for pid in period_ids]
+                    m_scaled, m_open_id, m_open_ratio, m_is_open = _scaled_history_for_window(
+                        member_actual_base[m], end_win, cycle, as_of_date
                     )
-                    if yoy_period in avail_set
-                    else None
-                )
-                segments_dec.append(
-                    {
-                        "key": m,
-                        "label": m_label,
-                        "tag": m_tag,
-                        "entity_id": m,
-                        "drilldown_account_key": metric_dd_key,
-                        "values": vals,
-                        "overhead_ratio_pct": overhead,
-                        "prior_val": prev_m_val,
-                        "yoy_val": yoy_m_val,
-                        "is_elimination": False,
-                    }
-                )
-
-            elim_vals = [
-                quantize_money(totals_dec[i] - sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
-                for i in range(len(period_ids))
-            ]
-            if any(v != ZERO_DECIMAL for v in elim_vals):
-                if len(period_ids) >= 2:
-                    elim_prior: Decimal | None = elim_vals[-2]
-                elif prior_report is not None:
-                    pt = _extract_metric_value(prior_report, metric_section, metric_code) or ZERO_DECIMAL
-                    ps = sum(
-                        (
-                            _extract_metric_value(
-                                calculate(root, snap_path, company_id, m, cycle, prior_period),
-                                metric_section,
-                                metric_code,
-                            )
-                            or ZERO_DECIMAL
-                            for m in members
-                        ),
-                        ZERO_DECIMAL,
+                    m_rev = _eval_book_metric(m_scaled, end_win, "GRP-4100", open_month_id=m_open_id if m_is_open else None, open_month_ratio=m_open_ratio if m_is_open else None)
+                    m_opex = _eval_book_metric(m_scaled, end_win, "GRP-6100", open_month_id=m_open_id if m_is_open else None, open_month_ratio=m_open_ratio if m_is_open else None)
+                    overhead = _pct_ratio(abs(m_opex) if m_opex is not None else None, m_rev, places="0.1")
+                    prev_m_val = vals[-2] if len(period_ids) >= 2 else (member_vals_map[m].get(prior_period) if need_prior else None)
+                    yoy_m_val = member_vals_map[m].get(yoy_period) if need_yoy else None
+                    segments_dec.append(
+                        {
+                            "key": m,
+                            "label": m_label,
+                            "tag": m_tag,
+                            "entity_id": m,
+                            "drilldown_account_key": metric_dd_key,
+                            "values": vals,
+                            "overhead_ratio_pct": overhead,
+                            "prior_val": prev_m_val,
+                            "yoy_val": yoy_m_val,
+                            "is_elimination": False,
+                        }
                     )
-                    elim_prior = quantize_money(pt - ps)
-                else:
-                    elim_prior = None
-                segments_dec.append(
-                    {
-                        "key": "eliminations" if is_group else "parent_adjustment",
-                        "label": "Eliminasi Antarunit" if is_group else "Penyesuaian Induk Unit",
-                        "tag": "Eliminasi" if is_group else "Penyesuaian",
-                        "entity_id": entity_id,
-                        "drilldown_account_key": metric_dd_key,
-                        "values": elim_vals,
-                        "overhead_ratio_pct": None,
-                        "prior_val": elim_prior,
-                        "yoy_val": None,
-                        "is_elimination": True,
-                    }
-                )
 
-            if budget_total is not None:
-                b_items: list[dict[str, Any]] = []
-                all_bud_ok = True
-                for m in members:
-                    mb = _extract_metric_value(member_reports[m][end_period], metric_section, metric_code, field="budget")
-                    if mb is None:
-                        all_bud_ok = False
-                        break
-                    b_items.append(
+                elim_vals = [
+                    quantize_money(totals_dec[i] - sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
+                    for i in range(len(period_ids))
+                ]
+                if any(v != ZERO_DECIMAL for v in elim_vals):
+                    if len(period_ids) >= 2:
+                        elim_prior: Decimal | None = elim_vals[-2]
+                    elif need_prior and prior_total is not None:
+                        ps = sum((member_vals_map[m].get(prior_period) or ZERO_DECIMAL for m in unit_members), ZERO_DECIMAL)
+                        elim_prior = quantize_money(prior_total - ps)
+                    else:
+                        elim_prior = None
+                    segments_dec.append(
+                        {
+                            "key": "eliminations",
+                            "label": "Eliminasi Antarunit",
+                            "tag": "Eliminasi",
+                            "entity_id": entity_id,
+                            "drilldown_account_key": metric_dd_key,
+                            "values": elim_vals,
+                            "overhead_ratio_pct": None,
+                            "prior_val": elim_prior,
+                            "yoy_val": None,
+                            "is_elimination": True,
+                        }
+                    )
+
+                if budget_total is not None and all(member_budgets.get(m) is not None for m in unit_members):
+                    b_items = [
                         {
                             "key": m,
                             "label": str(all_profiles.get(m, {}).get("entity_name") or m),
-                            "value": mb,
+                            "value": quantize_money(member_budgets[m] or ZERO_DECIMAL),
                             "entity_id": m,
                             "drilldown_account_key": metric_dd_key,
                         }
-                    )
-                if all_bud_ok:
+                        for m in unit_members
+                    ]
                     b_elim = quantize_money(budget_total - sum((b["value"] for b in b_items), ZERO_DECIMAL))
                     if b_elim != ZERO_DECIMAL:
                         b_items.append(
                             {
-                                "key": "eliminations" if is_group else "parent_adjustment",
-                                "label": "Eliminasi Antarunit" if is_group else "Penyesuaian Induk Unit",
+                                "key": "eliminations",
+                                "label": "Eliminasi Antarunit",
                                 "value": b_elim,
                                 "entity_id": entity_id,
                                 "drilldown_account_key": metric_dd_key,
@@ -866,109 +1497,287 @@ def build_trends_earnings_supplement(
                         )
                     budget_segments = b_items
 
-            if prior_report is not None:
-                p_items = [
-                    {
-                        "key": seg["key"],
-                        "value": seg["prior_val"] if seg["prior_val"] is not None else ZERO_DECIMAL,
-                    }
-                    for seg in segments_dec
-                ]
-                prior_segments = p_items
-        else:
-            with open_readonly_connection(snap_path) as dconn:
-                unit_hist, _ = read_period_sources(dconn, entity_id, end_period)
-            actual_hist = unit_hist.get("actual", {})
-            budget_hist = unit_hist.get("budget", {})
-
-            def _rev_ic_for(hist: dict[str, dict[str, Decimal]], target_pid: str) -> Decimal:
-                months_win = [_month(target_pid, -i) for i in range(step)]
-                vals = [hist.get(p, {}).get("GRP-4900") for p in months_win]
-                return quantize_money(sum((v for v in vals if v is not None), ZERO_DECIMAL))
-
-            by_key: dict[str, dict[str, Any]] = {}
-            for i, pid in enumerate(period_ids):
-                comps = _unit_account_components(
-                    reports_by_pid[pid],
-                    metric=metric,
-                    entity_id=entity_id,
-                    raw_actual_rev_ic=_rev_ic_for(actual_hist, pid),
-                    raw_budget_rev_ic=_rev_ic_for(budget_hist, pid),
-                    field="value",
-                )
-                for c in comps:
-                    slot = by_key.setdefault(
-                        c["key"],
-                        {
-                            "key": c["key"],
-                            "label": c["label"],
-                            "tag": c["tag"],
-                            "entity_id": c["entity_id"],
-                            "drilldown_account_key": c["drilldown_account_key"],
-                            "values": [ZERO_DECIMAL] * len(period_ids),
-                            "overhead_ratio_pct": None,
-                            "prior_val": None,
-                            "yoy_val": None,
-                            "is_elimination": False,
-                        },
-                    )
-                    slot["values"][i] = quantize_money(c["value"] or ZERO_DECIMAL)
-            segments_dec = list(by_key.values())
-
-            # Isi prior_val dan yoy_val per pos akun.
-            if len(period_ids) >= 2:
-                for seg in segments_dec:
-                    seg["prior_val"] = seg["values"][-2]
-            elif prior_report is not None:
-                p_comps = {
-                    c["key"]: quantize_money(c["value"] or ZERO_DECIMAL)
-                    for c in _unit_account_components(
-                        prior_report,
-                        metric=metric,
-                        entity_id=entity_id,
-                        raw_actual_rev_ic=_rev_ic_for(actual_hist, prior_period),
-                        raw_budget_rev_ic=_rev_ic_for(budget_hist, prior_period),
-                        field="value",
-                    )
-                }
-                for seg in segments_dec:
-                    seg["prior_val"] = p_comps.get(seg["key"])
-                prior_segments = [{"key": k, "value": v} for k, v in p_comps.items()]
-            if yoy_report is not None:
-                y_comps = {
-                    c["key"]: quantize_money(c["value"] or ZERO_DECIMAL)
-                    for c in _unit_account_components(
-                        yoy_report,
-                        metric=metric,
-                        entity_id=entity_id,
-                        raw_actual_rev_ic=_rev_ic_for(actual_hist, yoy_period),
-                        raw_budget_rev_ic=_rev_ic_for(budget_hist, yoy_period),
-                        field="value",
-                    )
-                }
-                for seg in segments_dec:
-                    seg["yoy_val"] = y_comps.get(seg["key"])
-
-            if budget_total is not None:
-                b_comps = _unit_account_components(
-                    latest_report,
-                    metric=metric,
-                    entity_id=entity_id,
-                    raw_actual_rev_ic=_rev_ic_for(actual_hist, end_period),
-                    raw_budget_rev_ic=_rev_ic_for(budget_hist, end_period),
-                    field="budget",
-                )
-                if b_comps and all(c["value"] is not None for c in b_comps):
-                    budget_segments = [
-                        {
-                            "key": c["key"],
-                            "label": c["label"],
-                            "value": quantize_money(c["value"]),
-                            "entity_id": c["entity_id"],
-                            "drilldown_account_key": c["drilldown_account_key"],
-                        }
-                        for c in b_comps
+                if need_prior:
+                    prior_segments = [
+                        {"key": seg["key"], "value": seg["prior_val"] if seg["prior_val"] is not None else ZERO_DECIMAL}
+                        for seg in segments_dec
                     ]
+
+            elif child_ids:
+                parent_hist, _ = read_period_sources(dconn, entity_id, max_pid)
+                p_actual_base = dict(parent_hist.get("actual", {}))
+                child_hists = {cid: read_period_sources(dconn, cid, max_pid)[0] for cid in child_ids}
+                all_full = all(get_reporting_scope(all_profiles.get(c, {})) == "full_5_fat" for c in child_ids)
+
+                def _parent_val_for(pid: str) -> Decimal | None:
+                    if pid == end_period:
+                        return end_truth_val
+                    win = _window(pid, step)
+                    p_book, open_m_id, open_ratio, is_open = _scaled_history_for_window(p_actual_base, win, cycle, as_of_date)
+                    p_book = dict(p_book)
+                    if all(all(p in child_hists[c].get("actual", {}) for p in win) for c in child_ids):
+                        for p in win:
+                            c_months = []
+                            for c in child_ids:
+                                cm = child_hists[c]["actual"][p]
+                                if is_open and open_m_id == p and open_ratio is not None:
+                                    cm = _scale_open_month_map(cm, open_ratio)
+                                c_months.append(cm)
+                            p_book[p] = _sub_consolidate_month(p_book.get(p, {}), c_months, all_children_full_5_fat=all_full)
+                    return _eval_book_metric(p_book, win, metric_code)
+
+                totals_dec = [_parent_val_for(pid) or ZERO_DECIMAL for pid in period_ids]
+                prior_total = totals_dec[-2] if len(totals_dec) >= 2 else (_parent_val_for(prior_period) if need_prior else None)
+                yoy_total = _parent_val_for(yoy_period) if need_yoy else None
+
+                def _child_val_for(cid: str, pid: str) -> Decimal | None:
+                    if metric in BALANCE_METRICS and get_reporting_scope(all_profiles.get(cid, {})) == "pnl_cash_only":
+                        return None
+                    win = _window(pid, step)
+                    c_act = child_hists[cid].get("actual", {})
+                    if not all(p in c_act for p in win):
+                        return None
+                    c_scaled, _, _, _ = _scaled_history_for_window(c_act, win, cycle, as_of_date)
+                    return _eval_book_metric(c_scaled, win, metric_code)
+
+                end_win = _window(end_period, step)
+                for cid in child_ids:
+                    c_prof = all_profiles.get(cid, {})
+                    c_label = str(c_prof.get("entity_name") or cid)
+                    c_tag = "P&L & Kas" if get_reporting_scope(c_prof) == "pnl_cash_only" else "Cabang"
+                    vals = [_child_val_for(cid, pid) or ZERO_DECIMAL for pid in period_ids]
+                    c_scaled, _, _, _ = _scaled_history_for_window(child_hists[cid].get("actual", {}), end_win, cycle, as_of_date)
+                    c_rev = _eval_book_metric(c_scaled, end_win, "GRP-4100")
+                    c_opex = _eval_book_metric(c_scaled, end_win, "GRP-6100")
+                    overhead = _pct_ratio(abs(c_opex) if c_opex is not None else None, c_rev, places="0.1")
+                    prev_c_val = vals[-2] if len(period_ids) >= 2 else (_child_val_for(cid, prior_period) if need_prior else None)
+                    yoy_c_val = _child_val_for(cid, yoy_period) if need_yoy else None
+                    segments_dec.append(
+                        {
+                            "key": cid,
+                            "label": c_label,
+                            "tag": c_tag,
+                            "entity_id": cid,
+                            "drilldown_account_key": metric_dd_key,
+                            "values": vals,
+                            "overhead_ratio_pct": overhead,
+                            "prior_val": prev_c_val,
+                            "yoy_val": yoy_c_val,
+                            "is_elimination": False,
+                        }
+                    )
+
+                adj_vals = [
+                    quantize_money(totals_dec[i] - sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
+                    for i in range(len(period_ids))
+                ]
+                if any(v != ZERO_DECIMAL for v in adj_vals):
+                    if len(period_ids) >= 2:
+                        adj_prior: Decimal | None = adj_vals[-2]
+                    elif need_prior and prior_total is not None:
+                        ps = sum((_child_val_for(c, prior_period) or ZERO_DECIMAL for c in child_ids), ZERO_DECIMAL)
+                        adj_prior = quantize_money(prior_total - ps)
+                    else:
+                        adj_prior = None
+                    segments_dec.append(
+                        {
+                            "key": "parent_adjustment",
+                            "label": "Penyesuaian Induk Unit",
+                            "tag": "Konsolidasi" if metric in BALANCE_METRICS else "Penyesuaian",
+                            "entity_id": entity_id,
+                            "drilldown_account_key": metric_dd_key,
+                            "values": adj_vals,
+                            "overhead_ratio_pct": None,
+                            "prior_val": adj_prior,
+                            "yoy_val": None,
+                            "is_elimination": True,
+                        }
+                    )
+
+                if budget_total is not None:
+                    end_prog, end_open_id, end_open_ratio = _compute_period_progress(cycle, end_win, as_of_date)
+                    end_is_open = bool(end_prog["is_open"])
+                    b_items = []
+                    all_ok = True
+                    for cid in child_ids:
+                        if metric in BALANCE_METRICS and get_reporting_scope(all_profiles.get(cid, {})) == "pnl_cash_only":
+                            mb: Decimal | None = ZERO_DECIMAL
+                        else:
+                            cb_map = child_hists[cid].get("budget", {})
+                            mb = (
+                                _eval_book_metric(
+                                    cb_map,
+                                    end_win,
+                                    metric_code,
+                                    is_budget=end_is_open,
+                                    open_month_id=end_open_id if end_is_open else None,
+                                    open_month_ratio=end_open_ratio if end_is_open else None,
+                                )
+                                if all(p in cb_map for p in end_win)
+                                else None
+                            )
+                        if mb is None:
+                            all_ok = False
+                            break
+                        b_items.append(
+                            {
+                                "key": cid,
+                                "label": str(all_profiles.get(cid, {}).get("entity_name") or cid),
+                                "value": quantize_money(mb),
+                                "entity_id": cid,
+                                "drilldown_account_key": metric_dd_key,
+                            }
+                        )
+                    if all_ok:
+                        b_adj = quantize_money(budget_total - sum((b["value"] for b in b_items), ZERO_DECIMAL))
+                        if b_adj != ZERO_DECIMAL:
+                            b_items.append(
+                                {
+                                    "key": "parent_adjustment",
+                                    "label": "Penyesuaian Induk Unit",
+                                    "value": b_adj,
+                                    "entity_id": entity_id,
+                                    "drilldown_account_key": metric_dd_key,
+                                }
+                            )
+                        budget_segments = b_items
+
+                if need_prior:
+                    prior_segments = [
+                        {"key": seg["key"], "value": seg["prior_val"] if seg["prior_val"] is not None else ZERO_DECIMAL}
+                        for seg in segments_dec
+                    ]
+
+            else:
+                unit_hist, _ = read_period_sources(dconn, entity_id, max_pid)
+                raw_hist = _load_raw_ledger_map(dconn, entity_id, max_pid)
+                actual_base = unit_hist.get("actual", {})
+                budget_base = unit_hist.get("budget", {})
+                raw_actual = raw_hist.get("actual", {})
+                raw_budget = raw_hist.get("budget", {})
+
+                def _unit_val_for(pid: str) -> Decimal | None:
+                    if pid == end_period:
+                        return end_truth_val
+                    win = _window(pid, step)
+                    if not all(p in actual_base for p in win):
+                        return None
+                    scaled, _, _, _ = _scaled_history_for_window(actual_base, win, cycle, as_of_date)
+                    return _eval_book_metric(scaled, win, metric_code)
+
+                totals_dec = [_unit_val_for(pid) or ZERO_DECIMAL for pid in period_ids]
+                prior_total = totals_dec[-2] if len(totals_dec) >= 2 else (_unit_val_for(prior_period) if need_prior else None)
+                yoy_total = _unit_val_for(yoy_period) if need_yoy else None
+
+                by_key: dict[str, dict[str, Any]] = {}
+                for i, pid in enumerate(period_ids):
+                    win = _window(pid, step)
+                    scaled, open_m_id, open_ratio, is_open = _scaled_history_for_window(actual_base, win, cycle, as_of_date)
+                    comps = _unit_components_from_history(
+                        scaled,
+                        raw_actual,
+                        win,
+                        metric=metric,
+                        entity_id=entity_id,
+                        metric_code=metric_code,
+                        metric_dd_key=metric_dd_key,
+                        open_month_id=open_m_id if is_open else None,
+                        open_month_ratio=open_ratio if is_open else None,
+                        target_override=totals_dec[i],
+                    )
+                    for c in comps:
+                        slot = by_key.setdefault(
+                            c["key"],
+                            {
+                                "key": c["key"],
+                                "label": c["label"],
+                                "tag": c["tag"],
+                                "entity_id": c["entity_id"],
+                                "drilldown_account_key": c["drilldown_account_key"],
+                                "values": [ZERO_DECIMAL] * len(period_ids),
+                                "overhead_ratio_pct": None,
+                                "prior_val": None,
+                                "yoy_val": None,
+                                "is_elimination": False,
+                            },
+                        )
+                        slot["values"][i] = quantize_money(c["value"] or ZERO_DECIMAL)
+                segments_dec = list(by_key.values())
+
+                if len(period_ids) >= 2:
+                    for seg in segments_dec:
+                        seg["prior_val"] = seg["values"][-2]
+                elif need_prior:
+                    p_win = _window(prior_period, step)
+                    p_scaled, p_open_id, p_open_ratio, p_is_open = _scaled_history_for_window(actual_base, p_win, cycle, as_of_date)
+                    p_comps = {
+                        c["key"]: quantize_money(c["value"] or ZERO_DECIMAL)
+                        for c in _unit_components_from_history(
+                            p_scaled,
+                            raw_actual,
+                            p_win,
+                            metric=metric,
+                            entity_id=entity_id,
+                            metric_code=metric_code,
+                            metric_dd_key=metric_dd_key,
+                            open_month_id=p_open_id if p_is_open else None,
+                            open_month_ratio=p_open_ratio if p_is_open else None,
+                            target_override=prior_total,
+                        )
+                    }
+                    for seg in segments_dec:
+                        seg["prior_val"] = p_comps.get(seg["key"])
+                    prior_segments = [{"key": k, "value": v} for k, v in p_comps.items()]
+
+                if need_yoy:
+                    y_win = _window(yoy_period, step)
+                    y_scaled, y_open_id, y_open_ratio, y_is_open = _scaled_history_for_window(actual_base, y_win, cycle, as_of_date)
+                    y_comps = {
+                        c["key"]: quantize_money(c["value"] or ZERO_DECIMAL)
+                        for c in _unit_components_from_history(
+                            y_scaled,
+                            raw_actual,
+                            y_win,
+                            metric=metric,
+                            entity_id=entity_id,
+                            metric_code=metric_code,
+                            metric_dd_key=metric_dd_key,
+                            open_month_id=y_open_id if y_is_open else None,
+                            open_month_ratio=y_open_ratio if y_is_open else None,
+                            target_override=yoy_total,
+                        )
+                    }
+                    for seg in segments_dec:
+                        seg["yoy_val"] = y_comps.get(seg["key"])
+
+                if budget_total is not None:
+                    end_win = _window(end_period, step)
+                    end_prog, end_open_id, end_open_ratio = _compute_period_progress(cycle, end_win, as_of_date)
+                    end_is_open = bool(end_prog["is_open"])
+                    b_comps = _unit_components_from_history(
+                        budget_base,
+                        raw_budget,
+                        end_win,
+                        metric=metric,
+                        entity_id=entity_id,
+                        metric_code=metric_code,
+                        metric_dd_key=metric_dd_key,
+                        is_budget=end_is_open,
+                        open_month_id=end_open_id if end_is_open else None,
+                        open_month_ratio=end_open_ratio if end_is_open else None,
+                        target_override=budget_total,
+                    )
+                    if b_comps and all(c["value"] is not None for c in b_comps):
+                        budget_segments = [
+                            {
+                                "key": c["key"],
+                                "label": c["label"],
+                                "value": quantize_money(c["value"]),
+                                "entity_id": c["entity_id"],
+                                "drilldown_account_key": c["drilldown_account_key"],
+                            }
+                            for c in b_comps
+                        ]
 
     # Serialize segmen dan hitung tie-out Rp 0.
     total_latest = totals_dec[-1]
@@ -986,7 +1795,7 @@ def build_trends_earnings_supplement(
             if s["is_elimination"] or total_latest <= ZERO_DECIMAL
             else _pct_ratio(latest_val, total_latest, places="0.1")
         )
-        prior_val = s["prior_val"] if len(period_ids) >= 2 or prior_report is not None else None
+        prior_val = s["prior_val"] if len(period_ids) >= 2 or need_prior else None
         span_pct = _pct_change(latest_val, s["values"][0]) if len(period_ids) >= 2 else None
         segments_out.append(
             {
@@ -1008,16 +1817,6 @@ def build_trends_earnings_supplement(
     tot_rev_latest = _extract_metric_value(latest_report, "Laba_Rugi", "GRP-4100")
     tot_opex_latest = _extract_metric_value(latest_report, "Laba_Rugi", "GRP-6100")
     tot_overhead = _pct_ratio(abs(tot_opex_latest) if tot_opex_latest is not None else None, tot_rev_latest, places="0.1")
-    prior_total = (
-        totals_dec[-2]
-        if len(totals_dec) >= 2
-        else (_extract_metric_value(prior_report, metric_section, metric_code) if prior_report is not None else None)
-    )
-    yoy_total = (
-        _extract_metric_value(yoy_report, metric_section, metric_code)
-        if yoy_report is not None
-        else None
-    )
     span_change_idr = (
         _fmt(quantize_money(totals_dec[-1] - totals_dec[0])) if len(totals_dec) >= 2 else None
     )
@@ -1032,15 +1831,13 @@ def build_trends_earnings_supplement(
         metric_drilldown_key=metric_dd_key,
         budget_total=budget_total,
         budget_segments=budget_segments,
-        prior_label=_period_label(cycle, prior_period) if prior_report is not None else None,
+        prior_label=_period_label(cycle, prior_period) if need_prior else None,
         prior_total=prior_total,
         prior_segments=prior_segments,
     )
 
     bridge_diff = abs(Decimal(bridge["tie_out_diff_idr"])) if bridge["available"] else ZERO_DECIMAL
     max_diff = max(seg_max_diff, bridge_diff)
-    base_checks = list(latest_report.get("checks", []))
-    base_passed = sum(1 for c in base_checks if c.get("passed"))
     extra_total = 2 if bridge["available"] else 1
     extra_passed = (1 if seg_max_diff == ZERO_DECIMAL else 0) + (
         (1 if bridge_diff == ZERO_DECIMAL else 0) if bridge["available"] else 0
@@ -1052,14 +1849,7 @@ def build_trends_earnings_supplement(
         "diff_idr": _fmt(max_diff),
     }
 
-    balance_3p = _build_balance_3p(
-        latest_report,
-        reporting_scope=reporting_scope,
-        parent_entity_name=parent_entity_name,
-    )
-    liquidity_ratios = _liquidity_ratio_cards(latest_report, reporting_scope)
     totals_idr = [_fmt(v) for v in totals_dec]
-
     payload_sha = digest(
         {
             "source_sha256": source_sha,
@@ -1077,7 +1867,7 @@ def build_trends_earnings_supplement(
         }
     )
 
-    return {
+    result = {
         "company_id": company_id,
         "entity_id": entity_id,
         "entity_name": entity_name,
@@ -1088,6 +1878,10 @@ def build_trends_earnings_supplement(
         "range_months": range_months,
         "metric": metric,
         "metric_label": metric_label,
+        "metric_group": metric_group,
+        "higher_better": higher_better,
+        "metric_available": True,
+        "metric_unavailable_reason": None,
         "bridge_mode": bridge_mode,
         "source_sha256": payload_sha,
         "tie_out": tie_out,
@@ -1111,3 +1905,6 @@ def build_trends_earnings_supplement(
         "liquidity_ratios": liquidity_ratios,
         "analyst_tables": list(latest_report.get("analyst_tables", [])),
     }
+    if cache_key is not None:
+        _store_trends_cache(cache_key, result)
+    return result

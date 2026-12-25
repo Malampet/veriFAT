@@ -349,6 +349,14 @@ export function renderAssistantDockHtml(state: AppState): string {
         aria-labelledby="assistant-title"
         aria-hidden="${!isOpen}"
       >
+        <div
+          class="assistant-panel-resize-handle"
+          id="assistant-panel-resize-handle"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Tarik ke atas untuk mengubah tinggi panel Fiannce"
+          title="Tarik ke atas untuk mengubah tinggi panel"
+        ><span aria-hidden="true"></span></div>
         <div class="assistant-header">
           <div class="assistant-head-left">
             <div class="assistant-avatar" aria-hidden="true">${FIANCE_MONOGRAM_SVG}</div>
@@ -428,6 +436,14 @@ export function renderAssistantDockHtml(state: AppState): string {
         </div>
 
         <div class="assistant-composer">
+          <div
+            class="assistant-input-resize-handle"
+            id="assistant-input-resize-handle"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Tarik ke atas untuk mempertinggi kotak tulis pesan"
+            title="Tarik ke atas untuk mempertinggi kotak tulis pesan"
+          ><span aria-hidden="true"></span></div>
           <form class="assistant-composer-form" id="assistant-form" novalidate>
             <label for="assistant-input" class="sr-only">Tulis pertanyaan keuangan untuk Fiannce</label>
             <textarea
@@ -575,7 +591,64 @@ export function bindAssistantDock(
   });
 
   expandBtn?.addEventListener("click", () => {
+    const panel = container.querySelector<HTMLElement>("#assistant-panel");
+    if (panel) panel.style.height = "";
     handlers.onToggleAssistantExpand(!state.assistantExpanded);
+  });
+
+  const panelEl = container.querySelector<HTMLElement>("#assistant-panel");
+  const panelHandle = container.querySelector<HTMLElement>("#assistant-panel-resize-handle");
+  const inputHandle = container.querySelector<HTMLElement>("#assistant-input-resize-handle");
+
+  const bindVerticalResize = (
+    handle: HTMLElement | null,
+    target: HTMLElement | null,
+    opts: { min: number; max: () => number; onStart?: () => void; onEnd?: () => void },
+  ) => {
+    if (!handle || !target) return;
+    let activeId: number | null = null;
+    let startY = 0;
+    let startH = 0;
+    const stopDrag = () => {
+      if (activeId === null) return;
+      try {
+        if (handle.hasPointerCapture(activeId)) handle.releasePointerCapture(activeId);
+      } catch {}
+      activeId = null;
+      handle.classList.remove("is-dragging");
+      opts.onEnd?.();
+    };
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 && ev.pointerType === "mouse") return;
+      ev.preventDefault();
+      activeId = ev.pointerId;
+      startY = ev.clientY;
+      startH = target.getBoundingClientRect().height || opts.min;
+      handle.classList.add("is-dragging");
+      opts.onStart?.();
+      try {
+        handle.setPointerCapture(ev.pointerId);
+      } catch {}
+    });
+    handle.addEventListener("pointermove", (ev) => {
+      if (activeId !== ev.pointerId) return;
+      const nextH = Math.max(opts.min, Math.min(opts.max(), Math.round(startH - (ev.clientY - startY))));
+      target.style.height = `${nextH}px`;
+    });
+    handle.addEventListener("pointerup", stopDrag);
+    handle.addEventListener("pointercancel", stopDrag);
+  };
+
+  bindVerticalResize(inputHandle, input, {
+    min: 44,
+    max: () => 220,
+  });
+
+  bindVerticalResize(panelHandle, panelEl, {
+    min: 420,
+    max: () => Math.max(420, Math.round(window.innerHeight * 0.88)),
+    onStart: () => panelEl?.classList.add("is-resizing"),
+    onEnd: () => panelEl?.classList.remove("is-resizing"),
   });
 
   closeBtn?.addEventListener("click", () => {

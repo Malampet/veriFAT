@@ -2100,11 +2100,29 @@ export interface SemanticMetricsResponse {
 }
 
 export type TrendsRangeMonths = 3 | 6 | 12;
-export type TrendsMetricKey = "revenue" | "ebitda" | "ebit" | "ocf";
+export type TrendsMetricGroup = "laba_rugi" | "arus_kas" | "neraca";
+export type TrendsMetricKey =
+  | "revenue"
+  | "gross_profit"
+  | "cogs"
+  | "opex"
+  | "ebitda"
+  | "ebit"
+  | "net_income"
+  | "ocf"
+  | "fcf"
+  | "cash"
+  | "total_assets"
+  | "ar"
+  | "inventory"
+  | "ap"
+  | "total_liabilities"
+  | "total_equity";
 export type TrendsBridgeMode = "span" | "mom" | "budget";
 export type TrendsMixMode = "rp" | "pct";
 export type TrendsSuppTab = "segments" | "balance3p";
 export type TrendsMobSuppView = "cards" | "table";
+export type TrendsMobBridgeView = "chart" | "list";
 
 export interface TrendsQueryParams {
   company_id: string;
@@ -2206,6 +2224,10 @@ export interface TrendsEarningsSupplementResponse {
   range_months: TrendsRangeMonths;
   metric: TrendsMetricKey;
   metric_label: string;
+  metric_group: TrendsMetricGroup;
+  higher_better: boolean;
+  metric_available: boolean;
+  metric_unavailable_reason: string | null;
   bridge_mode: TrendsBridgeMode;
   source_sha256: string | null;
   tie_out: TrendsTieOutMeta;
