@@ -17,7 +17,6 @@ import type {
   CloseChecklistResponse,
   CompanyContextEntryCreateRequest,
   CompanyContextEntryUpdateRequest,
-  ContextSummaryResponse,
   CorrectionItem,
   Cycle,
   EntityContextNoteCreateRequest,
@@ -54,7 +53,6 @@ import type {
   WorkspaceResponse,
 } from "./api/types";
 import { syncAssistantDockDom } from "./components/assistant_chatbox";
-import { syncContextSummaryCollapseDom } from "./components/context_summary_card";
 import { saveKpiSlots } from "./components/kpi_picker";
 import { syncNotificationDrawerDom } from "./components/notification_bell";
 import {
@@ -72,6 +70,7 @@ import {
   createInitialState,
   type AnalystSubTab,
   type ComparatorKey,
+  type PlanSubView,
   type PrintOrientation,
   type ReportingChapter,
   type TrendsDrawerMeta,
@@ -84,10 +83,8 @@ import {
   syncAnalystDrawerDom,
   syncAnalystSubTabDom,
   syncCloseChecklistCollapseDom,
-  syncContextSummarySlotDom,
   syncEntityNotesCollapseDom,
   syncEntityNotesSlotDom,
-  syncInvestigationSlotDom,
   type AnalystHandlers,
 } from "./views/analyst";
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
@@ -105,11 +102,10 @@ let workReqSeq = 0;
 let pubReqSeq = 0;
 let notifReqSeq = 0;
 let approvalsReqSeq = 0;
-let ctxSumReqSeq = 0;
 let entityNotesReqSeq = 0;
-let investigationReqSeq = 0;
 let trendsReqSeq = 0;
 let trendsDrillReqSeq = 0;
+let workspaceScopeKey: string | null = null;
 let assistantStepTimer: number | null = null;
 let assistantCloseTimer: number | null = null;
 let lastRenderedTab: WorkspaceTab | null = null;
@@ -324,7 +320,6 @@ async function loadMonitoring(): Promise<void> {
 interface WorkspaceCacheEntry {
   workspace: WorkspaceResponse;
   closeChecklist: CloseChecklistResponse | null;
-  contextSummaries: Record<string, ContextSummaryResponse>;
 }
 
 const WORKSPACE_CACHE_MAX = 24;
@@ -354,6 +349,7 @@ function applyWorkspaceToState(
 ): void {
   state.closeChecklist = closeChk;
   state.workspace = work;
+  workspaceScopeKey = currentWorkspaceCacheKey();
   state.draft = cloneDraft(work.draft);
   state.draftDirty = false;
   state.conflict409 = null;
@@ -396,21 +392,14 @@ async function ensureAnalystExtrasLoaded(): Promise<void> {
         .catch(() => undefined);
     }
   }
-  if (isReportSectionKey(state.analystSubTab)) {
-    const cachedSum = entry?.contextSummaries[state.analystSubTab];
-    if (cachedSum) {
-      state.contextSummary = cachedSum;
-      state.contextSummaryLoading = false;
-      if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
-        render();
-      }
-    } else {
-      void loadContextSummary(state.analystSubTab);
-    }
-  } else {
-    state.contextSummary = null;
-  }
   void loadEntityContextNotes();
+}
+
+function ensureWorkspaceForCurrentScope(): Promise<void> {
+  if (state.workspace && workspaceScopeKey === currentWorkspaceCacheKey()) {
+    return Promise.resolve();
+  }
+  return loadWorkspace(true, false);
 }
 
 async function loadWorkspace(forceDiscard = false, bypassCache = false): Promise<void> {
@@ -427,15 +416,9 @@ async function loadWorkspace(forceDiscard = false, bypassCache = false): Promise
       state.workError = null;
       applyWorkspaceToState(cached.workspace, cached.closeChecklist);
       storeWorkspaceCacheEntry(key, cached);
+      render();
       if (state.activeTab === "analyst") {
-        state.contextSummary = isReportSectionKey(state.analystSubTab)
-          ? (cached.contextSummaries[state.analystSubTab] ?? null)
-          : null;
-        render();
         void ensureAnalystExtrasLoaded();
-      } else {
-        state.contextSummary = null;
-        render();
       }
       return;
     }
@@ -459,14 +442,8 @@ async function loadWorkspace(forceDiscard = false, bypassCache = false): Promise
     storeWorkspaceCacheEntry(key, {
       workspace: work,
       closeChecklist: closeChk,
-      contextSummaries: {},
     });
     applyWorkspaceToState(work, closeChk);
-    if (needAnalystExtras && isReportSectionKey(state.analystSubTab)) {
-      void loadContextSummary(state.analystSubTab);
-    } else {
-      state.contextSummary = null;
-    }
   } catch (err) {
     if (seq !== workReqSeq) return;
     if (handleAuthFailure(err)) return;
@@ -745,17 +722,6 @@ async function loadStartupStatuses(): Promise<void> {
   if (!state.session) render();
 }
 
-function isReportSectionKey(sub: AnalystSubTab): sub is SectionKey {
-  return (
-    sub === "Laba_Rugi" ||
-    sub === "Arus_Kas" ||
-    sub === "Proyeksi_Kas" ||
-    sub === "Neraca" ||
-    sub === "Pajak" ||
-    sub === "Ringkasan_Grup"
-  );
-}
-
 async function loadNotifications(): Promise<void> {
   if (!state.session || !state.companyId || !state.entityId) return;
   const seq = ++notifReqSeq;
@@ -846,49 +812,6 @@ async function loadAlertRules(targetEntityId?: string): Promise<void> {
   } finally {
     state.alertRulesLoading = false;
     render();
-  }
-}
-
-async function loadContextSummary(sectionKey: SectionKey): Promise<void> {
-  if (!state.session || !state.companyId || !state.entityId) return;
-  const key = currentWorkspaceCacheKey();
-  const cachedSum = workspaceCache.get(key)?.contextSummaries[sectionKey];
-  if (cachedSum) {
-    state.contextSummary = cachedSum;
-    state.contextSummaryLoading = false;
-    if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
-      render();
-    }
-    return;
-  }
-  const seq = ++ctxSumReqSeq;
-  state.contextSummaryLoading = true;
-  if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
-    render();
-  }
-  try {
-    const res = await api.getContextSummary(
-      state.companyId,
-      state.entityId,
-      state.cycle,
-      state.period,
-      sectionKey,
-    );
-    if (seq !== ctxSumReqSeq) return;
-    state.contextSummary = res;
-    const entry = workspaceCache.get(key);
-    if (entry) entry.contextSummaries[sectionKey] = res;
-  } catch (err) {
-    if (seq !== ctxSumReqSeq) return;
-    if (handleAuthFailure(err)) return;
-    state.contextSummary = null;
-  } finally {
-    if (seq === ctxSumReqSeq) {
-      state.contextSummaryLoading = false;
-      if (!(state.activeTab === "analyst" && syncContextSummarySlotDom(state, analystHandlers))) {
-        render();
-      }
-    }
   }
 }
 
@@ -1172,7 +1095,11 @@ async function loadActiveTabData(): Promise<void> {
   if (state.activeTab === "monitoring") {
     await loadMonitoring();
   } else if (state.activeTab === "planning") {
-    await Promise.all([loadPlanning(), loadSources()]);
+    if (state.planSubView === "whatif") {
+      await ensureWorkspaceForCurrentScope();
+    } else {
+      await Promise.all([loadPlanning(), loadSources()]);
+    }
   } else if (state.activeTab === "trends") {
     await loadTrends();
   } else if (state.activeTab === "admin") {
@@ -1373,8 +1300,12 @@ const shellHandlers: ShellHandlers = {
     if (tab === "monitoring" && !state.monOverview) {
       void loadMonitoring();
     } else if (tab === "planning") {
-      if (!state.planData) void loadPlanning();
-      if (!state.planSourceData) void loadSources();
+      if (state.planSubView === "whatif") {
+        void ensureWorkspaceForCurrentScope();
+      } else {
+        if (!state.planData) void loadPlanning();
+        if (!state.planSourceData) void loadSources();
+      }
     } else if (tab === "trends") {
       if (!state.trendsData) void loadTrends();
     } else if (tab === "admin") {
@@ -1412,15 +1343,12 @@ const shellHandlers: ShellHandlers = {
     state.planErpResult = null;
     state.planDirty = false;
     state.workspace = null;
+    workspaceScopeKey = null;
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
-    state.contextSummary = null;
     state.notifItems = [];
     state.alertRules = [];
-    state.investigatingAnomaly = false;
-    state.investigationResult = null;
-    state.investigationError = null;
     state.entityContextNotes = [];
     state.entityNoteEditingId = null;
     state.entityNotesError = null;
@@ -1443,11 +1371,10 @@ const shellHandlers: ShellHandlers = {
       state.period = snapPeriodForCycle(state.period, cycle, scope.periods);
     }
     state.workspace = null;
+    workspaceScopeKey = null;
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
-    state.investigationResult = null;
-    state.investigationError = null;
     state.trendsData = null;
     state.trendsFocusedIdx = null;
     state.trendsDrawerOpen = false;
@@ -1455,7 +1382,7 @@ const shellHandlers: ShellHandlers = {
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
-    } else if (state.activeTab === "analyst" || state.activeTab === "reporting") {
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting" || (state.activeTab === "planning" && state.planSubView === "whatif")) {
       void loadWorkspace(true);
     }
   },
@@ -1464,11 +1391,10 @@ const shellHandlers: ShellHandlers = {
     state.period = period;
     state.analystDrawerOpen = false;
     state.workspace = null;
+    workspaceScopeKey = null;
     state.draft = null;
     state.repPublication = null;
     state.repSelectedPubId = null;
-    state.investigationResult = null;
-    state.investigationError = null;
     state.entityNoteEditingId = null;
     state.trendsData = null;
     state.trendsFocusedIdx = null;
@@ -1477,7 +1403,7 @@ const shellHandlers: ShellHandlers = {
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
-    } else if (state.activeTab === "analyst" || state.activeTab === "reporting") {
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting" || (state.activeTab === "planning" && state.planSubView === "whatif")) {
       void loadWorkspace(true);
     }
   },
@@ -1750,6 +1676,30 @@ const shellHandlers: ShellHandlers = {
   },
 };
 
+async function runSimulation(assumptions: UnitAssumptions | PortfolioAssumptions): Promise<void> {
+  if (state.session?.is_demo) return;
+  state.simLoading = true;
+  state.simError = null;
+  render();
+  try {
+    const res = await api.simulate(state.companyId, state.entityId, state.cycle, state.period, {
+      assumptions,
+    });
+    state.simResult = res;
+    if (state.draft) {
+      state.draft.simulation = { ...assumptions };
+      state.draftDirty = true;
+    }
+    setFeedback("ok", `Simulasi untuk cakupan ${res.scope} selesai dihitung.`);
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    state.simError = err instanceof Error ? err.message : "Gagal menjalankan simulasi.";
+  } finally {
+    state.simLoading = false;
+    render();
+  }
+}
+
 const analystHandlers: AnalystHandlers = {
   onReloadWorkspace: (forceDiscard = false) => {
     if (forceDiscard || !state.draftDirty) clearWorkspaceCache();
@@ -1760,77 +1710,13 @@ const analystHandlers: AnalystHandlers = {
     state.analystDrawerOpen = false;
     const sec = state.workspace?.report.sections.find((s) => s.key === sub);
     if (sec) state.selectedRowKey = sec.rows[0]?.key ?? null;
-    if (isReportSectionKey(sub)) {
-      state.contextSummary = null;
-      state.contextSummaryLoading = true;
-      if (!syncAnalystSubTabDom(state, analystHandlers)) {
-        render();
-      }
-      void loadContextSummary(sub);
-    } else {
-      state.contextSummary = null;
-      state.contextSummaryLoading = false;
-      if (!syncAnalystSubTabDom(state, analystHandlers)) {
-        render();
-      }
-    }
-  },
-  onToggleContextSummary(collapsed: boolean) {
-    state.contextSummaryCollapsed = collapsed;
-    const sec = state.workspace?.report.sections.find((s) => s.key === state.analystSubTab);
-    if (!syncContextSummaryCollapseDom(collapsed, sec?.title ?? "")) {
+    if (!syncAnalystSubTabDom(state, analystHandlers)) {
       render();
     }
   },
   onToggleCloseChecklist(collapsed: boolean) {
     state.closeChecklistCollapsed = collapsed;
     if (!syncCloseChecklistCollapseDom(collapsed)) {
-      render();
-    }
-  },
-  async onInvestigateAnomaly() {
-    if (state.investigatingAnomaly || !state.session) return;
-    const seq = ++investigationReqSeq;
-    const reqCompany = state.companyId;
-    const reqEntity = state.entityId;
-    const reqCycle = state.cycle;
-    const reqPeriod = state.period;
-    state.investigatingAnomaly = true;
-    state.investigationError = null;
-    if (!syncInvestigationSlotDom(state, analystHandlers)) {
-      render();
-    }
-    try {
-      const res = await api.runAnomalyInvestigation({
-        company_id: reqCompany,
-        entity_id: reqEntity,
-        cycle: reqCycle,
-        period_id: reqPeriod,
-      });
-      if (seq !== investigationReqSeq || state.companyId !== reqCompany || state.entityId !== reqEntity) return;
-      state.investigationResult = res;
-    } catch (err) {
-      if (seq !== investigationReqSeq) return;
-      if (handleAuthFailure(err)) return;
-      state.investigationError =
-        err instanceof ApiError && err.status === 429
-          ? err.detail || "Penelusuran sebelumnya masih diproses. Mohon tunggu hingga selesai."
-          : err instanceof Error
-            ? err.message
-            : "Gagal menjalankan penelusuran anomali.";
-    } finally {
-      if (seq === investigationReqSeq) {
-        state.investigatingAnomaly = false;
-        if (!syncInvestigationSlotDom(state, analystHandlers)) {
-          render();
-        }
-      }
-    }
-  },
-  onCloseInvestigation() {
-    state.investigationResult = null;
-    state.investigationError = null;
-    if (!syncInvestigationSlotDom(state, analystHandlers)) {
       render();
     }
   },
@@ -2004,11 +1890,6 @@ const analystHandlers: AnalystHandlers = {
     state.draft.row_notes[section] = bucket;
     markDraftDirtyInline();
   },
-  onUpdateGeneralNotes(text: string) {
-    if (!state.draft) return;
-    state.draft.notes = text;
-    markDraftDirtyInline();
-  },
   onAddCorrection(item: CorrectionItem) {
     if (!state.draft) return;
     const idx = state.draft.corrections.findIndex(
@@ -2131,28 +2012,6 @@ const analystHandlers: AnalystHandlers = {
         return;
       }
       setFeedback("error", err instanceof Error ? err.message : "Gagal menyimpan draf.");
-      render();
-    }
-  },
-  async onRunSimulation(assumptions: UnitAssumptions | PortfolioAssumptions) {
-    state.simLoading = true;
-    state.simError = null;
-    render();
-    try {
-      const res = await api.simulate(state.companyId, state.entityId, state.cycle, state.period, {
-        assumptions,
-      });
-      state.simResult = res;
-      if (state.draft) {
-        state.draft.simulation = { ...assumptions };
-        state.draftDirty = true;
-      }
-      setFeedback("ok", `Simulasi untuk cakupan ${res.scope} selesai dihitung.`);
-    } catch (err) {
-      if (handleAuthFailure(err)) return;
-      state.simError = err instanceof Error ? err.message : "Gagal menjalankan simulasi.";
-    } finally {
-      state.simLoading = false;
       render();
     }
   },
@@ -2983,9 +2842,33 @@ function renderWorkspace(slot: HTMLElement): void {
       },
       async onSelectMode(mode: PlanMode) {
         state.planMode = mode;
+        state.planSubView = mode;
         state.planCommitModalOpen = false;
         state.feedback = null;
         await loadPlanning();
+      },
+      onSelectSubView(view: PlanSubView) {
+        state.planCommitModalOpen = false;
+        state.feedback = null;
+        if (view === "whatif") {
+          state.planSubView = "whatif";
+          render();
+          void ensureWorkspaceForCurrentScope();
+          return;
+        }
+        const modeChanged = state.planMode !== view;
+        state.planSubView = view;
+        state.planMode = view;
+        if (modeChanged || !state.planData) {
+          void loadPlanning();
+        } else {
+          render();
+        }
+      },
+      onRunSimulation: runSimulation,
+      onReloadWorkspace: () => {
+        clearWorkspaceCache();
+        return loadWorkspace(true, true);
       },
       async onSelectFiscalYear(year: number) {
         state.planFiscalYear = year;

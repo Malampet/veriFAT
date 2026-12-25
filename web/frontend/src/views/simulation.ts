@@ -1,9 +1,11 @@
 import type { PortfolioAssumptions, PortfolioSimulationInputs, UnitAssumptions } from "../api/types";
+import { renderCardBlockSkeleton } from "../components/skeleton";
 import type { AppState } from "../state";
 import { esc, fmtMoney, fmtValue, isHigherBetter, versusClass } from "../utils/format";
 
 export interface SimulationHandlers {
   onRunSimulation: (assumptions: UnitAssumptions | PortfolioAssumptions) => Promise<void>;
+  onReloadWorkspace?: () => Promise<void>;
 }
 
 export function renderSimulationSection(
@@ -11,8 +13,58 @@ export function renderSimulationSection(
   state: AppState,
   handlers: SimulationHandlers,
 ): void {
+  if (state.workLoading && !state.workspace) {
+    container.innerHTML = renderCardBlockSkeleton(
+      4,
+      "Memuat Simulasi What-If dan menyiapkan dasar aktual terbaru.",
+    );
+    return;
+  }
+
+  if (state.workError && !state.workspace) {
+    container.innerHTML = `
+      <article class="card">
+        <div class="state-box" role="alert">
+          <p>${esc(state.workError)}</p>
+          ${
+            handlers.onReloadWorkspace
+              ? `<button type="button" class="btn btn-primary" id="btn-sim-retry">Coba Muat Ulang</button>`
+              : ""
+          }
+        </div>
+      </article>
+    `;
+    container.querySelector("#btn-sim-retry")?.addEventListener("click", () => {
+      void handlers.onReloadWorkspace?.();
+    });
+    return;
+  }
+
   const work = state.workspace;
-  if (!work) return;
+  if (!work) {
+    container.innerHTML = `
+      <article class="card">
+        <div class="state-box">
+          <p>Data dasar periode aktif belum dimuat untuk menjalankan Simulasi What-If.</p>
+          ${
+            handlers.onReloadWorkspace
+              ? `<button type="button" class="btn btn-primary" id="btn-sim-retry">Muat Data Dasar</button>`
+              : ""
+          }
+        </div>
+      </article>
+    `;
+    container.querySelector("#btn-sim-retry")?.addEventListener("click", () => {
+      void handlers.onReloadWorkspace?.();
+    });
+    return;
+  }
+
+  const isDemo = Boolean(state.session?.is_demo);
+  const submitDisabled = state.simLoading || isDemo;
+  const demoNoteHtml = isDemo
+    ? `<div class="feedback-banner is-info" role="status">Mode Demo baca-saja: perhitungan simulasi interaktif memerlukan akun operator.</div>`
+    : "";
   const inputs = work.report.simulation_inputs;
   const isPortfolio = inputs?.kind === "portfolio";
   const saved = (state.draft?.simulation ?? {}) as Record<string, unknown>;
@@ -28,7 +80,7 @@ export function renderSimulationSection(
         const lantai = Number(saved.lantai_hari ?? 14);
         return `
           <div class="subline" style="margin-bottom:12px;">
-            ${pInputs.recipient ? `Penerima talangan: <strong>${esc(pInputs.recipient)}</strong> · ` : ""}
+            ${pInputs.recipient ? `Penerima talangan: <strong>${esc(pInputs.recipient)}</strong> | ` : ""}
             ${pInputs.contributors?.length ? `Kontributor omzet utama: <strong>${esc(pInputs.contributors.join(", "))}</strong>` : ""}
           </div>
           <form id="form-sim-portfolio" class="grid-3" style="margin-bottom:14px;">
@@ -53,7 +105,7 @@ export function renderSimulationSection(
               <input id="sim-lantai" type="number" step="1" min="14" value="${lantai}">
             </div>
             <div class="field" style="justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary" ${state.simLoading ? "disabled" : ""}>${state.simLoading ? "Menghitung..." : "Hitung Simulasi"}</button>
+              <button type="submit" class="btn btn-primary" id="btn-sim-run-portfolio" ${submitDisabled ? "disabled" : ""}>${state.simLoading ? "Menghitung..." : "Hitung Simulasi"}</button>
             </div>
           </form>
         `;
@@ -86,7 +138,7 @@ export function renderSimulationSection(
               <input id="sim-opex" type="number" step="0.5" min="-100" value="${opex}">
             </div>
             <div class="field" style="justify-content:flex-end;">
-              <button type="submit" class="btn btn-primary" ${state.simLoading ? "disabled" : ""}>${state.simLoading ? "Menghitung..." : "Hitung Simulasi"}</button>
+              <button type="submit" class="btn btn-primary" id="btn-sim-run-unit" ${submitDisabled ? "disabled" : ""}>${state.simLoading ? "Menghitung..." : "Hitung Simulasi"}</button>
             </div>
           </form>
         `;
@@ -208,6 +260,7 @@ export function renderSimulationSection(
         </div>
         <span class="badge is-sim">Simulasi</span>
       </div>
+      ${demoNoteHtml}
       ${state.simError ? `<div class="feedback-banner is-error" role="alert">${esc(state.simError)}</div>` : ""}
       ${formHtml}
       ${resultHtml}
@@ -217,6 +270,7 @@ export function renderSimulationSection(
   if (isPortfolio) {
     container.querySelector<HTMLFormElement>("#form-sim-portfolio")?.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (submitDisabled) return;
       const assumptions: PortfolioAssumptions = {
         scope: container.querySelector<HTMLSelectElement>("#sim-scope")?.value ?? defaultScope,
         talangan_idr: (container.querySelector<HTMLInputElement>("#sim-talangan")?.value ?? "0").trim() || "0",
@@ -229,6 +283,7 @@ export function renderSimulationSection(
   } else {
     container.querySelector<HTMLFormElement>("#form-sim-unit")?.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (submitDisabled) return;
       const assumptions: UnitAssumptions = {
         scope: container.querySelector<HTMLSelectElement>("#sim-scope")?.value ?? defaultScope,
         harga_pct: Number(container.querySelector<HTMLInputElement>("#sim-harga")?.value ?? 0),

@@ -10,21 +10,15 @@ import type {
   ReportSection,
   SectionKey,
 } from "../api/types";
-import {
-  CHEVRON_TOGGLE_SVG,
-  bindContextSummaryCard,
-  renderContextSummaryCardHtml,
-  type ContextSummaryHandlers,
-} from "../components/context_summary_card";
+import { CHEVRON_TOGGLE_SVG } from "../components/context_summary_card";
 import { bindDrilldownDrawer, renderDrilldownDrawerHtml } from "../components/drilldown_drawer";
 import { renderAnalystSkeleton } from "../components/skeleton";
 import type { AnalystSubTab, AppState, ComparatorKey, OpenPeriodBasis } from "../state";
 import { hasPerm } from "../state";
 import { esc, fmtCompactPercent, fmtDateId, fmtMoney, fmtValue, isHigherBetter, parseNumeric, versusClass } from "../utils/format";
 import { type ChecksHandlers, renderChecksSection } from "./checks";
-import { type SimulationHandlers, renderSimulationSection } from "./simulation";
 
-export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers, ContextSummaryHandlers {
+export interface AnalystHandlers extends ChecksHandlers {
   onReloadWorkspace: (forceDiscard?: boolean) => Promise<void>;
   onSelectSubTab: (sub: AnalystSubTab) => void;
   onSelectComparator: (cmp: ComparatorKey) => void;
@@ -34,7 +28,6 @@ export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers, Con
   onCloseAnalystDrawer: () => void;
   onSelectLedgerIdx: (idx: number) => void;
   onUpdateRowNote: (section: SectionKey, rowKey: string, text: string) => void;
-  onUpdateGeneralNotes: (text: string) => void;
   onAddCorrection: (item: CorrectionItem) => void;
   onRemoveCorrection: (index: number) => void;
   onUpdateCandidate: (section: SectionKey, idx: number, patch: Partial<FindingCandidate>) => void;
@@ -44,8 +37,6 @@ export interface AnalystHandlers extends SimulationHandlers, ChecksHandlers, Con
   onCloseDrilldown?: () => void;
   onUpdateCloseStep?: (targetEntity: string, stepKey: string, nextStatus: "pending" | "done") => Promise<void>;
   onToggleCloseChecklist?: (collapsed: boolean) => void;
-  onInvestigateAnomaly?: () => Promise<void>;
-  onCloseInvestigation?: () => void;
   onToggleEntityNotes?: (collapsed: boolean) => void;
   onReloadEntityNotes?: () => Promise<void>;
   onStartEditEntityNote?: (noteId: string | null) => void;
@@ -60,166 +51,6 @@ const NOTE_TYPE_LABELS: Record<EntityContextNoteType, string> = {
   policy: "Kebijakan Unit",
   event: "Kejadian Khusus",
 };
-
-const INVESTIGATION_TOOL_LABELS: Record<string, string> = {
-  get_financial_statement_summary: "Ringkasan 5 Laporan",
-  get_variance_findings: "Temuan Varians",
-  get_account_drilldown_lines: "Rincian Jurnal Akun",
-  get_cash_and_payables_status: "Kas & Utang Pemasok",
-  get_ar_and_bank_recon_status: "Piutang & Rekonsiliasi Bank",
-  get_entity_context_packet: "Konteks Entitas",
-  compute_financial_metrics: "Kalkulator Metrik Decimal",
-  compare_entities_metrics: "Bandingkan Antarunit",
-  get_multi_period_trend: "Tren Multi-Periode",
-  search_company_knowledge: "Pengetahuan Perusahaan",
-};
-
-function renderInvestigationPanelHtml(state: AppState): string {
-  if (!state.investigatingAnomaly && !state.investigationResult && !state.investigationError) {
-    return "";
-  }
-
-  if (state.investigatingAnomaly) {
-    return `
-      <article class="card investigation-card no-print" id="card-investigation-result" aria-busy="true" aria-live="polite">
-        <div class="card-head">
-          <div>
-            <h2>Penelusuran Anomali</h2>
-            <p class="subline">Membaca laporan Decimal, memeriksa varians utama, dan memverifikasi catatan unit.</p>
-          </div>
-          <span class="badge">Memproses...</span>
-        </div>
-        <div class="skel-stack" aria-hidden="true">
-          <div class="skel skel-line w-85"></div>
-          <div class="skel skel-line w-65"></div>
-          <div class="skel skel-block"></div>
-        </div>
-      </article>
-    `;
-  }
-
-  if (state.investigationError) {
-    return `
-      <article class="card investigation-card is-error no-print" id="card-investigation-result" role="alert">
-        <div class="card-head">
-          <div>
-            <h2>Penelusuran Anomali Gagal</h2>
-            <p class="subline">${esc(state.investigationError)}</p>
-          </div>
-          <div class="investigation-actions">
-            <button type="button" class="btn btn-primary" id="btn-retry-investigation">Coba Lagi</button>
-            <button type="button" class="btn" id="btn-close-investigation">Tutup</button>
-          </div>
-        </div>
-      </article>
-    `;
-  }
-
-  const res = state.investigationResult;
-  if (!res) return "";
-
-  const auditBadge =
-    res.audit_status === "verified"
-      ? `<span class="badge is-ok">Teraudit Decimal</span>`
-      : `<span class="badge is-warn">${esc(res.audit_status || "Perlu Tinjauan")}</span>`;
-
-  const toolsHtml =
-    res.tools_called && res.tools_called.length > 0
-      ? `<div class="investigation-tools" aria-label="Alat penelusuran yang dipanggil">
-          <span class="investigation-tools-lbl">Alat dipanggil:</span>
-          ${res.tools_called
-            .map((t) => `<span class="badge is-accent">${esc(INVESTIGATION_TOOL_LABELS[t] ?? t.replace(/_/g, " "))}</span>`)
-            .join("")}
-        </div>`
-      : "";
-
-  const findingsHtml =
-    res.findings_used && res.findings_used.length > 0
-      ? `<div class="table-wrap" style="margin-top:10px;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Bagian & Pos</th>
-                <th class="num">Nilai Aktual</th>
-                <th class="num">Selisih (Rp)</th>
-                <th class="num">Selisih (%)</th>
-                <th>Penjelasan</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${res.findings_used
-                .map((f) => {
-                  const dVal = parseNumeric(f.delta_idr);
-                  const dPct = parseNumeric(f.delta_pct);
-                  const ref = dVal !== null ? dVal : dPct;
-                  const cls = ref !== null ? versusClass(ref, true, true) : "";
-                  const deltaMoney = dVal !== null ? `${dVal > 0 ? "+" : ""}${fmtMoney(f.delta_idr)}` : "n.a.";
-                  const deltaPct = dPct !== null ? fmtCompactPercent(dPct, true) : "n.a.";
-                  return `
-                    <tr>
-                      <td>
-                        <strong>${esc(f.label)}</strong>
-                        <div class="subline" style="margin:2px 0 0; font-size:0.74rem;">${esc(f.section_key.replace(/_/g, " "))}</div>
-                      </td>
-                      <td class="num">${f.value_idr !== null ? esc(fmtMoney(f.value_idr)) : `<span class="val-na">n.a.</span>`}</td>
-                      <td class="num ${dVal !== null ? cls : "val-na"}">${esc(deltaMoney)}</td>
-                      <td class="num ${dPct !== null ? cls : "val-na"}">${esc(deltaPct)}</td>
-                      <td>${esc(f.explanation)}</td>
-                    </tr>
-                  `;
-                })
-                .join("")}
-            </tbody>
-          </table>
-        </div>`
-      : `<p class="subline" style="margin-top:8px;">Tidak ada anomali signifikan yang tercatat pada periode ini.</p>`;
-
-  const shaShort = res.source_sha256 ? res.source_sha256.slice(0, 8) : "";
-
-  return `
-    <article class="card investigation-card no-print" id="card-investigation-result" aria-labelledby="inv-result-title">
-      <div class="card-head">
-        <div>
-          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-            <h2 id="inv-result-title">Hasil Penelusuran Anomali</h2>
-            ${auditBadge}
-            ${shaShort ? `<span class="badge tabular" title="Hash sumber ${esc(res.source_sha256 ?? "")}">SHA-256: ${esc(shaShort)}</span>` : ""}
-          </div>
-          <p class="subline">Periode ${esc(res.period_id)} | Mode: ${esc(res.llm_mode || "deterministic")}</p>
-        </div>
-        <div class="investigation-actions">
-          <button type="button" class="btn" id="btn-retry-investigation">Muat Ulang</button>
-          <button type="button" class="btn" id="btn-close-investigation">Tutup</button>
-        </div>
-      </div>
-      <p class="investigation-summary tabular">${esc(res.summary_text)}</p>
-      ${toolsHtml}
-      ${findingsHtml}
-    </article>
-  `;
-}
-
-function bindInvestigationSlotEvents(host: HTMLElement, handlers: AnalystHandlers): void {
-  host.querySelector("#btn-retry-investigation")?.addEventListener("click", () => {
-    void handlers.onInvestigateAnomaly?.();
-  });
-  host.querySelector("#btn-close-investigation")?.addEventListener("click", () => {
-    handlers.onCloseInvestigation?.();
-  });
-}
-
-export function syncInvestigationSlotDom(state: AppState, handlers: AnalystHandlers): boolean {
-  const host = document.getElementById("analyst-investigation-slot");
-  const triggerBtn = document.getElementById("btn-investigate-anomaly") as HTMLButtonElement | null;
-  if (triggerBtn) {
-    triggerBtn.disabled = state.investigatingAnomaly;
-    triggerBtn.textContent = state.investigatingAnomaly ? "Menelusuri..." : "Telusuri Anomali";
-  }
-  if (!host) return false;
-  host.innerHTML = renderInvestigationPanelHtml(state);
-  bindInvestigationSlotEvents(host, handlers);
-  return true;
-}
 
 function renderEntityNotesCardHtml(state: AppState): string {
   const canEdit = hasPerm(state, "edit") && !state.session?.is_demo;
@@ -648,7 +479,6 @@ function renderStandardFatTable(
   const pp = state.workspace?.report.period_progress;
   const isOpenPeriod = Boolean(pp?.is_open);
   const cols = getColumnDefsForComparator(section, state.comparator, priorLabel, pp, state.openPeriodBasis);
-  const neraca3p = section.key === "Neraca" ? state.workspace?.report.comparison?.neraca_3p : undefined;
   const hasFiling = section.key === "Pajak";
 
   const rowsHtml = section.rows
@@ -709,36 +539,6 @@ function renderStandardFatTable(
     })
     .join("");
 
-  let neraca3pHtml = "";
-  if (neraca3p && neraca3p.labels.length > 0) {
-    const n3Rows = Object.entries(neraca3p.rows)
-      .map(
-        ([code, vals]) => `
-        <tr class="${code === "GRP-1000" || code === "GRP-2000" || code === "GRP-3000" || code === "GRP-2300" || code === "BS-TA" || code === "BS-TLE" ? "is-total" : ""}">
-          <th scope="row" class="sticky-col">${esc(resolveNeracaRowLabel(code, section, neraca3p.row_labels))}</th>
-          ${vals.map((v) => `<td class="num ${v === null ? "val-na" : ""}">${esc(fmtMoney(v))}</td>`).join("")}
-        </tr>
-      `,
-      )
-      .join("");
-    neraca3pHtml = `
-      <div style="margin-top:18px;">
-        <h3>Neraca</h3>
-        <div class="table-scroll">
-          <table aria-label="Neraca">
-            <thead>
-              <tr>
-                <th scope="col" class="sticky-col">Pos Neraca</th>
-                ${neraca3p.labels.map((l) => `<th scope="col" class="num">${esc(l)}</th>`).join("")}
-              </tr>
-            </thead>
-            <tbody>${n3Rows}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }
-
   return `
     <div class="table-scroll">
       <table aria-label="Tabel ${esc(section.title)}">
@@ -752,7 +552,6 @@ function renderStandardFatTable(
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>
-    ${neraca3pHtml}
   `;
 }
 
@@ -942,17 +741,6 @@ export function syncCloseChecklistCollapseDom(collapsed: boolean): boolean {
   return true;
 }
 
-export function syncContextSummarySlotDom(state: AppState, handlers: AnalystHandlers): boolean {
-  const host = document.getElementById("analyst-ctx-summary-slot");
-  const work = state.workspace;
-  if (!host || !work) return false;
-  const section = work.report.sections.find((s) => s.key === state.analystSubTab);
-  if (!section) return false;
-  host.innerHTML = renderContextSummaryCardHtml(state, section.title);
-  bindContextSummaryCard(host, state, handlers);
-  return true;
-}
-
 function replayMotionClass(el: HTMLElement, cls: string): void {
   el.classList.remove(cls);
   void el.offsetWidth;
@@ -1078,56 +866,8 @@ function renderAnalystBodySlot(
     replayMotionClass(bodySlot, "is-tab-swap");
   }
 
-  if (state.analystSubTab === "Simulasi") {
-    renderSimulationSection(bodySlot, state, handlers);
-    return;
-  }
-
   if (state.analystSubTab === "Pemeriksaan") {
     renderChecksSection(bodySlot, state, handlers);
-    return;
-  }
-
-  if (state.analystSubTab === "Analisis_Pendukung") {
-    const tables = work.report.analyst_tables ?? [];
-    if (tables.length === 0) {
-      bodySlot.innerHTML = `<div class="state-box"><p>Belum ada tabel analisis pendukung pada periode ini.</p></div>`;
-      return;
-    }
-    bodySlot.innerHTML = tables
-      .map(
-        (tbl) => `
-        <article class="card">
-          <div class="card-head"><h2>${esc(tbl.title)}</h2></div>
-          ${
-            tbl.rows.length === 0
-              ? `<p class="subline">Belum ada data untuk tabel ini.</p>`
-              : `<div class="table-scroll">
-                  <table aria-label="${esc(tbl.title)}">
-                    <thead><tr>${tbl.columns.map((c, idx) => `<th scope="col" class="${idx > 1 ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead>
-                    <tbody>
-                      ${tbl.rows
-                        .map(
-                          (r) =>
-                            `<tr>${r
-                              .map((cell, idx) => {
-                                const text = formatAnalystCell(cell, tbl.columns[idx] ?? "", idx, tbl.columns, r);
-                                const naCls = text === "n.a." ? "val-na" : "";
-                                return idx === 0
-                                  ? `<th scope="row">${esc(text)}</th>`
-                                  : `<td class="${idx > 1 ? "num " : ""}${naCls}">${esc(text)}</td>`;
-                              })
-                              .join("")}</tr>`,
-                        )
-                        .join("")}
-                    </tbody>
-                  </table>
-                </div>`
-          }
-        </article>
-      `,
-      )
-      .join("");
     return;
   }
 
@@ -1175,7 +915,6 @@ function renderAnalystBodySlot(
     : renderStandardFatTable(section, state, priorLabel);
 
   bodySlot.innerHTML = `
-    <div id="analyst-ctx-summary-slot">${renderContextSummaryCardHtml(state, section.title)}</div>
     ${renderOpenPeriodBannerHtml(pp)}
 
     <article class="card">
@@ -1211,19 +950,6 @@ function renderAnalystBodySlot(
       </div>
       <div id="analyst-table-stage" class="analyst-table-stage">
         ${tableStageInnerHtml}
-      </div>
-    </article>
-
-    <article class="card">
-      <div class="card-head">
-        <div>
-          <h2>Catatan Kerja Internal Operator</h2>
-          <p class="subline">Catatan kerja internal tersimpan pada draf analis dan tidak ikut terbit ke Laporan Resmi Direksi.</p>
-        </div>
-      </div>
-      <div class="field">
-        <label for="inp-general-notes">Catatan Internal Periode</label>
-        <textarea id="inp-general-notes" maxlength="5000" placeholder="Catat tindak lanjut, pertanyaan audit, atau dasar koreksi periode ini..." ${!canEdit ? "disabled" : ""}>${esc(draft.notes)}</textarea>
       </div>
     </article>
 
@@ -1302,8 +1028,6 @@ function renderAnalystBodySlot(
     </aside>
   `;
 
-  bindContextSummaryCard(bodySlot, state, handlers);
-
   bodySlot.querySelectorAll<HTMLButtonElement>("[data-cmp]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onSelectComparator(btn.dataset.cmp as ComparatorKey));
   });
@@ -1340,10 +1064,6 @@ function renderAnalystBodySlot(
     bindAnalystDrawerEvents(drawerEl, section, state, handlers);
   }
   bodySlot.querySelector("#analyst-drawer-backdrop")?.addEventListener("click", () => handlers.onCloseAnalystDrawer());
-
-  bodySlot.querySelector<HTMLTextAreaElement>("#inp-general-notes")?.addEventListener("input", (e) => {
-    handlers.onUpdateGeneralNotes((e.target as HTMLTextAreaElement).value);
-  });
 
   bodySlot.querySelector("#btn-analyze-section")?.addEventListener("click", () => {
     void handlers.onAnalyzeFindings(section.key);
@@ -1392,10 +1112,7 @@ export function syncAnalystSubTabDom(state: AppState, handlers: AnalystHandlers)
     }
   });
 
-  const isFatTableTab =
-    state.analystSubTab !== "Simulasi" &&
-    state.analystSubTab !== "Pemeriksaan" &&
-    state.analystSubTab !== "Analisis_Pendukung";
+  const isFatTableTab = state.analystSubTab !== "Pemeriksaan";
   const drawerBtn = document.getElementById("btn-open-analyst-drawer");
   if (drawerBtn) {
     drawerBtn.style.display = isFatTableTab ? "" : "none";
@@ -1441,15 +1158,10 @@ export function renderAnalystView(
       ? [{ key: "Ringkasan_Grup" as AnalystSubTab, label: isBranchParentMatrix ? "Kontribusi Cabang" : "Ringkasan Grup" }]
       : []),
     ...REPORT_SECTION_TABS,
-    { key: "Analisis_Pendukung", label: "Analisis Pendukung" },
-    { key: "Simulasi", label: "Simulasi What-If" },
     { key: "Pemeriksaan", label: "Rekonsiliasi Laporan" },
   ];
 
-  const isFatTableTab =
-    state.analystSubTab !== "Simulasi" &&
-    state.analystSubTab !== "Pemeriksaan" &&
-    state.analystSubTab !== "Analisis_Pendukung";
+  const isFatTableTab = state.analystSubTab !== "Pemeriksaan";
 
   const conflictHtml = state.conflict409
     ? `<div class="feedback-banner is-error" role="alert">
@@ -1478,7 +1190,6 @@ export function renderAnalystView(
         </div>
         <div class="analyst-toolbar-actions">
           ${canEdit ? `<button type="button" class="btn btn-primary" id="btn-save-draft" ${Boolean(state.conflict409) ? "disabled" : ""}>Simpan Draf</button>` : ""}
-          <button type="button" class="btn btn-soft" id="btn-investigate-anomaly" ${state.investigatingAnomaly ? "disabled aria-busy=\"true\"" : ""}>${state.investigatingAnomaly ? "Menelusuri..." : "Telusuri Anomali"}</button>
           <button type="button" class="btn" id="btn-open-analyst-drawer" style="${isFatTableTab ? "" : "display:none;"}">Inspeksi</button>
           <button type="button" class="btn" id="btn-reload-work">Muat Ulang</button>
         </div>
@@ -1573,7 +1284,6 @@ export function renderAnalystView(
     ${conflictHtml}
     ${closeBoardHtml}
     ${actionToolbar}
-    <div id="analyst-investigation-slot">${renderInvestigationPanelHtml(state)}</div>
     ${subTabsHtml}
     <div id="analyst-body-slot" class="analyst-body-slot"></div>
     <div id="analyst-entity-notes-slot">${renderEntityNotesCardHtml(state)}</div>
@@ -1602,21 +1312,12 @@ export function renderAnalystView(
   });
 
   slot.querySelector("#btn-save-draft")?.addEventListener("click", () => void handlers.onSaveDraft());
-  slot.querySelector("#btn-investigate-anomaly")?.addEventListener("click", () => {
-    if (state.investigatingAnomaly) return;
-    void handlers.onInvestigateAnomaly?.();
-  });
   slot.querySelector("#btn-reload-work")?.addEventListener("click", () => void handlers.onReloadWorkspace(false));
   slot.querySelector("#btn-reload-conflict")?.addEventListener("click", () => void handlers.onReloadWorkspace(true));
   slot.querySelector("#btn-open-analyst-drawer")?.addEventListener("click", () => handlers.onOpenAnalystDrawer());
   slot.querySelectorAll<HTMLButtonElement>("[data-an-sub]").forEach((btn) => {
     btn.addEventListener("click", () => handlers.onSelectSubTab(btn.dataset.anSub as AnalystSubTab));
   });
-
-  const invSlot = slot.querySelector<HTMLElement>("#analyst-investigation-slot");
-  if (invSlot) {
-    bindInvestigationSlotEvents(invSlot, handlers);
-  }
 
   const notesSlot = slot.querySelector<HTMLElement>("#analyst-entity-notes-slot");
   if (notesSlot) {

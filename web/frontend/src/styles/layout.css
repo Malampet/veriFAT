@@ -6475,3 +6475,26 @@ footer.foot {
     grid-template-columns: 1fr;
   }
 }
+
+/* Bilah 3 tab mode perencanaan dan responsif What-If */
+.plan-mode-tabs-rail {
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .plan-mode-tabs-rail {
+    width: 100%;
+  }
+
+  .plan-mode-tabs-rail .seg-btn {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+
+  #form-sim-portfolio .btn,
+  #form-sim-unit .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}

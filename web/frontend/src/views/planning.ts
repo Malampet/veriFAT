@@ -17,7 +17,7 @@ import type {
   UploadSourceFormat,
 } from "../api/types";
 import { renderCardBlockSkeleton, renderPlanningSkeleton } from "../components/skeleton";
-import type { AppState, PlanningDockTab } from "../state";
+import type { AppState, PlanSubView, PlanningDockTab } from "../state";
 import { hasPerm } from "../state";
 import { bindInteractiveCharts, encodeChartTip } from "../components/chart_interact";
 import {
@@ -27,10 +27,12 @@ import {
   parseNumeric,
   versusClass,
 } from "../utils/format";
+import { renderSimulationSection, type SimulationHandlers } from "./simulation";
 
-export interface PlanningHandlers {
+export interface PlanningHandlers extends SimulationHandlers {
   onReload: () => Promise<void>;
   onSelectMode: (mode: PlanMode) => Promise<void>;
+  onSelectSubView: (view: PlanSubView) => void;
   onSelectFiscalYear: (year: number) => Promise<void>;
   onSelectCutoff: (cutoff: string) => Promise<void>;
   onSelectCadence: (cadence: PlanCadence) => Promise<void>;
@@ -1345,11 +1347,67 @@ function renderDockSourcesHtml(state: AppState, canEdit: boolean, canApprove: bo
   `;
 }
 
+function renderPlanModeTabsHtml(state: AppState): string {
+  const isWhatIf = state.planSubView === "whatif";
+  const isBudgetSelected = !isWhatIf && state.planMode === "budget";
+  const isForecastSelected = !isWhatIf && state.planMode === "forecast";
+  return `
+    <div class="seg-scroll-rail plan-mode-tabs-rail">
+      <div class="seg-group" role="tablist" aria-label="Pilih mode perencanaan">
+        <button type="button" role="tab" class="seg-btn" id="tab-plan-budget" data-plan-subview="budget" aria-selected="${isBudgetSelected}">Anggaran (Budget)</button>
+        <button type="button" role="tab" class="seg-btn" id="tab-plan-forecast" data-plan-subview="forecast" aria-selected="${isForecastSelected}">Prakiraan (Forecast)</button>
+        <button type="button" role="tab" class="seg-btn" id="tab-plan-whatif" data-plan-subview="whatif" aria-selected="${isWhatIf}">Simulasi What-If</button>
+      </div>
+    </div>
+  `;
+}
+
+function bindPlanModeTabs(slot: HTMLElement, handlers: PlanningHandlers): void {
+  slot.querySelectorAll<HTMLButtonElement>("[data-plan-subview]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.planSubview as PlanSubView | undefined;
+      if (next) handlers.onSelectSubView(next);
+    });
+  });
+}
+
 export function renderPlanningView(
   slot: HTMLElement,
   state: AppState,
   handlers: PlanningHandlers,
 ): void {
+  if (state.planSubView === "whatif") {
+    const scopeName =
+      state.session?.scopes.find(
+        (s) => s.company_id === state.companyId && s.entity_id === state.entityId,
+      )?.entity_name ?? state.entityId;
+    slot.innerHTML = `
+      <div class="tonal-card">
+        <div class="plan-top-toolbar">
+          ${renderPlanModeTabsHtml(state)}
+          <div class="plan-top-actions">
+            <span class="badge is-sim">Cakupan: ${esc(scopeName)} | ${esc(state.period)}</span>
+            ${
+              handlers.onReloadWorkspace
+                ? `<button type="button" class="btn" id="btn-plan-whatif-reload">Muat Ulang Data</button>`
+                : ""
+            }
+          </div>
+        </div>
+      </div>
+      <div id="plan-whatif-slot"></div>
+    `;
+    bindPlanModeTabs(slot, handlers);
+    slot.querySelector("#btn-plan-whatif-reload")?.addEventListener("click", () => {
+      void handlers.onReloadWorkspace?.();
+    });
+    const whatifSlot = slot.querySelector<HTMLElement>("#plan-whatif-slot");
+    if (whatifSlot) {
+      renderSimulationSection(whatifSlot, state, handlers);
+    }
+    return;
+  }
+
   if (state.planLoading && !state.planData) {
     slot.innerHTML = renderPlanningSkeleton();
     return;
@@ -1439,10 +1497,7 @@ export function renderPlanningView(
 
     <div class="tonal-card">
       <div class="plan-top-toolbar">
-        <div class="seg-group" role="tablist" aria-label="Pilih mode perencanaan">
-          <button type="button" role="tab" class="seg-btn" id="tab-plan-budget" data-plan-mode="budget" aria-selected="${isBudgetMode}">Anggaran (Budget)</button>
-          <button type="button" role="tab" class="seg-btn" id="tab-plan-forecast" data-plan-mode="forecast" aria-selected="${!isBudgetMode}">Prakiraan (Forecast)</button>
-        </div>
+        ${renderPlanModeTabsHtml(state)}
 
         <div class="plan-mode-controls">
           ${
@@ -1605,12 +1660,7 @@ export function renderPlanningView(
   `;
 
   // Bind events
-  slot.querySelectorAll<HTMLButtonElement>("[data-plan-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const m = btn.dataset.planMode as PlanMode;
-      if (m && m !== state.planMode) void handlers.onSelectMode(m);
-    });
-  });
+  bindPlanModeTabs(slot, handlers);
 
   slot.querySelector<HTMLSelectElement>("#sel-plan-year")?.addEventListener("change", (e) => {
     const yr = Number((e.target as HTMLSelectElement).value);

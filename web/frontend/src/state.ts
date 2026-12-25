@@ -107,16 +107,15 @@ export interface TrendsDrawerMeta {
   accountKey: string;
 }
 export type PlanningDockTab = "drivers" | "sources";
+export type PlanSubView = "budget" | "forecast" | "whatif";
 export type AnalystSubTab =
   | "Laba_Rugi"
   | "Arus_Kas"
-  | "Proyeksi_Kas"
   | "Neraca"
   | "Pajak"
-  | "Ringkasan_Grup"
-  | "Analisis_Pendukung"
-  | "Simulasi"
-  | "Pemeriksaan";
+  | "Proyeksi_Kas"
+  | "Pemeriksaan"
+  | "Ringkasan_Grup";
 
 export type ReportingChapter =
   | "Ringkasan"
@@ -172,6 +171,7 @@ export interface AppState {
 
   // Anggaran & Prakiraan (Ruang 2 / Opsi 2 Matriks Kerja Bergulir)
   planMode: PlanMode;
+  planSubView: PlanSubView;
   planFiscalYear: number;
   planCutoffPeriod: string;
   planCadence: PlanCadence;
@@ -392,6 +392,7 @@ export function createInitialState(): AppState {
     monBankRecon: null,
 
     planMode: "forecast",
+    planSubView: "budget",
     planFiscalYear: 2026,
     planCutoffPeriod: "2026-09",
     planCadence: "monthly",
