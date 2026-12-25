@@ -4001,6 +4001,115 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const gwOk = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Mode Uji (tanpa kirim WhatsApp)");`);
     assert.equal(gwOk, true, "Sub-tab Gateway & Penjadwal wajib menampilkan opsi Mode Uji (tanpa kirim WhatsApp)");
 
+    // Uji regresi pelestarian scroll universal pada 6 halaman + popover/dropdown, serta reset ke 0 saat pindah tab utama
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitMs(150);
+    const clickNavTab = async (tab) => {
+      if (tab === "analyst" || tab === "trends") {
+        await openAnalystMenuItem(tab);
+      } else {
+        await cdp.evalJS(`
+          const b = Array.from(document.querySelectorAll('[data-ws="${tab}"]')).find((el) => el.offsetParent !== null);
+          if (b) b.click();
+        `);
+        await waitMs(280);
+      }
+    };
+    const scrollAndCheck = async (label, actionJs, waitAfterMs = 260) => {
+      const res = await cdp.evalJS(`
+        const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (maxY < 220) return { skipped: true, maxY };
+        const target = Math.min(420, maxY);
+        window.scrollTo(0, target);
+        return { skipped: false, beforeY: window.scrollY, maxY };
+      `);
+      if (res.skipped) return { label, skipped: true, maxY: res.maxY };
+      await waitMs(60);
+      await cdp.evalJS(actionJs);
+      await waitMs(waitAfterMs);
+      const afterInfo = await cdp.evalJS(`
+        return {
+          afterY: window.scrollY,
+          maxAfterY: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
+          scrollH: document.documentElement.scrollHeight,
+          innerH: window.innerHeight,
+        };
+      `);
+      if (afterInfo.maxAfterY > 0) {
+        assert.ok(
+          afterInfo.afterY > 0,
+          `Scroll tidak boleh melompat ke 0 pada skenario "${label}": before=${res.beforeY}, after=${JSON.stringify(afterInfo)}`,
+        );
+      }
+      return { label, skipped: false, beforeY: res.beforeY, ...afterInfo };
+    };
+
+    // 1. Monitoring Harian + buka/tutup Unit Popover & Dropdown Analis
+    await clickNavTab("monitoring");
+    await scrollAndCheck("monitoring-popover-unit", `
+      document.getElementById("btn-unit-popover")?.click();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    `, 120);
+    await scrollAndCheck("monitoring-dropdown-analyst", `
+      document.getElementById("btn-analyst-dropdown")?.click();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    `, 120);
+
+    // 2. Anggaran & Prakiraan: pindah sub-tab ke Prakiraan lalu Simulasi What-If
+    await clickNavTab("planning");
+    await scrollAndCheck("planning-subview-forecast", `document.querySelector('[data-plan-subview="forecast"]')?.click();`, 300);
+    await scrollAndCheck("planning-subview-whatif", `document.querySelector('[data-plan-subview="whatif"]')?.click();`, 300);
+    await cdp.evalJS(`document.querySelector('[data-plan-subview="budget"]')?.click();`);
+    await waitMs(220);
+
+    // 3. Ruang Analis: ganti periode
+    await clickNavTab("analyst");
+    await scrollAndCheck("analyst-change-period", `
+      const sel = document.getElementById("ctx-period");
+      const alt = Array.from(sel?.options || []).find((o) => o.value !== sel.value);
+      if (sel && alt) { sel.value = alt.value; sel.dispatchEvent(new Event("change")); }
+    `, 300);
+
+    // 4. Tren Kinerja: ganti periode
+    await clickNavTab("trends");
+    await scrollAndCheck("trends-change-period", `
+      const sel = document.getElementById("ctx-period");
+      const alt = Array.from(sel?.options || []).find((o) => o.value !== sel.value);
+      if (sel && alt) { sel.value = alt.value; sel.dispatchEvent(new Event("change")); }
+    `, 300);
+
+    // 5. Laporan Resmi: ganti pratinjau / periode
+    await clickNavTab("reporting");
+    await scrollAndCheck("reporting-change-period", `
+      const sel = document.getElementById("ctx-period");
+      const alt = Array.from(sel?.options || []).find((o) => o.value !== sel.value);
+      if (sel && alt) { sel.value = alt.value; sel.dispatchEvent(new Event("change")); }
+    `, 300);
+
+    // 6. Admin: pindah sub-tab
+    await clickNavTab("admin");
+    await scrollAndCheck("admin-switch-subtab", `document.querySelector('[data-admin-tab="llm"]')?.click();`, 260);
+    await cdp.evalJS(`document.querySelector('[data-admin-tab="alerts"]')?.click();`);
+    await waitMs(200);
+
+    // 7. Pindah tab utama berbeda (Monitoring -> Laporan Resmi) wajib kembali ke atas (scrollY === 0)
+    await clickNavTab("monitoring");
+    await cdp.evalJS(`window.scrollTo(0, Math.min(420, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)));`);
+    await waitMs(60);
+    await clickNavTab("reporting");
+    const tabSwitchScrollY = await cdp.evalJS(`return window.scrollY;`);
+    assert.equal(tabSwitchScrollY, 0, `Perpindahan tab utama Monitoring -> Laporan Resmi wajib kembali ke scrollY 0, dapat: ${tabSwitchScrollY}`);
+
+    // Kembalikan periode ke 2026-12 sebelum pemeriksaan responsif 3 layar
+    await cdp.evalJS(`
+      const sel = document.getElementById("ctx-period");
+      if (sel && Array.from(sel.options).some((o) => o.value === "2026-12")) {
+        sel.value = "2026-12";
+        sel.dispatchEvent(new Event("change"));
+      }
+    `);
+    await waitMs(260);
+
     // Responsive check across all 3 viewports and all workspaces including Admin
     const viewports = [
       { name: "desktop-1440", width: 1440, height: 900, mobile: false },

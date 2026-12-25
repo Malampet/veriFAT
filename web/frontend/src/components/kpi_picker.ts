@@ -389,17 +389,17 @@ export function bindInteractiveKpiSplit6040(opts: KpiPickerBindOptions): void {
       const pickBtn = target.closest<HTMLButtonElement>("[data-kpi-pop-pick]");
       if (pickBtn?.dataset.kpiPopPick) {
         commitSelection(slotIdx, pickBtn.dataset.kpiPopPick, false);
-        triggerBtn.focus();
+        triggerBtn.focus({ preventScroll: true });
         return;
       }
       if (target.closest('[data-kpi-reset="pop"]')) {
         resetToDefaults(false);
-        triggerBtn.focus();
+        triggerBtn.focus({ preventScroll: true });
         return;
       }
       if (target.closest('[data-kpi-close="pop"]')) {
         closePopover();
-        triggerBtn.focus();
+        triggerBtn.focus({ preventScroll: true });
       }
     });
 
@@ -425,17 +425,17 @@ export function bindInteractiveKpiSplit6040(opts: KpiPickerBindOptions): void {
     const pickBtn = target.closest<HTMLButtonElement>("[data-kpi-back-pick]");
     if (pickBtn?.dataset.kpiBackPick) {
       commitSelection(0, pickBtn.dataset.kpiBackPick, true);
-      heroFront?.focus();
+      heroFront?.focus({ preventScroll: true });
       return;
     }
     if (target.closest('[data-kpi-reset="hero"]')) {
       resetToDefaults(true);
-      heroFront?.focus();
+      heroFront?.focus({ preventScroll: true });
       return;
     }
     if (target.closest('[data-kpi-close="hero"]')) {
       setHeroFlipped(false);
-      heroFront?.focus();
+      heroFront?.focus({ preventScroll: true });
     }
   });
 
@@ -471,10 +471,10 @@ export function bindInteractiveKpiSplit6040(opts: KpiPickerBindOptions): void {
     if (openPopoverSlot !== null) {
       const slotIdx = openPopoverSlot;
       closePopover();
-      container.querySelector<HTMLButtonElement>(`[data-kpi-slot="${slotIdx}"]`)?.focus();
+      container.querySelector<HTMLButtonElement>(`[data-kpi-slot="${slotIdx}"]`)?.focus({ preventScroll: true });
     } else if (heroInner?.classList.contains("is-flipped")) {
       setHeroFlipped(false);
-      heroFront?.focus();
+      heroFront?.focus({ preventScroll: true });
     }
   };
 

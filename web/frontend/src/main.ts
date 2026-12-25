@@ -110,6 +110,54 @@ let workspaceScopeKey: string | null = null;
 let assistantCloseTimer: number | null = null;
 let lastRenderedTab: WorkspaceTab | null = null;
 let lastAdminFocusId: string | null = null;
+let preservedScrollY: number | null = null;
+let preservedSlotMinHeight = 0;
+let userScrolledDuringLoad = false;
+let restoringScroll = false;
+
+window.addEventListener(
+  "scroll",
+  () => {
+    if (!restoringScroll && preservedScrollY !== null) {
+      userScrolledDuringLoad = true;
+    }
+  },
+  { passive: true },
+);
+
+function isActiveTabLoading(): boolean {
+  switch (state.activeTab) {
+    case "monitoring":
+      return state.monLoading;
+    case "planning":
+      return state.planLoading || (state.planSubView === "whatif" && (state.workLoading || state.simLoading));
+    case "analyst":
+      return state.workLoading;
+    case "trends":
+      return state.trendsLoading;
+    case "reporting":
+      return state.workLoading || state.repPubLoading;
+    case "admin":
+      return state.adminLoading;
+  }
+}
+
+function finishPreservedScroll(): void {
+  const slotEl = document.getElementById("workspace-slot");
+  if (slotEl) slotEl.style.minHeight = "";
+  const targetY = !userScrolledDuringLoad && preservedScrollY !== null ? preservedScrollY : window.scrollY;
+  if (preservedScrollY !== null && window.scrollY !== targetY) {
+    restoringScroll = true;
+    try {
+      window.scrollTo(0, targetY);
+    } finally {
+      restoringScroll = false;
+    }
+  }
+  preservedScrollY = null;
+  preservedSlotMinHeight = 0;
+  userScrolledDuringLoad = false;
+}
 
 function stopAssistantCloseTimer(): void {
   if (assistantCloseTimer !== null) {
@@ -1021,6 +1069,8 @@ async function loadTrends(bypassCache = false): Promise<void> {
       }
       if (!syncTrendsViewDom(state, trendsHandlers)) {
         render();
+      } else {
+        finishPreservedScroll();
       }
       return;
     }
@@ -1057,6 +1107,8 @@ async function loadTrends(bypassCache = false): Promise<void> {
       state.trendsLoading = false;
       if (!syncTrendsViewDom(state, trendsHandlers)) {
         render();
+      } else {
+        finishPreservedScroll();
       }
     }
   }
@@ -1161,11 +1213,11 @@ function restoreMonitoringDrawerFocus(): void {
   if (invId) {
     const btn = rootEl.querySelector<HTMLButtonElement>(`[data-inv-id="${CSS.escape(invId)}"]`);
     if (btn) {
-      btn.focus();
+      btn.focus({ preventScroll: true });
       return;
     }
   }
-  document.getElementById("konten-utama")?.focus();
+  document.getElementById("konten-utama")?.focus({ preventScroll: true });
 }
 
 function restoreAnalystDrawerFocus(): void {
@@ -1173,11 +1225,11 @@ function restoreAnalystDrawerFocus(): void {
   if (rk) {
     const btn = rootEl.querySelector<HTMLButtonElement>(`[data-select-row="${CSS.escape(rk)}"]`);
     if (btn) {
-      btn.focus();
+      btn.focus({ preventScroll: true });
       return;
     }
   }
-  document.getElementById("btn-open-analyst-drawer")?.focus();
+  document.getElementById("btn-open-analyst-drawer")?.focus({ preventScroll: true });
 }
 
 function normalizeFourCandidates(raw: FindingCandidate[] | undefined): FindingCandidate[] {
@@ -1389,6 +1441,17 @@ const shellHandlers: ShellHandlers = {
     state.entityNotesError = null;
     state.assistantError = null;
     state.feedback = null;
+    if (state.activeTab === "monitoring") state.monLoading = true;
+    else if (state.activeTab === "planning") {
+      state.planLoading = true;
+      if (state.planSubView === "whatif") state.workLoading = true;
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting") {
+      state.workLoading = true;
+    } else if (state.activeTab === "trends") {
+      state.trendsLoading = true;
+    } else if (state.activeTab === "admin") {
+      state.adminLoading = true;
+    }
     render();
     syncAssistantDockDom(state, { scrollBottom: false });
     void loadNotifications();
@@ -1412,6 +1475,11 @@ const shellHandlers: ShellHandlers = {
     state.trendsData = null;
     state.trendsFocusedIdx = null;
     state.trendsDrawerOpen = false;
+    if (state.activeTab === "trends") {
+      state.trendsLoading = true;
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting" || (state.activeTab === "planning" && state.planSubView === "whatif")) {
+      state.workLoading = true;
+    }
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
@@ -1432,6 +1500,11 @@ const shellHandlers: ShellHandlers = {
     state.trendsData = null;
     state.trendsFocusedIdx = null;
     state.trendsDrawerOpen = false;
+    if (state.activeTab === "trends") {
+      state.trendsLoading = true;
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting" || (state.activeTab === "planning" && state.planSubView === "whatif")) {
+      state.workLoading = true;
+    }
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
@@ -1456,7 +1529,7 @@ const shellHandlers: ShellHandlers = {
     }
     syncUnitPopoverDom(open);
     if (!open) {
-      document.getElementById("btn-unit-popover")?.focus();
+      document.getElementById("btn-unit-popover")?.focus({ preventScroll: true });
     }
   },
 
@@ -1468,7 +1541,7 @@ const shellHandlers: ShellHandlers = {
     }
     syncAnalystDropdownDom(open);
     if (!open) {
-      document.getElementById("btn-analyst-dropdown")?.focus();
+      document.getElementById("btn-analyst-dropdown")?.focus({ preventScroll: true });
     }
   },
 
@@ -1480,9 +1553,9 @@ const shellHandlers: ShellHandlers = {
     }
     syncMobileSheetDom(open);
     if (open) {
-      document.getElementById("btn-close-sheet")?.focus();
+      document.getElementById("btn-close-sheet")?.focus({ preventScroll: true });
     } else {
-      document.getElementById("btn-mob-sheet")?.focus();
+      document.getElementById("btn-mob-sheet")?.focus({ preventScroll: true });
     }
   },
 
@@ -1494,9 +1567,9 @@ const shellHandlers: ShellHandlers = {
     }
     syncMobileAnalystSheetDom(open);
     if (open) {
-      document.getElementById("btn-close-analyst-sheet")?.focus();
+      document.getElementById("btn-close-analyst-sheet")?.focus({ preventScroll: true });
     } else {
-      document.getElementById("btn-mob-analyst")?.focus();
+      document.getElementById("btn-mob-analyst")?.focus({ preventScroll: true });
     }
   },
 
@@ -1510,9 +1583,9 @@ const shellHandlers: ShellHandlers = {
     if (open) {
       void loadNotifications();
       void loadPendingApprovals();
-      document.getElementById("btn-close-notif")?.focus();
+      document.getElementById("btn-close-notif")?.focus({ preventScroll: true });
     } else {
-      document.getElementById("btn-notif-bell")?.focus();
+      document.getElementById("btn-notif-bell")?.focus({ preventScroll: true });
     }
   },
 
@@ -1530,7 +1603,7 @@ const shellHandlers: ShellHandlers = {
       }
       window.setTimeout(() => {
         const input = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
-        if (input && !input.disabled) input.focus();
+        if (input && !input.disabled) input.focus({ preventScroll: true });
       }, 40);
       return;
     }
@@ -1547,7 +1620,7 @@ const shellHandlers: ShellHandlers = {
         assistantCloseTimer = null;
       }, 220);
     }
-    document.getElementById("assistant-launcher")?.focus();
+    document.getElementById("assistant-launcher")?.focus({ preventScroll: true });
   },
 
   onToggleAssistantExpand(expanded: boolean) {
@@ -1761,7 +1834,7 @@ const analystHandlers: AnalystHandlers = {
       render();
     }
     if (noteId) {
-      document.getElementById("en-content")?.focus();
+      document.getElementById("en-content")?.focus({ preventScroll: true });
     }
   },
   async onCreateEntityNote(payload: EntityContextNoteCreateRequest) {
@@ -1882,14 +1955,14 @@ const analystHandlers: AnalystHandlers = {
     if (!syncAnalystDrawerDom(state, analystHandlers, true)) {
       render();
     }
-    document.getElementById("btn-close-analyst-drawer")?.focus();
+    document.getElementById("btn-close-analyst-drawer")?.focus({ preventScroll: true });
   },
   onOpenAnalystDrawer() {
     state.analystDrawerOpen = true;
     if (!syncAnalystDrawerDom(state, analystHandlers, true)) {
       render();
     }
-    document.getElementById("btn-close-analyst-drawer")?.focus();
+    document.getElementById("btn-close-analyst-drawer")?.focus({ preventScroll: true });
   },
   onCloseAnalystDrawer() {
     state.analystDrawerOpen = false;
@@ -2244,7 +2317,7 @@ function renderWorkspace(slot: HTMLElement): void {
         if (!syncMonitoringDrawerDom(state)) {
           render();
         }
-        document.getElementById("btn-close-mon-drawer")?.focus();
+        document.getElementById("btn-close-mon-drawer")?.focus({ preventScroll: true });
       },
       onCloseInvoiceDrawer() {
         state.monDrawerOpen = false;
@@ -2316,7 +2389,7 @@ function renderWorkspace(slot: HTMLElement): void {
       if (lastAdminFocusId) {
         const el = document.getElementById(lastAdminFocusId);
         lastAdminFocusId = null;
-        el?.focus();
+        el?.focus({ preventScroll: true });
       }
     };
     renderAdminView(slot, state, {
@@ -2363,7 +2436,7 @@ function renderWorkspace(slot: HTMLElement): void {
         state.adminContextEditingId = entryId;
         render();
         if (entryId) {
-          document.getElementById("adm-ctx-title")?.focus();
+          document.getElementById("adm-ctx-title")?.focus({ preventScroll: true });
         }
       },
       async onCreateAdminContext(payload: CompanyContextEntryCreateRequest) {
@@ -2484,7 +2557,7 @@ function renderWorkspace(slot: HTMLElement): void {
         render();
         if (focusId) {
           const next = document.getElementById(focusId) as HTMLInputElement | null;
-          next?.focus();
+          next?.focus({ preventScroll: true });
           if (next && selStart !== null && next.type === "search") {
             next.setSelectionRange(selStart, selStart);
           }
@@ -2500,7 +2573,7 @@ function renderWorkspace(slot: HTMLElement): void {
         render();
         if (focusId) {
           const next = document.getElementById(focusId) as HTMLInputElement | null;
-          next?.focus();
+          next?.focus({ preventScroll: true });
           if (next && selStart !== null && next.type === "search") {
             next.setSelectionRange(selStart, selStart);
           }
@@ -3088,7 +3161,7 @@ function renderWorkspace(slot: HTMLElement): void {
         state.planCommitModalOpen = open;
         render();
         if (open) {
-          document.getElementById("inp-commit-note")?.focus();
+          document.getElementById("inp-commit-note")?.focus({ preventScroll: true });
         }
       },
       async onCommitVersion(basisType: PlanningBasisType, note: string) {
@@ -3397,9 +3470,99 @@ function renderWorkspace(slot: HTMLElement): void {
 }
 
 function render(): void {
+  const isSameTab = Boolean(state.session) && lastRenderedTab === state.activeTab;
   const animateEnter = Boolean(state.session) && lastRenderedTab !== state.activeTab;
   lastRenderedTab = state.session ? state.activeTab : null;
+
+  if (!isSameTab) {
+    preservedScrollY = null;
+    preservedSlotMinHeight = 0;
+    userScrolledDuringLoad = false;
+    renderAppShell(rootEl, state, shellHandlers, renderWorkspace, animateEnter);
+    if (state.session && window.scrollY > 0) {
+      restoringScroll = true;
+      try {
+        window.scrollTo(0, 0);
+      } finally {
+        restoringScroll = false;
+      }
+    }
+    return;
+  }
+
+  const currentY = window.scrollY;
+  const prevSlotH = document.getElementById("workspace-slot")?.getBoundingClientRect().height ?? 0;
+  const horizScrolls = Array.from(document.querySelectorAll<HTMLElement>(".unit-pulse-strip, .table-scroll")).map((el) => el.scrollLeft);
+  const astMsgs = document.getElementById("assistant-messages");
+  const astScrollTop = astMsgs ? astMsgs.scrollTop : null;
+  const astAtBottom = astMsgs ? astMsgs.scrollHeight - astMsgs.scrollTop - astMsgs.clientHeight <= 80 : true;
+  const astInput = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
+  const astInputState = astInput
+    ? {
+        value: astInput.value,
+        start: astInput.selectionStart,
+        end: astInput.selectionEnd,
+        focused: document.activeElement === astInput,
+      }
+    : null;
+
+  const loadingNow = isActiveTabLoading();
+  if (loadingNow) {
+    if (preservedScrollY === null) preservedScrollY = currentY;
+    preservedSlotMinHeight = Math.max(preservedSlotMinHeight, Math.round(prevSlotH));
+  }
+  const targetY = !userScrolledDuringLoad && preservedScrollY !== null ? preservedScrollY : currentY;
+
   renderAppShell(rootEl, state, shellHandlers, renderWorkspace, animateEnter);
+
+  const newSlot = document.getElementById("workspace-slot");
+  if (loadingNow) {
+    if (newSlot && preservedSlotMinHeight > 0) {
+      newSlot.style.minHeight = `${preservedSlotMinHeight}px`;
+    }
+  } else {
+    if (newSlot) newSlot.style.minHeight = "";
+    preservedScrollY = null;
+    preservedSlotMinHeight = 0;
+    userScrolledDuringLoad = false;
+  }
+
+  if (targetY > 0 || window.scrollY !== targetY) {
+    restoringScroll = true;
+    try {
+      window.scrollTo(0, targetY);
+    } finally {
+      restoringScroll = false;
+    }
+  }
+
+  const nextHoriz = document.querySelectorAll<HTMLElement>(".unit-pulse-strip, .table-scroll");
+  horizScrolls.forEach((val, idx) => {
+    const el = nextHoriz[idx];
+    if (el && val > 0) el.scrollLeft = val;
+  });
+
+  if (!astAtBottom && astScrollTop !== null) {
+    const nextAstMsgs = document.getElementById("assistant-messages");
+    if (nextAstMsgs) nextAstMsgs.scrollTop = astScrollTop;
+  }
+
+  if (astInputState) {
+    const nextAstInput = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
+    if (nextAstInput) {
+      if (nextAstInput.value !== astInputState.value) nextAstInput.value = astInputState.value;
+      if (astInputState.focused && !nextAstInput.disabled) {
+        nextAstInput.focus({ preventScroll: true });
+        if (astInputState.start !== null && astInputState.end !== null) {
+          try {
+            nextAstInput.setSelectionRange(astInputState.start, astInputState.end);
+          } catch {
+            // abaikan tipe input yang tidak mendukung selection range
+          }
+        }
+      }
+    }
+  }
 }
 
 document.addEventListener("click", (e) => {
@@ -3427,7 +3590,7 @@ document.addEventListener("keydown", (e) => {
     if (lastAdminFocusId) {
       const el = document.getElementById(lastAdminFocusId);
       lastAdminFocusId = null;
-      el?.focus();
+      el?.focus({ preventScroll: true });
     }
     return;
   }
@@ -3437,7 +3600,7 @@ document.addEventListener("keydown", (e) => {
     if (lastAdminFocusId) {
       const el = document.getElementById(lastAdminFocusId);
       lastAdminFocusId = null;
-      el?.focus();
+      el?.focus({ preventScroll: true });
     }
     return;
   }
@@ -3484,13 +3647,13 @@ document.addEventListener("keydown", (e) => {
   if (state.planCommitModalOpen) {
     state.planCommitModalOpen = false;
     render();
-    document.getElementById("btn-open-plan-commit")?.focus();
+    document.getElementById("btn-open-plan-commit")?.focus({ preventScroll: true });
     return;
   }
   if (state.planDockOpen) {
     state.planDockOpen = false;
     render();
-    document.getElementById("btn-toggle-plan-dock")?.focus();
+    document.getElementById("btn-toggle-plan-dock")?.focus({ preventScroll: true });
     return;
   }
   if (state.drilldownOpen) {

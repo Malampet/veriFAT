@@ -391,7 +391,7 @@ export function renderLoginScreen(
         div.textContent = "Masukkan nama pengguna minimal 2 karakter dan kata sandi minimal 6 karakter.";
         form.before(div);
       }
-      userInput?.focus();
+      userInput?.focus({ preventScroll: true });
       return;
     }
 
