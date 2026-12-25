@@ -4,6 +4,7 @@ import type {
   OnboardingEntityInput,
   ReportingScope,
   ScopeItem,
+  TrendsRangeMonths,
 } from "../api/types";
 import type { AppState, WorkspaceTab } from "../state";
 import { activeScope, allowedCyclesForScope } from "../state";
@@ -36,8 +37,11 @@ export interface ShellHandlers extends NotificationHandlers, AssistantHandlers {
   onSelectEntity: (companyId: string, entityId: string) => void;
   onSelectCycle: (cycle: Cycle) => void;
   onSelectPeriod: (period: string) => void;
+  onSelectTrendsRange: (range: TrendsRangeMonths) => void;
   onToggleUnitPopover: (open: boolean) => void;
+  onToggleAnalystDropdown: (open: boolean) => void;
   onToggleMobileSheet: (open: boolean) => void;
+  onToggleMobileAnalystSheet: (open: boolean) => void;
 }
 
 const DEFAULT_PERIODS = [
@@ -50,6 +54,28 @@ export function syncUnitPopoverDom(open: boolean): void {
   const menu = document.getElementById("unit-popover-menu");
   if (trigger) trigger.setAttribute("aria-expanded", String(open));
   if (menu) menu.classList.toggle("is-open", open);
+}
+
+export function syncAnalystDropdownDom(open: boolean): void {
+  const trigger = document.getElementById("btn-analyst-dropdown");
+  const menu = document.getElementById("analyst-dropdown");
+  if (trigger) trigger.setAttribute("aria-expanded", String(open));
+  if (menu) menu.classList.toggle("is-open", open);
+}
+
+export function syncMobileAnalystSheetDom(open: boolean): void {
+  const trigger = document.getElementById("btn-mob-analyst");
+  const backdrop = document.getElementById("analyst-sheet-backdrop");
+  const sheet = document.getElementById("mobile-analyst-sheet");
+  if (trigger) trigger.setAttribute("aria-expanded", String(open));
+  if (backdrop) {
+    backdrop.classList.toggle("is-open", open);
+    backdrop.setAttribute("aria-hidden", String(!open));
+  }
+  if (sheet) {
+    sheet.classList.toggle("is-open", open);
+    sheet.setAttribute("aria-hidden", String(!open));
+  }
 }
 
 export function syncMobileSheetDom(open: boolean): void {
@@ -400,17 +426,24 @@ export function renderAppShell(
   const periodOptionsList = periodOptionsForCycle(availablePeriods, state.cycle);
   const isMonitoring = state.activeTab === "monitoring";
   const isPlanning = state.activeTab === "planning";
+  const isTrends = state.activeTab === "trends";
   const isAdminTab = state.activeTab === "admin";
+  const isAnalystFamily = state.activeTab === "analyst" || isTrends;
 
   const tieChecks = state.workspace?.report.checks ?? [];
   const passedCount = tieChecks.filter((c) => c.passed).length;
+  const trendsTie = state.trendsData?.tie_out;
   const statusChipHtml = isMonitoring
     ? `<span class="badge is-ok">Rentang aktif: ${esc(fmtDateId(state.monStartDate))} s.d. ${esc(fmtDateId(state.monEndDate))}</span>`
     : isPlanning
       ? `<span class="badge is-ok">FY ${state.planFiscalYear} | ${state.planMode === "budget" ? "Anggaran 12 Bulan" : state.planCadence === "quarterly" ? "Prakiraan Triwulanan" : "Prakiraan Bulanan"}</span>`
-      : tieChecks.length > 0
-        ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
-        : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
+      : isTrends
+        ? trendsTie
+          ? `<span class="badge ${trendsTie.is_balanced ? "is-ok" : "is-warn"} tabular">Rekonsiliasi ${trendsTie.passed_count}/${trendsTie.total_count}${trendsTie.is_balanced ? " Cocok (Rp 0)" : ""}</span>`
+          : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`
+        : tieChecks.length > 0
+          ? `<span class="badge ${state.workspace?.report.ready ? "is-ok" : "is-warn"}">Rekonsiliasi ${passedCount}/${tieChecks.length}${state.workspace?.report.ready ? " Cocok" : ""}</span>`
+          : `<span class="badge">${esc(fmtCycleLabel(state.cycle))}</span>`;
 
   const scopeBadgeText = (s: ScopeItem): string => {
     if (s.is_group || s.entity_level === "group") return "Grup";
@@ -450,6 +483,21 @@ export function renderAppShell(
     )
     .join("");
 
+  const trendsRangeFieldHtml =
+    isTrends && state.cycle === "monthly"
+      ? `<div class="field">
+          <span class="field-label" id="lbl-trends-range">Rentang Periode</span>
+          <div class="seg-group" role="group" aria-labelledby="lbl-trends-range">
+            ${([3, 6, 12] as TrendsRangeMonths[])
+              .map(
+                (r) =>
+                  `<button type="button" class="seg-btn" data-trends-range="${r}" aria-pressed="${state.trendsRange === r}">${r} Bulan</button>`,
+              )
+              .join("")}
+          </div>
+        </div>`
+      : "";
+
   const contextualControlsHtml = isMonitoring || isPlanning || isAdminTab
     ? `<div class="ctx-right">${statusChipHtml}</div>`
     : `
@@ -458,8 +506,9 @@ export function renderAppShell(
           <span class="field-label" id="lbl-ctx-cycle">Siklus Laporan</span>
           <div class="seg-group" role="group" aria-labelledby="lbl-ctx-cycle">${cycleButtons}</div>
         </div>
+        ${trendsRangeFieldHtml}
         <div class="field">
-          <label for="ctx-period">Periode</label>
+          <label for="ctx-period">${isTrends ? "Periode Akhir" : "Periode"}</label>
           <select id="ctx-period">${periodOptions}</select>
         </div>
         <div class="ctx-right">${statusChipHtml}</div>
@@ -483,6 +532,7 @@ export function renderAppShell(
     monitoring: "Ikhtisar dan Monitoring Harian",
     planning: "Anggaran dan Prakiraan",
     analyst: "Ruang Analis 5 Laporan FAT",
+    trends: "Tren Perubahan Kinerja",
     reporting: "Laporan Resmi Direksi",
     admin: "Pengaturan Admin dan Entitas",
   };
@@ -501,7 +551,7 @@ export function renderAppShell(
         <div class="focus-nav-inner">
           <div class="focus-brand">
             <div class="brand-mark" aria-hidden="true">vF</div>
-            <div>
+            <div class="brand-copy">
               <span class="brand-name">veriFAT</span>
               <span class="brand-sub">${esc(session.company_id)}</span>
             </div>
@@ -510,7 +560,28 @@ export function renderAppShell(
           <nav class="nav-tabs" role="tablist" aria-label="Ruang kerja utama">
             <button type="button" role="tab" class="nav-tab" data-ws="monitoring" aria-selected="${state.activeTab === "monitoring"}">Monitoring Harian</button>
             <button type="button" role="tab" class="nav-tab" data-ws="planning" aria-selected="${state.activeTab === "planning"}">Anggaran &amp; Prakiraan</button>
-            <button type="button" role="tab" class="nav-tab" data-ws="analyst" aria-selected="${state.activeTab === "analyst"}">Ruang Analis</button>
+            <div class="nav-tab-wrap" id="analyst-menu-wrap">
+              <button
+                type="button"
+                role="tab"
+                class="nav-tab"
+                id="btn-analyst-dropdown"
+                aria-selected="${isAnalystFamily}"
+                aria-expanded="${state.analystDropdownOpen}"
+                aria-haspopup="menu"
+                aria-controls="analyst-dropdown"
+              >Ruang Analis <span class="nav-caret" aria-hidden="true">&#9662;</span></button>
+              <div class="nav-dropdown ${state.analystDropdownOpen ? "is-open" : ""}" id="analyst-dropdown" role="menu" aria-label="Menu Ruang Analis">
+                <button type="button" class="nav-dd-item ${state.activeTab === "analyst" ? "is-active" : ""}" role="menuitem" data-ws="analyst">
+                  <strong>Kertas Kerja 5 FAT</strong>
+                  <span>Tutup buku, 5 laporan, rekonsiliasi, dan temuan</span>
+                </button>
+                <button type="button" class="nav-dd-item ${isTrends ? "is-active" : ""}" role="menuitem" data-ws="trends">
+                  <strong>Tren Perubahan</strong>
+                  <span>Komposisi segmen, jembatan pendorong, dan neraca 3 periode</span>
+                </button>
+              </div>
+            </div>
             <button type="button" role="tab" class="nav-tab" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan Resmi</button>
             ${
               session.is_admin && !session.is_demo
@@ -520,6 +591,17 @@ export function renderAppShell(
           </nav>
 
           <div class="nav-right-cluster">
+            <button
+              type="button"
+              class="mob-top-unit-btn"
+              id="btn-mob-top-unit"
+              aria-expanded="${state.mobileSheetOpen}"
+              aria-controls="mobile-unit-sheet"
+              title="${esc(scope?.entity_name ?? state.entityId)}"
+            >
+              <span>${esc(scope?.entity_name ?? state.entityId)}</span>
+              <span aria-hidden="true">&#9662;</span>
+            </button>
             ${renderNotificationBellButtonHtml(state)}
             <div class="nav-actions">
               <div class="unit-menu-wrap" id="unit-menu-wrap">
@@ -571,7 +653,7 @@ export function renderAppShell(
     <nav class="mobile-bottom-bar" aria-label="Navigasi ponsel">
       <button type="button" class="mob-btn" data-ws="monitoring" aria-selected="${state.activeTab === "monitoring"}">Monitoring</button>
       <button type="button" class="mob-btn" data-ws="planning" aria-selected="${state.activeTab === "planning"}">Anggaran</button>
-      <button type="button" class="mob-btn" data-ws="analyst" aria-selected="${state.activeTab === "analyst"}">Analis</button>
+      <button type="button" class="mob-btn" id="btn-mob-analyst" aria-selected="${isAnalystFamily}" aria-expanded="${state.mobileAnalystSheetOpen}" aria-controls="mobile-analyst-sheet">Analis</button>
       <button type="button" class="mob-btn" data-ws="reporting" aria-selected="${state.activeTab === "reporting"}">Laporan</button>
       <button type="button" class="mob-btn" id="btn-mob-sheet" aria-expanded="${state.mobileSheetOpen}" aria-controls="mobile-unit-sheet">Unit</button>
     </nav>
@@ -579,8 +661,28 @@ export function renderAppShell(
     ${renderNotificationDrawerHtml(state)}
     ${renderAssistantDockHtml(state)}
 
+    <div class="sheet-backdrop ${state.mobileAnalystSheetOpen ? "is-open" : ""}" id="analyst-sheet-backdrop" aria-hidden="${!state.mobileAnalystSheetOpen}"></div>
+    <div class="mobile-sheet ${state.mobileAnalystSheetOpen ? "is-open" : ""}" id="mobile-analyst-sheet" role="dialog" aria-modal="true" aria-labelledby="mob-analyst-sheet-title" aria-hidden="${!state.mobileAnalystSheetOpen}">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="card-head">
+        <h2 id="mob-analyst-sheet-title">Ruang Analis</h2>
+        <button type="button" class="btn" id="btn-close-analyst-sheet">Tutup</button>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn ${state.activeTab === "analyst" ? "btn-primary" : ""}" style="width:100%; justify-content:space-between;" data-ws="analyst">
+          <span>Kertas Kerja 5 FAT</span>
+          <span>Laporan</span>
+        </button>
+        <button type="button" class="btn ${isTrends ? "btn-primary" : ""}" style="width:100%; justify-content:space-between;" data-ws="trends">
+          <span>Tren Perubahan</span>
+          <span>Suplemen</span>
+        </button>
+      </div>
+    </div>
+
     <div class="sheet-backdrop ${state.mobileSheetOpen ? "is-open" : ""}" id="sheet-backdrop" aria-hidden="${!state.mobileSheetOpen}"></div>
     <div class="mobile-sheet ${state.mobileSheetOpen ? "is-open" : ""}" id="mobile-unit-sheet" role="dialog" aria-modal="true" aria-labelledby="mob-sheet-title" aria-hidden="${!state.mobileSheetOpen}">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="card-head">
         <h2 id="mob-sheet-title">Pilih Entitas Bisnis</h2>
         <button type="button" class="btn" id="btn-close-sheet">Tutup</button>
@@ -598,6 +700,11 @@ export function renderAppShell(
   container.querySelector("#btn-unit-popover")?.addEventListener("click", (e) => {
     e.stopPropagation();
     handlers.onToggleUnitPopover(!state.unitPopoverOpen);
+  });
+
+  container.querySelector("#btn-analyst-dropdown")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    handlers.onToggleAnalystDropdown(!state.analystDropdownOpen);
   });
 
   container.querySelector("#btn-logout")?.addEventListener("click", () => void handlers.onLogout());
@@ -629,10 +736,29 @@ export function renderAppShell(
     });
   });
 
+  container.querySelectorAll<HTMLButtonElement>("[data-trends-range]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const r = Number(btn.dataset.trendsRange) as TrendsRangeMonths;
+      if (r === 3 || r === 6 || r === 12) handlers.onSelectTrendsRange(r);
+    });
+  });
+
   container.querySelector<HTMLSelectElement>("#ctx-period")?.addEventListener("change", (e) => {
     handlers.onSelectPeriod((e.target as HTMLSelectElement).value);
   });
 
+  container.querySelector("#btn-mob-top-unit")?.addEventListener("click", () => {
+    handlers.onToggleMobileSheet(!state.mobileSheetOpen);
+  });
+  container.querySelector("#btn-mob-analyst")?.addEventListener("click", () => {
+    handlers.onToggleMobileAnalystSheet(!state.mobileAnalystSheetOpen);
+  });
+  container.querySelector("#btn-close-analyst-sheet")?.addEventListener("click", () => {
+    handlers.onToggleMobileAnalystSheet(false);
+  });
+  container.querySelector("#analyst-sheet-backdrop")?.addEventListener("click", () => {
+    handlers.onToggleMobileAnalystSheet(false);
+  });
   container.querySelector("#btn-mob-sheet")?.addEventListener("click", () => {
     handlers.onToggleMobileSheet(!state.mobileSheetOpen);
   });

@@ -109,6 +109,8 @@ import type {
   SimulationRequest,
   SimulationResponse,
   SourceStatusResponse,
+  TrendsEarningsSupplementResponse,
+  TrendsQueryParams,
   UpdateSourceModeRequest,
   UploadPreviewRequest,
   UploadPreviewResponse,
@@ -247,6 +249,18 @@ async function requestJson<T>(
 
 function workBase(company: string, entity: string, cycle: Cycle, period: string): string {
   return `/work/${encodeURIComponent(company)}/${encodeURIComponent(entity)}/${encodeURIComponent(cycle)}/${encodeURIComponent(period)}`;
+}
+
+function buildTrendsQuery(params: TrendsQueryParams): string {
+  const qs = new URLSearchParams();
+  qs.set("company_id", params.company_id);
+  qs.set("entity_id", params.entity_id);
+  qs.set("cycle", params.cycle);
+  if (params.period_id) qs.set("period_id", params.period_id);
+  qs.set("range_months", String(params.range_months ?? 6));
+  qs.set("metric", params.metric ?? "revenue");
+  qs.set("bridge_mode", params.bridge_mode ?? "span");
+  return qs.toString();
 }
 
 export const api = {
@@ -1340,5 +1354,39 @@ export const api = {
 
   listSemanticMetrics(): Promise<SemanticMetricsResponse> {
     return requestJson<SemanticMetricsResponse>("/admin/semantic-metrics");
+  },
+
+  getTrendsEarningsSupplement(params: TrendsQueryParams): Promise<TrendsEarningsSupplementResponse> {
+    return requestJson<TrendsEarningsSupplementResponse>(
+      `/trends/earnings-supplement?${buildTrendsQuery(params)}`,
+    );
+  },
+
+  async downloadTrendsSupplementXlsx(params: TrendsQueryParams, filename: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    const resp = await fetch(
+      `${API_BASE}/trends/earnings-supplement.xlsx?${buildTrendsQuery(params)}`,
+      { headers },
+    );
+    if (!resp.ok) {
+      let detail = "Gagal mengunduh berkas Excel suplemen tren perubahan.";
+      try {
+        const errPayload = (await resp.json()) as { detail?: unknown };
+        if (typeof errPayload?.detail === "string") detail = errPayload.detail;
+      } catch {
+        // Gunakan pesan bawaan bila respons gagal bukan JSON.
+      }
+      throw new ApiError(resp.status, detail);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   },
 };

@@ -2113,3 +2113,127 @@ export interface SemanticMetricsResponse {
   version: string;
   metrics: SemanticMetricItem[];
 }
+
+export type TrendsRangeMonths = 3 | 6 | 12;
+export type TrendsMetricKey = "revenue" | "ebitda" | "ebit" | "ocf";
+export type TrendsBridgeMode = "span" | "mom" | "budget";
+export type TrendsMixMode = "rp" | "pct";
+export type TrendsSuppTab = "segments" | "balance3p";
+export type TrendsMobSuppView = "cards" | "table";
+
+export interface TrendsQueryParams {
+  company_id: string;
+  entity_id: string;
+  cycle: Cycle;
+  period_id?: string | null;
+  range_months?: TrendsRangeMonths;
+  metric?: TrendsMetricKey;
+  bridge_mode?: TrendsBridgeMode;
+}
+
+export interface TrendsTieOutMeta {
+  passed_count: number;
+  total_count: number;
+  is_balanced: boolean;
+  diff_idr: MoneyString;
+}
+
+export interface TrendsSegmentItem {
+  key: string;
+  label: string;
+  tag: string;
+  entity_id: string;
+  drilldown_account_key: string;
+  values_idr: MoneyString[];
+  share_latest_pct: NullableMoneyString;
+  overhead_ratio_pct: NullableMoneyString;
+  prior_change_pct: NullableMoneyString;
+  yoy_change_pct: NullableMoneyString;
+  span_change_pct: NullableMoneyString;
+  is_elimination: boolean;
+}
+
+export interface TrendsTotalsRow {
+  label: string;
+  values_idr: MoneyString[];
+  overhead_ratio_pct: NullableMoneyString;
+  prior_change_pct: NullableMoneyString;
+  yoy_change_pct: NullableMoneyString;
+  span_change_pct: NullableMoneyString;
+}
+
+export interface TrendsBridgeFactor {
+  key: string;
+  label: string;
+  delta_idr: MoneyString;
+  detail: string;
+  entity_id: string;
+  drilldown_account_key: string;
+  is_other: boolean;
+}
+
+export interface TrendsBridgeData {
+  start_label: string;
+  end_label: string;
+  start_idr: NullableMoneyString;
+  end_idr: NullableMoneyString;
+  net_delta_idr: NullableMoneyString;
+  tie_out_diff_idr: MoneyString;
+  available: boolean;
+  unavailable_reason: string | null;
+  factors: TrendsBridgeFactor[];
+}
+
+export interface TrendsBalance3PRow {
+  code: string;
+  label: string;
+  values_idr: NullableMoneyString[];
+  delta_3p_pct: NullableMoneyString;
+  higher_better: boolean;
+  is_total: boolean;
+}
+
+export interface TrendsBalance3PData {
+  available: boolean;
+  unavailable_reason: string | null;
+  labels: string[];
+  period_ids: string[];
+  rows: TrendsBalance3PRow[];
+}
+
+export interface TrendsLiquidityRatioItem {
+  key: "cash_runway" | "current_ratio" | "ocf_to_ebitda" | "debt_to_equity";
+  label: string;
+  subtitle: string;
+  value_display: string;
+  status_label: string;
+  status_tone: "ok" | "warn" | "danger" | "neutral" | "blue";
+}
+
+export interface TrendsEarningsSupplementResponse {
+  company_id: string;
+  entity_id: string;
+  entity_name: string;
+  entity_level: EntityLevel;
+  reporting_scope: ReportingScope;
+  cycle: Cycle;
+  period_id: string;
+  range_months: TrendsRangeMonths;
+  metric: TrendsMetricKey;
+  metric_label: string;
+  bridge_mode: TrendsBridgeMode;
+  source_sha256: string | null;
+  tie_out: TrendsTieOutMeta;
+  period_labels: string[];
+  period_ids: string[];
+  totals_idr: MoneyString[];
+  span_change_idr: NullableMoneyString;
+  span_change_pct: NullableMoneyString;
+  segment_type_label: "Unit Bisnis" | "Cabang" | "Pos Akun";
+  segments: TrendsSegmentItem[];
+  totals_row: TrendsTotalsRow;
+  bridge: TrendsBridgeData;
+  balance_3p: TrendsBalance3PData;
+  liquidity_ratios: TrendsLiquidityRatioItem[];
+  analyst_tables: AnalystTable[];
+}

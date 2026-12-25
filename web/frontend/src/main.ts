@@ -42,6 +42,12 @@ import type {
   SchedulerJobType,
   SectionKey,
   SourceModeType,
+  TrendsBridgeMode,
+  TrendsMetricKey,
+  TrendsMixMode,
+  TrendsMobSuppView,
+  TrendsRangeMonths,
+  TrendsSuppTab,
   UnitAssumptions,
   UpdateSourceModeRequest,
   UploadSourceFormat,
@@ -53,6 +59,8 @@ import { saveKpiSlots } from "./components/kpi_picker";
 import { syncNotificationDrawerDom } from "./components/notification_bell";
 import {
   renderAppShell,
+  syncAnalystDropdownDom,
+  syncMobileAnalystSheetDom,
   syncMobileSheetDom,
   syncUnitPopoverDom,
   type ShellHandlers,
@@ -66,6 +74,7 @@ import {
   type ComparatorKey,
   type PrintOrientation,
   type ReportingChapter,
+  type TrendsDrawerMeta,
   type WorkspaceTab,
 } from "./state";
 import { renderAdminView } from "./views/admin";
@@ -84,6 +93,7 @@ import {
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
 import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
+import { renderTrendsView, syncTrendsDrawerDom, type TrendsHandlers } from "./views/trends";
 import { fmtCyclePeriodLabel, parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
@@ -98,6 +108,8 @@ let approvalsReqSeq = 0;
 let ctxSumReqSeq = 0;
 let entityNotesReqSeq = 0;
 let investigationReqSeq = 0;
+let trendsReqSeq = 0;
+let trendsDrillReqSeq = 0;
 let assistantStepTimer: number | null = null;
 let assistantCloseTimer: number | null = null;
 let lastRenderedTab: WorkspaceTab | null = null;
@@ -1060,11 +1072,109 @@ async function loadAdmin(): Promise<void> {
   }
 }
 
+async function loadTrends(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId) return;
+  const seq = ++trendsReqSeq;
+  state.trendsLoading = true;
+  state.trendsError = null;
+  render();
+  try {
+    const res = await api.getTrendsEarningsSupplement({
+      company_id: state.companyId,
+      entity_id: state.entityId,
+      cycle: state.cycle,
+      period_id: state.period || undefined,
+      range_months: state.trendsRange,
+      metric: state.trendsMetric,
+      bridge_mode: state.trendsBridgeMode,
+    });
+    if (seq !== trendsReqSeq) return;
+    state.trendsData = res;
+    const len = res.period_labels.length;
+    if (len > 0 && (state.trendsFocusedIdx === null || state.trendsFocusedIdx >= len)) {
+      state.trendsFocusedIdx = len - 1;
+    }
+  } catch (err) {
+    if (seq !== trendsReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    state.trendsError = err instanceof Error ? err.message : "Gagal memuat data tren perubahan kinerja.";
+  } finally {
+    if (seq === trendsReqSeq) {
+      state.trendsLoading = false;
+      render();
+    }
+  }
+}
+
+async function openTrendsDrilldown(meta: TrendsDrawerMeta): Promise<void> {
+  const seq = ++trendsDrillReqSeq;
+  state.trendsDrawerMeta = meta;
+  state.trendsDrawerOpen = true;
+  state.trendsDrilldownLoading = true;
+  state.trendsDrilldownData = null;
+  if (!syncTrendsDrawerDom(state, trendsHandlers)) {
+    render();
+  }
+  document.getElementById("btn-close-trends-drawer")?.focus();
+  try {
+    const res = await api.getAccountDrilldown(
+      state.companyId,
+      meta.entityId || state.entityId,
+      state.cycle,
+      state.period,
+      meta.accountKey,
+    );
+    if (seq !== trendsDrillReqSeq) return;
+    state.trendsDrilldownData = res;
+  } catch (err) {
+    if (seq !== trendsDrillReqSeq) return;
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal memuat rincian jurnal sumber.");
+  } finally {
+    if (seq === trendsDrillReqSeq) {
+      state.trendsDrilldownLoading = false;
+      if (!syncTrendsDrawerDom(state, trendsHandlers)) {
+        render();
+      }
+    }
+  }
+}
+
+async function exportTrendsXlsx(): Promise<void> {
+  if (!state.session || !state.companyId || !state.entityId || state.trendsExporting) return;
+  state.trendsExporting = true;
+  render();
+  try {
+    const fname = `veriFAT_Tren_${state.entityId}_${state.period}_${state.trendsMetric}.xlsx`;
+    await api.downloadTrendsSupplementXlsx(
+      {
+        company_id: state.companyId,
+        entity_id: state.entityId,
+        cycle: state.cycle,
+        period_id: state.period || undefined,
+        range_months: state.trendsRange,
+        metric: state.trendsMetric,
+        bridge_mode: state.trendsBridgeMode,
+      },
+      fname,
+    );
+    setFeedback("ok", `Berkas Excel (${fname}) berhasil diunduh.`);
+  } catch (err) {
+    if (handleAuthFailure(err)) return;
+    setFeedback("error", err instanceof Error ? err.message : "Gagal mengekspor suplemen tren perubahan.");
+  } finally {
+    state.trendsExporting = false;
+    render();
+  }
+}
+
 async function loadActiveTabData(): Promise<void> {
   if (state.activeTab === "monitoring") {
     await loadMonitoring();
   } else if (state.activeTab === "planning") {
     await Promise.all([loadPlanning(), loadSources()]);
+  } else if (state.activeTab === "trends") {
+    await loadTrends();
   } else if (state.activeTab === "admin") {
     await loadAdmin();
   } else {
@@ -1251,8 +1361,12 @@ const shellHandlers: ShellHandlers = {
   onSelectTab(tab: WorkspaceTab) {
     state.activeTab = tab;
     state.unitPopoverOpen = false;
+    state.analystDropdownOpen = false;
+    state.mobileAnalystSheetOpen = false;
+    state.mobileSheetOpen = false;
     state.monDrawerOpen = false;
     state.analystDrawerOpen = false;
+    state.trendsDrawerOpen = false;
     state.planCommitModalOpen = false;
     state.feedback = null;
     render();
@@ -1261,6 +1375,8 @@ const shellHandlers: ShellHandlers = {
     } else if (tab === "planning") {
       if (!state.planData) void loadPlanning();
       if (!state.planSourceData) void loadSources();
+    } else if (tab === "trends") {
+      if (!state.trendsData) void loadTrends();
     } else if (tab === "admin") {
       void loadAdmin();
     } else if (tab === "analyst" || tab === "reporting") {
@@ -1276,12 +1392,20 @@ const shellHandlers: ShellHandlers = {
     state.companyId = companyId;
     state.entityId = entityId;
     state.unitPopoverOpen = false;
+    state.analystDropdownOpen = false;
+    state.mobileAnalystSheetOpen = false;
     state.monDrawerOpen = false;
     state.analystDrawerOpen = false;
+    state.trendsDrawerOpen = false;
     state.planCommitModalOpen = false;
     syncCycleAndPeriodForCurrentScope();
     state.monOverview = null;
     state.monPayables = null;
+    state.trendsData = null;
+    state.trendsError = null;
+    state.trendsFocusedIdx = null;
+    state.trendsDrilldownData = null;
+    state.trendsDrawerMeta = null;
     state.planData = null;
     state.planSourceData = null;
     state.planUploadPreview = null;
@@ -1324,9 +1448,14 @@ const shellHandlers: ShellHandlers = {
     state.repSelectedPubId = null;
     state.investigationResult = null;
     state.investigationError = null;
+    state.trendsData = null;
+    state.trendsFocusedIdx = null;
+    state.trendsDrawerOpen = false;
     recordAssistantContextSwitch();
     render();
-    if (state.activeTab === "analyst" || state.activeTab === "reporting") {
+    if (state.activeTab === "trends") {
+      void loadTrends();
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
     }
   },
@@ -1341,28 +1470,74 @@ const shellHandlers: ShellHandlers = {
     state.investigationResult = null;
     state.investigationError = null;
     state.entityNoteEditingId = null;
+    state.trendsData = null;
+    state.trendsFocusedIdx = null;
+    state.trendsDrawerOpen = false;
     recordAssistantContextSwitch();
     render();
-    if (state.activeTab === "analyst" || state.activeTab === "reporting") {
+    if (state.activeTab === "trends") {
+      void loadTrends();
+    } else if (state.activeTab === "analyst" || state.activeTab === "reporting") {
       void loadWorkspace(true);
     }
   },
 
+  onSelectTrendsRange(range: TrendsRangeMonths) {
+    if (state.trendsRange === range) return;
+    state.trendsRange = range;
+    state.trendsFocusedIdx = null;
+    void loadTrends();
+  },
+
   onToggleUnitPopover(open: boolean) {
     state.unitPopoverOpen = open;
+    if (open) {
+      state.analystDropdownOpen = false;
+      syncAnalystDropdownDom(false);
+    }
     syncUnitPopoverDom(open);
     if (!open) {
       document.getElementById("btn-unit-popover")?.focus();
     }
   },
 
+  onToggleAnalystDropdown(open: boolean) {
+    state.analystDropdownOpen = open;
+    if (open) {
+      state.unitPopoverOpen = false;
+      syncUnitPopoverDom(false);
+    }
+    syncAnalystDropdownDom(open);
+    if (!open) {
+      document.getElementById("btn-analyst-dropdown")?.focus();
+    }
+  },
+
   onToggleMobileSheet(open: boolean) {
     state.mobileSheetOpen = open;
+    if (open) {
+      state.mobileAnalystSheetOpen = false;
+      syncMobileAnalystSheetDom(false);
+    }
     syncMobileSheetDom(open);
     if (open) {
       document.getElementById("btn-close-sheet")?.focus();
     } else {
       document.getElementById("btn-mob-sheet")?.focus();
+    }
+  },
+
+  onToggleMobileAnalystSheet(open: boolean) {
+    state.mobileAnalystSheetOpen = open;
+    if (open) {
+      state.mobileSheetOpen = false;
+      syncMobileSheetDom(false);
+    }
+    syncMobileAnalystSheetDom(open);
+    if (open) {
+      document.getElementById("btn-close-analyst-sheet")?.focus();
+    } else {
+      document.getElementById("btn-mob-analyst")?.focus();
     }
   },
 
@@ -2077,6 +2252,50 @@ const analystHandlers: AnalystHandlers = {
       state.approvalSubmitting = false;
       render();
     }
+  },
+};
+
+const trendsHandlers: TrendsHandlers = {
+  onReloadTrends: loadTrends,
+  async onSelectMetric(metric: TrendsMetricKey) {
+    state.trendsMetric = metric;
+    state.trendsFocusedIdx = null;
+    await loadTrends();
+  },
+  onSelectMixMode(mode: TrendsMixMode) {
+    state.trendsMixMode = mode;
+    render();
+  },
+  async onSelectBridgeMode(mode: TrendsBridgeMode) {
+    state.trendsBridgeMode = mode;
+    await loadTrends();
+  },
+  onSelectSuppTab(tab: TrendsSuppTab) {
+    state.trendsSuppTab = tab;
+    render();
+  },
+  onSelectMobSuppView(view: TrendsMobSuppView) {
+    state.trendsMobSuppView = view;
+    render();
+  },
+  onSelectFocusedIdx(idx: number) {
+    state.trendsFocusedIdx = idx;
+    render();
+  },
+  onExportXlsx: exportTrendsXlsx,
+  onOpenDrilldown: openTrendsDrilldown,
+  onCloseDrilldown() {
+    state.trendsDrawerOpen = false;
+    if (!syncTrendsDrawerDom(state, trendsHandlers)) {
+      render();
+    }
+  },
+  onAskFiannce(meta: TrendsDrawerMeta) {
+    state.trendsDrawerOpen = false;
+    syncTrendsDrawerDom(state, trendsHandlers);
+    shellHandlers.onToggleAssistant(true);
+    const prompt = `Jelaskan rincian dan penyebab perubahan untuk ${meta.title} (${meta.accountKey}) pada ${meta.subtitle}.`;
+    void shellHandlers.onSendAssistantMessage(prompt);
   },
 };
 
@@ -3119,6 +3338,11 @@ function renderWorkspace(slot: HTMLElement): void {
     return;
   }
 
+  if (state.activeTab === "trends") {
+    renderTrendsView(slot, state, trendsHandlers);
+    return;
+  }
+
   renderReportingView(slot, state, {
     onSelectChapter(chapter: ReportingChapter) {
       state.repChapter = chapter;
@@ -3262,11 +3486,19 @@ function render(): void {
 }
 
 document.addEventListener("click", (e) => {
-  if (!state.unitPopoverOpen) return;
-  const wrap = document.getElementById("unit-menu-wrap");
-  if (wrap && !wrap.contains(e.target as Node)) {
-    state.unitPopoverOpen = false;
-    syncUnitPopoverDom(false);
+  if (state.unitPopoverOpen) {
+    const wrap = document.getElementById("unit-menu-wrap");
+    if (wrap && !wrap.contains(e.target as Node)) {
+      state.unitPopoverOpen = false;
+      syncUnitPopoverDom(false);
+    }
+  }
+  if (state.analystDropdownOpen) {
+    const aWrap = document.getElementById("analyst-menu-wrap");
+    if (aWrap && !aWrap.contains(e.target as Node)) {
+      state.analystDropdownOpen = false;
+      syncAnalystDropdownDom(false);
+    }
   }
 });
 
@@ -3300,8 +3532,20 @@ document.addEventListener("keydown", (e) => {
     shellHandlers.onToggleNotifDrawer(false);
     return;
   }
+  if (state.analystDropdownOpen) {
+    shellHandlers.onToggleAnalystDropdown(false);
+    return;
+  }
   if (state.unitPopoverOpen) {
     shellHandlers.onToggleUnitPopover(false);
+    return;
+  }
+  if (state.trendsDrawerOpen) {
+    trendsHandlers.onCloseDrilldown();
+    return;
+  }
+  if (state.mobileAnalystSheetOpen) {
+    shellHandlers.onToggleMobileAnalystSheet(false);
     return;
   }
   if (state.monDrawerOpen) {

@@ -50,6 +50,13 @@ import type {
   SessionResponse,
   SimulationResponse,
   SourceStatusResponse,
+  TrendsBridgeMode,
+  TrendsEarningsSupplementResponse,
+  TrendsMetricKey,
+  TrendsMixMode,
+  TrendsMobSuppView,
+  TrendsRangeMonths,
+  TrendsSuppTab,
   UploadPreviewResponse,
   WebNotificationItem,
   WhatsappBindingResponse,
@@ -89,7 +96,16 @@ export interface AdminModalState {
   label: string;
 }
 
-export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "reporting" | "admin";
+export type WorkspaceTab = "monitoring" | "planning" | "analyst" | "trends" | "reporting" | "admin";
+
+export interface TrendsDrawerMeta {
+  title: string;
+  subtitle: string;
+  amount: string | null;
+  detail: string;
+  entityId: string;
+  accountKey: string;
+}
 export type PlanningDockTab = "drivers" | "sources";
 export type AnalystSubTab =
   | "Laba_Rugi"
@@ -123,7 +139,9 @@ export interface AppState {
   session: SessionResponse | null;
   activeTab: WorkspaceTab;
   unitPopoverOpen: boolean;
+  analystDropdownOpen: boolean;
   mobileSheetOpen: boolean;
+  mobileAnalystSheetOpen: boolean;
 
   companyId: string;
   entityId: string;
@@ -197,6 +215,23 @@ export interface AppState {
   analyzingFindings: boolean;
   analyzingAllFindings: boolean;
   lastRun: RunResponse | null;
+
+  // Tren Perubahan (Opsi 3: Earnings Supplement)
+  trendsRange: TrendsRangeMonths;
+  trendsMetric: TrendsMetricKey;
+  trendsMixMode: TrendsMixMode;
+  trendsBridgeMode: TrendsBridgeMode;
+  trendsSuppTab: TrendsSuppTab;
+  trendsMobSuppView: TrendsMobSuppView;
+  trendsFocusedIdx: number | null;
+  trendsData: TrendsEarningsSupplementResponse | null;
+  trendsLoading: boolean;
+  trendsError: string | null;
+  trendsDrawerOpen: boolean;
+  trendsDrawerMeta: TrendsDrawerMeta | null;
+  trendsDrilldownLoading: boolean;
+  trendsDrilldownData: AccountDrilldownResponse | null;
+  trendsExporting: boolean;
 
   // Laporan Resmi / Reporting (Ruang 3)
   repChapter: ReportingChapter;
@@ -326,7 +361,9 @@ export function createInitialState(): AppState {
     session: null,
     activeTab: "monitoring",
     unitPopoverOpen: false,
+    analystDropdownOpen: false,
     mobileSheetOpen: false,
+    mobileAnalystSheetOpen: false,
 
     companyId: "",
     entityId: "",
@@ -397,6 +434,22 @@ export function createInitialState(): AppState {
     analyzingFindings: false,
     analyzingAllFindings: false,
     lastRun: null,
+
+    trendsRange: 6,
+    trendsMetric: "revenue",
+    trendsMixMode: "rp",
+    trendsBridgeMode: "span",
+    trendsSuppTab: "segments",
+    trendsMobSuppView: "cards",
+    trendsFocusedIdx: null,
+    trendsData: null,
+    trendsLoading: false,
+    trendsError: null,
+    trendsDrawerOpen: false,
+    trendsDrawerMeta: null,
+    trendsDrilldownLoading: false,
+    trendsDrilldownData: null,
+    trendsExporting: false,
 
     repChapter: "Ringkasan",
     repNeracaView: "posisi",

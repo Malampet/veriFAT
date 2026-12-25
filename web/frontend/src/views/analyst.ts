@@ -1002,31 +1002,6 @@ export function syncAnalystComparatorDom(state: AppState, handlers: AnalystHandl
   return true;
 }
 
-function renderAnalystBodySlot(
-  bodySlot: HTMLElement,
-  state: AppState,
-  handlers: AnalystHandlers,
-  animate = false,
-): void {
-  const work = state.workspace;
-  const draft = state.draft;
-  if (!work || !draft) return;
-
-  const canEdit = hasPerm(state, "edit");
-  if (animate) {
-    replayMotionClass(bodySlot, "is-tab-swap");
-  }
-
-  if (state.analystSubTab === "Simulasi") {
-    renderSimulationSection(bodySlot, state, handlers);
-    return;
-  }
-
-  if (state.analystSubTab === "Pemeriksaan") {
-    renderChecksSection(bodySlot, state, handlers);
-    return;
-  }
-
 const ANALYST_VALUE_LABELS: Record<string, string> = {
   net_revenue: "Pendapatan Bersih",
   variable_cost: "Biaya Variabel (HPP)",
@@ -1052,7 +1027,7 @@ const ANALYST_VALUE_LABELS: Record<string, string> = {
   other_sector: "Sektor Lainnya",
 };
 
-function formatAnalystCell(
+export function formatAnalystCell(
   rawCell: string | null,
   colHeader: string,
   colIdx: number,
@@ -1087,6 +1062,31 @@ function formatAnalystCell(
   }
   return rawCell;
 }
+
+function renderAnalystBodySlot(
+  bodySlot: HTMLElement,
+  state: AppState,
+  handlers: AnalystHandlers,
+  animate = false,
+): void {
+  const work = state.workspace;
+  const draft = state.draft;
+  if (!work || !draft) return;
+
+  const canEdit = hasPerm(state, "edit");
+  if (animate) {
+    replayMotionClass(bodySlot, "is-tab-swap");
+  }
+
+  if (state.analystSubTab === "Simulasi") {
+    renderSimulationSection(bodySlot, state, handlers);
+    return;
+  }
+
+  if (state.analystSubTab === "Pemeriksaan") {
+    renderChecksSection(bodySlot, state, handlers);
+    return;
+  }
 
   if (state.analystSubTab === "Analisis_Pendukung") {
     const tables = work.report.analyst_tables ?? [];
