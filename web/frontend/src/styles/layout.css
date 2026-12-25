@@ -729,15 +729,35 @@ h3 {
 }
 
 .unit-pulse-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
   gap: 14px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(82, 102, 235, 0.35) transparent;
   margin-bottom: 18px;
-  padding-bottom: 16px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.unit-pulse-strip::-webkit-scrollbar {
+  height: 6px;
+}
+
+.unit-pulse-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.unit-pulse-strip::-webkit-scrollbar-thumb {
+  background: rgba(82, 102, 235, 0.35);
+  border-radius: 999px;
+}
+
 .unit-pulse-card {
+  flex: 0 0 280px;
+  scroll-snap-align: start;
   background: var(--surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -3426,7 +3446,6 @@ footer.foot {
     padding: 18px 16px 36px;
   }
 
-  .unit-pulse-strip,
   .kpi-grid-3,
   .grid-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3496,7 +3515,10 @@ footer.foot {
     padding: 14px 14px calc(90px + env(safe-area-inset-bottom));
   }
 
-  .unit-pulse-strip,
+  .unit-pulse-card {
+    flex: 0 0 260px;
+  }
+
   .kpi-cockpit-grid,
   .kpi-grid-3,
   .kpi-grid-4,
@@ -5721,6 +5743,24 @@ footer.foot {
   display: none;
 }
 
+.trends-fin-table td.is-clickable-cell {
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.trends-fin-table td.is-clickable-cell:hover {
+  background: var(--blue-soft);
+  color: var(--navy);
+}
+
+.trends-supp-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 @media (max-width: 640px) {
   .trends-metric-controls {
     width: 100%;
@@ -5844,7 +5884,9 @@ footer.foot {
   position: absolute;
   pointer-events: none;
   z-index: 30;
-  min-width: 220px;
+  width: max-content;
+  min-width: 310px;
+  max-width: min(390px, calc(100% - 16px));
   padding: 11px 13px;
   border-radius: 12px;
   background: rgba(20, 29, 46, 0.95);
@@ -5875,6 +5917,11 @@ footer.foot {
   gap: 10px;
 }
 
+.trends-tt-title span:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .trends-tt-row {
   display: flex;
   justify-content: space-between;
@@ -5886,6 +5933,8 @@ footer.foot {
 
 .trends-tt-row strong {
   color: #FFFFFF;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .trends-tt-dot {

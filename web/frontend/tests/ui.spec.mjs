@@ -1631,7 +1631,8 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
               : rangeMonths === 3
                 ? ["Okt 26", "Nov 26", "Des 26"]
                 : ["Jul 26", "Agt 26", "Sep 26", "Okt 26", "Nov 26", "Des 26"];
-        const pids = labels.map((_, idx) => `${periodId.slice(0, 4)}-${String(Math.min(12, idx + 1)).padStart(2, "0")}`);
+        const startMonth = cycle === "monthly" ? (rangeMonths === 12 ? 1 : rangeMonths === 3 ? 10 : 7) : 1;
+        const pids = labels.map((_, idx) => `${periodId.slice(0, 4)}-${String(Math.min(12, startMonth + idx)).padStart(2, "0")}`);
         const baseSeq = labels.map((_, idx) => Math.round((1250000000 + idx * 42000000) * scale));
         const segA = baseSeq.map((v) => Math.round(v * 0.62));
         const segB = baseSeq.map((v, i) => v - segA[i]);
@@ -1642,6 +1643,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         const f2 = Math.round(deltaVal * 0.3);
         const f3 = deltaVal - f1 - f2;
         const isBranch = entId === "unit_01_cabang_a";
+        const isSingleSeg = metric === "inventory";
         const metricAvailable = !(isBranch && metricGroup === "neraca");
         return reply(200, {
           company_id: urlObj.searchParams.get("company_id") || "induk_group_01",
@@ -1666,37 +1668,54 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           totals_idr: baseSeq.map((v) => v.toFixed(2)),
           span_change_idr: deltaVal.toFixed(2),
           span_change_pct: startVal ? ((deltaVal / startVal) * 100).toFixed(2) : null,
-          segment_type_label: isBranch ? "Pos Akun" : "Cabang",
-          segments: [
-            {
-              key: "seg_a",
-              label: isBranch ? "Penjualan Gerai" : "Cabang Kemang",
-              tag: "Utama",
-              entity_id: entId,
-              drilldown_account_key: "GRP-4100",
-              values_idr: segA.map((v) => v.toFixed(2)),
-              share_latest_pct: "62.00",
-              overhead_ratio_pct: "14.20",
-              prior_change_pct: "4.10",
-              yoy_change_pct: null,
-              span_change_pct: "11.50",
-              is_elimination: false,
-            },
-            {
-              key: "seg_b",
-              label: isBranch ? "Katering Eksternal" : "Cabang Menteng",
-              tag: "Tumbuh",
-              entity_id: entId,
-              drilldown_account_key: "GRP-4100",
-              values_idr: segB.map((v) => v.toFixed(2)),
-              share_latest_pct: "38.00",
-              overhead_ratio_pct: "16.80",
-              prior_change_pct: "-1.20",
-              yoy_change_pct: "8.40",
-              span_change_pct: "6.20",
-              is_elimination: false,
-            },
-          ],
+          segment_type_label: isBranch || isSingleSeg ? "Pos Akun" : "Cabang",
+          segments: isSingleSeg
+            ? [
+                {
+                  key: "seg_only",
+                  label: "Persediaan Bahan Baku",
+                  tag: "Tunggal",
+                  entity_id: entId,
+                  drilldown_account_key: "GRP-1130",
+                  values_idr: baseSeq.map((v) => v.toFixed(2)),
+                  share_latest_pct: "100.00",
+                  overhead_ratio_pct: null,
+                  prior_change_pct: "2.10",
+                  yoy_change_pct: null,
+                  span_change_pct: "9.40",
+                  is_elimination: false,
+                },
+              ]
+            : [
+                {
+                  key: "seg_a",
+                  label: isBranch ? "Penjualan Gerai" : "Cabang Kemang",
+                  tag: "Utama",
+                  entity_id: entId,
+                  drilldown_account_key: "GRP-4100",
+                  values_idr: segA.map((v) => v.toFixed(2)),
+                  share_latest_pct: "62.00",
+                  overhead_ratio_pct: "14.20",
+                  prior_change_pct: "4.10",
+                  yoy_change_pct: null,
+                  span_change_pct: "11.50",
+                  is_elimination: false,
+                },
+                {
+                  key: "seg_b",
+                  label: isBranch ? "Katering Eksternal" : "Cabang Menteng",
+                  tag: "Tumbuh",
+                  entity_id: entId,
+                  drilldown_account_key: "GRP-4100",
+                  values_idr: segB.map((v) => v.toFixed(2)),
+                  share_latest_pct: "38.00",
+                  overhead_ratio_pct: "16.80",
+                  prior_change_pct: "-1.20",
+                  yoy_change_pct: "8.40",
+                  span_change_pct: "6.20",
+                  is_elimination: false,
+                },
+              ],
           totals_row: {
             label: "Total",
             values_idr: baseSeq.map((v) => v.toFixed(2)),
@@ -1742,12 +1761,15 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         });
       }
       if (pathname.endsWith("/drilldown") && req.method === "GET") {
+        fx.lastDrilldownUrl = pathname;
+        const parts = pathname.split("/");
+        const pidFromPath = decodeURIComponent(parts[7] || "2026-12");
         const accountKey = urlObj.searchParams.get("account_key") || "GRP-4100";
         return reply(200, {
           company_id: "induk_group_01",
           entity_id: "unit_01",
           cycle: "monthly",
-          period_id: "2026-12",
+          period_id: pidFromPath,
           account_key: accountKey,
           group_codes: [accountKey],
           summary: {
@@ -3301,37 +3323,79 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     assert.equal(fx.trendsRequests || 0, reqsBeforeCachedEbitda, "Cache hit EBITDA tidak boleh memicu request jaringan baru");
     assert.deepEqual(cachedSyncCheck, { selReset: true, ebitdaPressed: true }, "Klik tombol cepat wajib mengembalikan #trends-metric-more ke Pos Lainnya...");
 
-    // Uji in-place sync menjaga window.scrollY saat berpindah Porsi (100%) / Suplemen Segmen
+    // Pastikan tab Neraca 3 Periode sudah dihapus dari Halaman Tren
+    const noBalance3pTab = await cdp.evalJS(`
+      return document.querySelector('[data-trends-supp="balance3p"]') === null &&
+             !document.querySelector("#trends-root")?.innerText.includes("Neraca 3 Periode");
+    `);
+    assert.equal(noBalance3pTab, true, "Tab Neraca 3 Periode tidak boleh lagi tampil di Halaman Tren");
+
+    // Uji ukuran tooltip seragam di batang paling kiri dan paling kanan (>= 290 px)
+    const ttWidthCheck = await cdp.evalJS(`
+      const cols = Array.from(document.querySelectorAll("#trends-mix-svg [data-trends-col]"));
+      const tt = document.getElementById("trends-mix-tooltip");
+      cols[0]?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      const leftW = tt ? Math.round(tt.getBoundingClientRect().width) : 0;
+      cols[0]?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      cols[cols.length - 1]?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+      const rightW = tt ? Math.round(tt.getBoundingClientRect().width) : 0;
+      cols[cols.length - 1]?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+      return { leftW, rightW, uniform: Math.abs(leftW - rightW) <= 2 };
+    `);
+    assert.equal(ttWidthCheck.leftW >= 290 && ttWidthCheck.rightW >= 290 && ttWidthCheck.uniform, true, `Tooltip harus seragam >= 290 px: ${JSON.stringify(ttWidthCheck)}`);
+
+    // Uji in-place sync menjaga window.scrollY saat berpindah Porsi (100%) / Nominal (Rp) / fokus batang
     const scrollCheck = await cdp.evalJS(`
       window.scrollTo(0, 220);
       const beforeY = window.scrollY;
       document.querySelector('[data-trends-mix="pct"]')?.click();
       const afterMixY = window.scrollY;
-      document.querySelector('[data-trends-supp="balance3p"]')?.click();
-      const afterTabY = window.scrollY;
-      document.querySelector('[data-trends-supp="segments"]')?.click();
-      const afterBackY = window.scrollY;
-      return { moved: beforeY > 0, sameMix: afterMixY === beforeY, sameTab: afterTabY === beforeY, sameBack: afterBackY === beforeY };
+      document.querySelector('[data-trends-mix="rp"]')?.click();
+      const afterRpY = window.scrollY;
+      document.querySelector('#trends-mix-svg [data-trends-col="0"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const afterColY = window.scrollY;
+      return { moved: beforeY > 0, sameMix: afterMixY === beforeY, sameRp: afterRpY === beforeY, sameCol: afterColY === beforeY };
     `);
-    assert.deepEqual(scrollCheck, { moved: true, sameMix: true, sameTab: true, sameBack: true }, "Perpindahan tampilan lokal Tren Perubahan tidak boleh melompat ke scrollY 0");
+    assert.deepEqual(scrollCheck, { moved: true, sameMix: true, sameRp: true, sameCol: true }, "Perpindahan tampilan lokal Tren Perubahan tidak boleh melompat ke scrollY 0");
+
+    // Uji klik sel bulan awal (Jul 26 / 2026-07) memanggil /drilldown periode 2026-07 dan laci menampilkan Jul 26
     await cdp.evalJS(`document.querySelector('[data-trends-bridge="budget"]')?.click();`);
     await waitMs(220);
-    await cdp.evalJS(`document.querySelector('[data-trends-supp="balance3p"]')?.click();`);
-    await waitMs(140);
-    const trendsB3pOk = await cdp.evalJS(`
-      const txt = document.querySelector("main").innerText;
-      return txt.includes("Kas dan Setara Kas") && txt.includes("Ketahanan Kas") && txt.includes("0,5565");
-    `);
-    assert.equal(trendsB3pOk, true, "Tab Neraca 3 Periode pada Tren Perubahan wajib menampilkan neraca, 4 indikator likuiditas, dan tabel pendukung");
-    await cdp.evalJS(`document.querySelector('[data-trends-supp="segments"]')?.click();`);
-    await waitMs(120);
-    await cdp.evalJS(`document.querySelector('[data-trends-seg-idx="0"]')?.click();`);
+    await cdp.evalJS(`document.querySelector('td[data-trends-seg-idx="0"][data-trends-period-idx="0"]')?.click();`);
     await waitMs(240);
     const trendsDrawerOk = await cdp.evalJS(`
       const d = document.getElementById("trends-audit-drawer");
-      return Boolean(d?.classList.contains("is-open")) && Boolean(document.getElementById("btn-trends-ask-fiannce"));
+      const txt = d?.innerText || "";
+      return {
+        open: Boolean(d?.classList.contains("is-open")),
+        hasAsk: Boolean(document.getElementById("btn-trends-ask-fiannce")),
+        hasJul: txt.includes("Jul 26"),
+      };
     `);
-    assert.equal(trendsDrawerOk, true, "Klik segmen di Tren Perubahan wajib membuka Laci Audit Rp 0 dengan tombol Tanya Fiannce");
+    assert.deepEqual(trendsDrawerOk, { open: true, hasAsk: true, hasJul: true }, "Klik sel bulan Jul 26 wajib membuka Laci Audit periode Jul 26");
+    assert.ok(String(fx.lastDrilldownUrl || "").includes("/2026-07/drilldown"), `Drilldown wajib memanggil periode 2026-07, dapat: ${fx.lastDrilldownUrl}`);
+
+    // Uji unit tunggal 1 baris tidak merender tr.is-total (memakai metrik inventory pada mock)
+    await cdp.evalJS(`document.getElementById("btn-close-trends-drawer")?.click();`);
+    await waitMs(120);
+    await cdp.evalJS(`
+      const sel = document.getElementById("trends-metric-more");
+      sel.value = "inventory";
+      sel.dispatchEvent(new Event("change"));
+    `);
+    await waitMs(220);
+    const singleSegOk = await cdp.evalJS(`
+      const heading = document.querySelector(".trends-supp-heading")?.innerText.trim() || "";
+      const totalRows = document.querySelectorAll(".trends-fin-table tbody tr.is-total").length;
+      return { heading, totalRows };
+    `);
+    assert.deepEqual(singleSegOk, { heading: "Ringkasan Per Periode", totalRows: 0 }, "Data 1 baris tidak boleh merender baris Total ganda");
+    await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
+    await waitMs(180);
+
+    // Uji tombol Tanya Fiannce tentang Pos Ini membuka Fiannce
+    await cdp.evalJS(`document.querySelector('td[data-trends-seg-idx="0"][data-trends-period-idx="0"]')?.click();`);
+    await waitMs(220);
     await cdp.evalJS(`document.getElementById("btn-trends-ask-fiannce")?.click();`);
     await waitMs(260);
     const askFiannceOpened = await cdp.evalJS(`
@@ -3873,6 +3937,24 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
             if (vis) vis.click();
           `);
           await waitMs(220);
+        }
+        if (tab === "monitoring") {
+          const pulseCheck = await cdp.evalJS(`
+            const strip = document.querySelector(".unit-pulse-strip");
+            if (!strip) return { exists: false };
+            const st = getComputedStyle(strip);
+            return {
+              exists: true,
+              isFlex: st.display === "flex",
+              scrollX: st.overflowX === "auto",
+              pageOverflowOk: document.documentElement.scrollWidth - window.innerWidth <= 0,
+            };
+          `);
+          assert.deepEqual(
+            pulseCheck,
+            { exists: true, isFlex: true, scrollX: true, pageOverflowOk: true },
+            `Strip kartu unit Monitoring Harian wajib flex horizontal scroll tanpa overflow pada ${vp.name}: ${JSON.stringify(pulseCheck)}`,
+          );
         }
         if (tab === "trends" && vp.mobile) {
           const mobTrendsCheck = await cdp.evalJS(`

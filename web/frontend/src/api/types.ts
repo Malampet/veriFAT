@@ -2120,7 +2120,6 @@ export type TrendsMetricKey =
   | "total_equity";
 export type TrendsBridgeMode = "span" | "mom" | "budget";
 export type TrendsMixMode = "rp" | "pct";
-export type TrendsSuppTab = "segments" | "balance3p";
 export type TrendsMobSuppView = "cards" | "table";
 export type TrendsMobBridgeView = "chart" | "list";
 

@@ -57,7 +57,6 @@ import type {
   TrendsMobBridgeView,
   TrendsMobSuppView,
   TrendsRangeMonths,
-  TrendsSuppTab,
   UploadPreviewResponse,
   WebNotificationItem,
   WhatsappBindingResponse,
@@ -106,6 +105,7 @@ export interface TrendsDrawerMeta {
   detail: string;
   entityId: string;
   accountKey: string;
+  periodId?: string;
 }
 export type PlanningDockTab = "drivers" | "sources";
 export type PlanSubView = "budget" | "forecast" | "whatif";
@@ -222,7 +222,6 @@ export interface AppState {
   trendsMetric: TrendsMetricKey;
   trendsMixMode: TrendsMixMode;
   trendsBridgeMode: TrendsBridgeMode;
-  trendsSuppTab: TrendsSuppTab;
   trendsMobSuppView: TrendsMobSuppView;
   trendsMobBridgeView: TrendsMobBridgeView;
   trendsFocusedIdx: number | null;
@@ -444,7 +443,6 @@ export function createInitialState(): AppState {
     trendsMetric: "revenue",
     trendsMixMode: "rp",
     trendsBridgeMode: "span",
-    trendsSuppTab: "segments",
     trendsMobSuppView: "cards",
     trendsMobBridgeView: "chart",
     trendsFocusedIdx: null,

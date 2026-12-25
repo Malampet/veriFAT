@@ -48,7 +48,6 @@ import type {
   TrendsMobBridgeView,
   TrendsMobSuppView,
   TrendsRangeMonths,
-  TrendsSuppTab,
   UnitAssumptions,
   UpdateSourceModeRequest,
   UploadSourceFormat,
@@ -1066,7 +1065,7 @@ async function openTrendsDrilldown(meta: TrendsDrawerMeta): Promise<void> {
       state.companyId,
       meta.entityId || state.entityId,
       state.cycle,
-      state.period,
+      meta.periodId || state.period,
       meta.accountKey,
     );
     if (seq !== trendsDrillReqSeq) return;
@@ -2142,12 +2141,6 @@ const trendsHandlers: TrendsHandlers = {
   async onSelectBridgeMode(mode: TrendsBridgeMode) {
     state.trendsBridgeMode = mode;
     await loadTrends();
-  },
-  onSelectSuppTab(tab: TrendsSuppTab) {
-    state.trendsSuppTab = tab;
-    if (!syncTrendsViewDom(state, trendsHandlers)) {
-      render();
-    }
   },
   onSelectMobSuppView(view: TrendsMobSuppView) {
     state.trendsMobSuppView = view;
