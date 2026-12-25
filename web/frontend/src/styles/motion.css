@@ -1,5 +1,5 @@
 .ws-enter {
-  animation: wsFadeSlide 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: wsFadeSlide 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes wsFadeSlide {
@@ -46,11 +46,11 @@
 }
 
 .analyst-table-stage.is-table-swap {
-  animation: analystTableSwap 165ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: analystTableSwap 165ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .analyst-body-slot.is-tab-swap {
-  animation: analystTabEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: analystTabEnter 190ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes analystTableSwap {

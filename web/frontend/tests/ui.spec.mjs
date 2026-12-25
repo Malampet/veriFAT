@@ -3405,6 +3405,67 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
     await waitMs(240);
 
+    // Uji regresi tombol rentang periode (12 -> 3 -> 6) dan sinkronisasi aria-pressed + kolom grafik
+    for (const r of [12, 3, 6]) {
+      await cdp.evalJS(`document.querySelector('[data-trends-range="${r}"]')?.click();`);
+      await waitMs(220);
+      const rangeCheck = await cdp.evalJS(`
+        const states = [3, 6, 12].map((val) => ({
+          val,
+          pressed: document.querySelector('[data-trends-range="' + val + '"]')?.getAttribute("aria-pressed"),
+        }));
+        const colCount = document.querySelectorAll("#trends-mix-svg [data-trends-col]").length;
+        return { states, colCount };
+      `);
+      assert.deepEqual(
+        rangeCheck,
+        {
+          states: [3, 6, 12].map((val) => ({ val, pressed: String(val === r) })),
+          colCount: r,
+        },
+        `Rentang ${r} Bulan wajib menyinkronkan aria-pressed dan jumlah kolom grafik`,
+      );
+    }
+
+    // Uji regresi: Monitoring -> Tren (cache hit), gulir ke bawah, lalu buka Laci Audit tetap fixed di viewport
+    await cdp.evalJS(`document.getElementById("btn-close-trends-drawer")?.click();`);
+    await waitMs(120);
+    await cdp.evalJS(`
+      const btn = Array.from(document.querySelectorAll('[data-ws="monitoring"]')).find((b) => b.offsetParent !== null);
+      if (btn) btn.click();
+    `);
+    await waitMs(240);
+    await openAnalystMenuItem("trends");
+    await waitMs(280);
+    const drawerAnchorCheck = await cdp.evalJS(`
+      window.scrollTo(0, 380);
+      const beforeY = window.scrollY;
+      document.querySelector('td[data-trends-seg-idx="0"][data-trends-period-idx="0"]')?.click();
+      return { beforeY };
+    `);
+    await waitMs(260);
+    const drawerFixedCheck = await cdp.evalJS(`
+      const slot = document.getElementById("workspace-slot");
+      const drawer = document.getElementById("trends-audit-drawer");
+      const rect = drawer?.getBoundingClientRect();
+      return {
+        open: Boolean(drawer?.classList.contains("is-open")),
+        slotTransform: slot ? getComputedStyle(slot).transform : "",
+        top: rect ? Math.round(rect.top) : -1,
+        height: rect ? Math.round(rect.height) : -1,
+        innerHeight: window.innerHeight,
+        scrollY: window.scrollY,
+        beforeY: ${Number(drawerAnchorCheck?.beforeY || 0)},
+      };
+    `);
+    assert.equal(drawerFixedCheck.open, true, "Laci Audit wajib terbuka setelah berpindah Monitoring -> Tren");
+    assert.equal(drawerFixedCheck.slotTransform, "none", `transform pada #workspace-slot harus none setelah animasi: ${drawerFixedCheck.slotTransform}`);
+    assert.equal(drawerFixedCheck.top, 0, `Posisi top Laci Audit wajib 0 pada viewport desktop, dapat: ${drawerFixedCheck.top}`);
+    assert.equal(drawerFixedCheck.height, drawerFixedCheck.innerHeight, `Tinggi Laci Audit wajib sama dengan window.innerHeight (${drawerFixedCheck.innerHeight}), dapat: ${drawerFixedCheck.height}`);
+    assert.ok(drawerFixedCheck.beforeY > 0 && drawerFixedCheck.scrollY > 0, `scrollY tidak boleh melompat ke 0 saat membuka Laci Audit: ${JSON.stringify(drawerFixedCheck)}`);
+    await cdp.evalJS(`document.getElementById("btn-close-trends-drawer")?.click();`);
+    await waitMs(140);
+
     await openAnalystMenuItem("analyst");
 
     // Catatan Konteks Unit (Lapis 2): buka, tambah, ubah, hapus

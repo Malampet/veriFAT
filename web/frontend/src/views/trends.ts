@@ -6,6 +6,7 @@ import type {
   TrendsMixMode,
   TrendsMobBridgeView,
   TrendsMobSuppView,
+  TrendsRangeMonths,
   TrendsSegmentItem,
 } from "../api/types";
 import { renderCardBlockSkeleton } from "../components/skeleton";
@@ -795,10 +796,18 @@ function syncHeaderTieOutBadge(data: TrendsEarningsSupplementResponse | null): v
   host.innerHTML = `<span class="badge ${tie.is_balanced ? "is-ok" : "is-warn"} tabular">Rekonsiliasi ${tie.passed_count}/${tie.total_count}${tie.is_balanced ? " Cocok (Rp 0)" : ""}</span>`;
 }
 
+export function syncTrendsRangeButtons(range: TrendsRangeMonths): void {
+  document.querySelectorAll<HTMLButtonElement>("[data-trends-range]").forEach((btn) => {
+    const val = Number(btn.dataset.trendsRange);
+    btn.setAttribute("aria-pressed", String(val === range));
+  });
+}
+
 export function syncTrendsViewDom(state: AppState, handlers: TrendsHandlers): boolean {
   if (state.activeTab !== "trends") return false;
   const slot = document.getElementById("workspace-slot");
   if (!slot) return false;
+  syncTrendsRangeButtons(state.trendsRange);
   const existingRoot = slot.querySelector<HTMLElement>("#trends-root");
   if (existingRoot && state.trendsLoading && state.trendsData) {
     existingRoot.classList.add("is-refreshing");

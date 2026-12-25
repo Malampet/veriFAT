@@ -91,7 +91,7 @@ import {
 import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitoring";
 import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
-import { renderTrendsView, syncTrendsDrawerDom, syncTrendsViewDom, type TrendsHandlers } from "./views/trends";
+import { renderTrendsView, syncTrendsDrawerDom, syncTrendsRangeButtons, syncTrendsViewDom, type TrendsHandlers } from "./views/trends";
 import { parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
@@ -1059,7 +1059,8 @@ async function openTrendsDrilldown(meta: TrendsDrawerMeta): Promise<void> {
   if (!syncTrendsDrawerDom(state, trendsHandlers)) {
     render();
   }
-  document.getElementById("btn-close-trends-drawer")?.focus();
+  document.getElementById("workspace-slot")?.classList.remove("ws-enter");
+  document.getElementById("btn-close-trends-drawer")?.focus({ preventScroll: true });
   try {
     const res = await api.getAccountDrilldown(
       state.companyId,
@@ -1431,6 +1432,7 @@ const shellHandlers: ShellHandlers = {
     if (state.trendsRange === range) return;
     state.trendsRange = range;
     state.trendsFocusedIdx = null;
+    syncTrendsRangeButtons(range);
     void loadTrends();
   },
 
