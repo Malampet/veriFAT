@@ -532,7 +532,7 @@ export function renderAppShell(
     monitoring: "Ikhtisar dan Monitoring Harian",
     planning: "Anggaran dan Prakiraan",
     analyst: "Ruang Analis 5 Laporan FAT",
-    trends: "Tren Perubahan Kinerja",
+    trends: "Tren Kinerja",
     reporting: "Laporan Resmi Direksi",
     admin: "Pengaturan Admin dan Entitas",
   };
@@ -577,8 +577,8 @@ export function renderAppShell(
                   <span>Tutup buku, 5 laporan, rekonsiliasi, dan temuan</span>
                 </button>
                 <button type="button" class="nav-dd-item ${isTrends ? "is-active" : ""}" role="menuitem" data-ws="trends">
-                  <strong>Tren Perubahan</strong>
-                  <span>Komposisi segmen, jembatan pendorong, dan neraca 3 periode</span>
+                  <strong>Tren Kinerja</strong>
+                  <span>Rincian per unit dan penyebab perubahan kinerja</span>
                 </button>
               </div>
             </div>
@@ -674,8 +674,8 @@ export function renderAppShell(
           <span>Laporan</span>
         </button>
         <button type="button" class="btn ${isTrends ? "btn-primary" : ""}" style="width:100%; justify-content:space-between;" data-ws="trends">
-          <span>Tren Perubahan</span>
-          <span>Suplemen</span>
+          <span>Tren Kinerja</span>
+          <span>Rincian</span>
         </button>
       </div>
     </div>

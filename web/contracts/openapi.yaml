@@ -6157,7 +6157,7 @@ components:
         values_idr:
           type: array
           items:
-            type: string
+            type: [string, "null"]
         share_latest_pct:
           type: [string, "null"]
         overhead_ratio_pct:
@@ -6186,7 +6186,7 @@ components:
         values_idr:
           type: array
           items:
-            type: string
+            type: [string, "null"]
         overhead_ratio_pct:
           type: [string, "null"]
         prior_change_pct:
@@ -6409,7 +6409,7 @@ components:
         totals_idr:
           type: array
           items:
-            type: string
+            type: [string, "null"]
         span_change_idr:
           type: [string, "null"]
         span_change_pct:

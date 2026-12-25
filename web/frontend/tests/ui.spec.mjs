@@ -2523,7 +2523,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.deepEqual(analystChecks, { noPdfInHeader: true, removedItemsGone: true, hasFourCuration: true, orderOk: true, coreKept: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
 
-    // Uji tab Neraca tetap ringkas (tanpa tabel neraca_3p ganda yang sudah pindah ke Tren Perubahan)
+    // Uji tab Neraca tetap ringkas (tanpa tabel neraca_3p ganda yang sudah pindah ke Tren Kinerja)
     await cdp.evalJS(`document.querySelector('[data-an-sub="Neraca"]').click();`);
     await waitMs(150);
     const neracaOnlyFatOk = await cdp.evalJS(`
@@ -3270,21 +3270,32 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.equal(kdocDeletedOk, true, "Dokumen pengetahuan yang dihapus wajib hilang dari tabel");
 
-    // 3d. Uji Halaman Tren Perubahan (Opsi 3) + Ruang Analis (Catatan Konteks Unit Lapis 2)
+    // 3d. Uji Halaman Tren Kinerja + Ruang Analis (Catatan Konteks Unit Lapis 2)
     await openAnalystMenuItem("trends");
     const trendsMainCheck = await cdp.evalJS(`
-      const h1Txt = document.querySelector("h1")?.innerText || "";
+      const h1Txt = document.querySelector("h1")?.textContent || "";
+      const rootTxt = document.getElementById("trends-root")?.textContent || "";
       const metrics = Array.from(document.querySelectorAll("[data-trends-metric]")).map((b) => b.textContent.trim());
       const hasMix = Boolean(document.getElementById("trends-mix-svg"));
       const hasBridge = ["span", "mom", "budget"].every((k) => Boolean(document.querySelector('[data-trends-bridge="' + k + '"]')));
+      const copyOk =
+        rootTxt.includes("Data yang Ditampilkan") &&
+        rootTxt.includes("Unduh Excel (.xlsx)") &&
+        rootTxt.includes("Nilai (Rp)") &&
+        rootTxt.includes("Persentase (%)") &&
+        rootTxt.includes("Beban Usaha (%)") &&
+        rootTxt.includes("Perubahan Rentang") &&
+        !rootTxt.includes("Jembatan") &&
+        !rootTxt.includes("Suplemen");
       return {
-        titleOk: h1Txt.includes("Tren Perubahan"),
+        titleOk: h1Txt.includes("Tren Kinerja"),
         metricsOk: JSON.stringify(metrics) === JSON.stringify(["Pendapatan Bersih", "EBITDA", "Laba Usaha", "Arus Kas Operasi"]),
         hasMix,
         hasBridge,
+        copyOk,
       };
     `);
-    assert.deepEqual(trendsMainCheck, { titleOk: true, metricsOk: true, hasMix: true, hasBridge: true }, "Halaman Tren Perubahan Opsi 3 wajib menampilkan 4 metrik, grafik komposisi, dan 3 basis jembatan");
+    assert.deepEqual(trendsMainCheck, { titleOk: true, metricsOk: true, hasMix: true, hasBridge: true, copyOk: true }, "Halaman Tren Kinerja wajib menampilkan 4 metrik, grafik rincian, 3 dasar pembanding, dan diksi formal EYD");
     await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
     await waitMs(220);
     // Uji pemilih 16 pos keuangan (#trends-metric-more): total_assets & cash tersinkron dua arah dengan 4 tombol cepat
@@ -3330,21 +3341,33 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.equal(noBalance3pTab, true, "Tab Neraca 3 Periode tidak boleh lagi tampil di Halaman Tren");
 
-    // Uji ukuran tooltip seragam di batang paling kiri dan paling kanan (>= 290 px)
-    const ttWidthCheck = await cdp.evalJS(`
+    // Uji Opsi 1: tanpa pop-up melayang, hover kolom memperbarui #trends-tap-strip tanpa menggeser scrollY
+    const tapStripHoverCheck = await cdp.evalJS(`
+      window.scrollTo(0, 220);
+      const beforeY = window.scrollY;
       const cols = Array.from(document.querySelectorAll("#trends-mix-svg [data-trends-col]"));
-      const tt = document.getElementById("trends-mix-tooltip");
+      const tooltipEl = document.getElementById("trends-mix-tooltip");
+      const strip = document.getElementById("trends-tap-strip");
       cols[0]?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      const leftW = tt ? Math.round(tt.getBoundingClientRect().width) : 0;
+      const hoverTxt = strip?.innerText || "";
+      const afterHoverY = window.scrollY;
       cols[0]?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      cols[cols.length - 1]?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      const rightW = tt ? Math.round(tt.getBoundingClientRect().width) : 0;
-      cols[cols.length - 1]?.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      return { leftW, rightW, uniform: Math.abs(leftW - rightW) <= 2 };
+      const leaveTxt = strip?.innerText || "";
+      const afterLeaveY = window.scrollY;
+      return {
+        noPopup: tooltipEl === null,
+        hoverUpdated: hoverTxt.includes("Menyorot bulan:") && hoverTxt.includes("Jul 26"),
+        leaveRestored: leaveTxt.includes("Bulan dipilih:"),
+        sameScrollY: afterHoverY === beforeY && afterLeaveY === beforeY,
+      };
     `);
-    assert.equal(ttWidthCheck.leftW >= 290 && ttWidthCheck.rightW >= 290 && ttWidthCheck.uniform, true, `Tooltip harus seragam >= 290 px: ${JSON.stringify(ttWidthCheck)}`);
+    assert.deepEqual(
+      tapStripHoverCheck,
+      { noPopup: true, hoverUpdated: true, leaveRestored: true, sameScrollY: true },
+      `Hover kolom grafik wajib memperbarui panel rincian bawah tanpa pop-up melayang atau menggeser scrollY: ${JSON.stringify(tapStripHoverCheck)}`,
+    );
 
-    // Uji in-place sync menjaga window.scrollY saat berpindah Porsi (100%) / Nominal (Rp) / fokus batang
+    // Uji in-place sync menjaga window.scrollY saat berpindah Persentase (%) / Nilai (Rp) / fokus batang
     const scrollCheck = await cdp.evalJS(`
       window.scrollTo(0, 220);
       const beforeY = window.scrollY;
@@ -3356,7 +3379,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const afterColY = window.scrollY;
       return { moved: beforeY > 0, sameMix: afterMixY === beforeY, sameRp: afterRpY === beforeY, sameCol: afterColY === beforeY };
     `);
-    assert.deepEqual(scrollCheck, { moved: true, sameMix: true, sameRp: true, sameCol: true }, "Perpindahan tampilan lokal Tren Perubahan tidak boleh melompat ke scrollY 0");
+    assert.deepEqual(scrollCheck, { moved: true, sameMix: true, sameRp: true, sameCol: true }, "Perpindahan tampilan lokal Tren Kinerja tidak boleh melompat ke scrollY 0");
 
     // Uji klik sel bulan awal (Jul 26 / 2026-07) memanggil /drilldown periode 2026-07 dan laci menampilkan Jul 26
     await cdp.evalJS(`document.querySelector('[data-trends-bridge="budget"]')?.click();`);
@@ -3389,7 +3412,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const totalRows = document.querySelectorAll(".trends-fin-table tbody tr.is-total").length;
       return { heading, totalRows };
     `);
-    assert.deepEqual(singleSegOk, { heading: "Ringkasan Per Periode", totalRows: 0 }, "Data 1 baris tidak boleh merender baris Total ganda");
+    assert.deepEqual(singleSegOk, { heading: "Ringkasan per Bulan", totalRows: 0 }, "Data 1 baris tidak boleh merender baris Total ganda");
     await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
     await waitMs(180);
 
@@ -4031,7 +4054,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
           assert.deepEqual(
             mobTrendsCheck,
             { hasCards: true, defaultHasSvg: true, chartOverflowOk: true, bridgeTall: true },
-            "Tren Perubahan ponsel 390px wajib default menampilkan SVG jembatan asli (0 overflow) dan sakelar Daftar >= 52px",
+            "Tren Kinerja ponsel 390px wajib default menampilkan grafik penyebab perubahan SVG (0 overflow) dan sakelar Daftar >= 52px",
           );
         }
         if (tab === "admin") {

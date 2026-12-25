@@ -979,11 +979,36 @@ def _unit_components_from_history(
     return items
 
 
+_BLOCKED_BRIDGE_REASON = (
+    "Konsolidasi periode ini tertahan karena selisih transaksi antarunit, "
+    "sehingga penyebab perubahan belum dapat dihitung."
+)
+
+
+def _blocked_bridge(
+    start_label: str,
+    end_label: str,
+    start_val: Decimal | None,
+    end_val: Decimal | None,
+) -> dict[str, Any]:
+    return {
+        "start_label": start_label,
+        "end_label": end_label,
+        "start_idr": _fmt(start_val),
+        "end_idr": _fmt(end_val),
+        "net_delta_idr": None,
+        "tie_out_diff_idr": "0.00",
+        "available": False,
+        "unavailable_reason": _BLOCKED_BRIDGE_REASON,
+        "factors": [],
+    }
+
+
 def _build_bridge(
     *,
     bridge_mode: str,
     period_labels: list[str],
-    totals_dec: list[Decimal],
+    totals_dec: list[Decimal | None],
     segments_dec: list[dict[str, Any]],
     entity_id: str,
     metric_drilldown_key: str,
@@ -995,6 +1020,8 @@ def _build_bridge(
 ) -> dict[str, Any]:
     if bridge_mode == "span":
         if len(totals_dec) < 2:
+            if totals_dec[0] is None or totals_dec[-1] is None:
+                return _blocked_bridge(period_labels[0], period_labels[-1], totals_dec[0], totals_dec[-1])
             return {
                 "start_label": period_labels[0],
                 "end_label": period_labels[-1],
@@ -1008,6 +1035,8 @@ def _build_bridge(
             }
         start_label, end_label = period_labels[0], period_labels[-1]
         start_val, end_val = totals_dec[0], totals_dec[-1]
+        if start_val is None or end_val is None:
+            return _blocked_bridge(start_label, end_label, start_val, end_val)
         raw_factors = [
             {
                 "key": seg["key"],
@@ -1018,11 +1047,14 @@ def _build_bridge(
                 "drilldown_account_key": seg["drilldown_account_key"],
             }
             for seg in segments_dec
+            if seg["values"][-1] is not None and seg["values"][0] is not None
         ]
     elif bridge_mode == "mom":
         if len(totals_dec) >= 2:
             start_label, end_label = period_labels[-2], period_labels[-1]
             start_val, end_val = totals_dec[-2], totals_dec[-1]
+            if start_val is None or end_val is None:
+                return _blocked_bridge(start_label, end_label, start_val, end_val)
             raw_factors = [
                 {
                     "key": seg["key"],
@@ -1033,10 +1065,13 @@ def _build_bridge(
                     "drilldown_account_key": seg["drilldown_account_key"],
                 }
                 for seg in segments_dec
+                if seg["values"][-1] is not None and seg["values"][-2] is not None
             ]
         elif prior_total is not None and prior_segments is not None and prior_label:
             start_label, end_label = prior_label, period_labels[-1]
             start_val, end_val = prior_total, totals_dec[-1]
+            if start_val is None or end_val is None:
+                return _blocked_bridge(start_label, end_label, start_val, end_val)
             prior_map = {s["key"]: s["value"] for s in prior_segments}
             raw_factors = [
                 {
@@ -1048,8 +1083,11 @@ def _build_bridge(
                     "drilldown_account_key": seg["drilldown_account_key"],
                 }
                 for seg in segments_dec
+                if seg["values"][-1] is not None
             ]
         else:
+            if totals_dec[-1] is None:
+                return _blocked_bridge("Periode Lalu", period_labels[-1], None, None)
             return {
                 "start_label": "Periode Lalu",
                 "end_label": period_labels[-1],
@@ -1062,6 +1100,8 @@ def _build_bridge(
                 "factors": [],
             }
     else:
+        if totals_dec[-1] is None:
+            return _blocked_bridge(f"Anggaran {period_labels[-1]}", f"Aktual {period_labels[-1]}", budget_total, None)
         if budget_total is None or budget_segments is None:
             return {
                 "start_label": "Anggaran",
@@ -1081,6 +1121,8 @@ def _build_bridge(
         seen_keys: set[str] = set()
         for seg in segments_dec:
             seen_keys.add(seg["key"])
+            if seg["values"][-1] is None:
+                continue
             raw_factors.append(
                 {
                     "key": seg["key"],
@@ -1385,12 +1427,13 @@ def build_trends_earnings_supplement(
             )
             max_pid = max(target_pids)
             budget_total = _extract_metric_value(latest_report, metric_section, metric_code, field="budget")
-            end_truth_val = _extract_metric_value(latest_report, metric_section, metric_code) or ZERO_DECIMAL
+            end_truth_val_opt = _extract_metric_value(latest_report, metric_section, metric_code)
+            end_truth_val = end_truth_val_opt or ZERO_DECIMAL
 
             segments_dec: list[dict[str, Any]] = []
             budget_segments: list[dict[str, Any]] | None = None
             prior_segments: list[dict[str, Any]] | None = None
-            totals_dec: list[Decimal] = []
+            totals_dec: list[Decimal | None] = []
             prior_total: Decimal | None = None
             yoy_total: Decimal | None = None
 
@@ -1412,7 +1455,7 @@ def build_trends_earnings_supplement(
                     )
                 )
                 totals_dec = [
-                    end_truth_val if pid == end_period else (grp_totals_map.get(pid) or ZERO_DECIMAL)
+                    end_truth_val_opt if pid == end_period else grp_totals_map.get(pid)
                     for pid in period_ids
                 ]
                 prior_total = totals_dec[-2] if len(totals_dec) >= 2 else (grp_totals_map.get(prior_period) if need_prior else None)
@@ -1446,11 +1489,13 @@ def build_trends_earnings_supplement(
                         }
                     )
 
-                elim_vals = [
-                    quantize_money(totals_dec[i] - sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
+                elim_vals: list[Decimal | None] = [
+                    None
+                    if totals_dec[i] is None
+                    else quantize_money(totals_dec[i] - sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
                     for i in range(len(period_ids))
                 ]
-                if any(v != ZERO_DECIMAL for v in elim_vals):
+                if any(v is not None and v != ZERO_DECIMAL for v in elim_vals):
                     if len(period_ids) >= 2:
                         elim_prior: Decimal | None = elim_vals[-2]
                     elif need_prior and prior_total is not None:
@@ -1783,7 +1828,11 @@ def build_trends_earnings_supplement(
     total_latest = totals_dec[-1]
     seg_max_diff = ZERO_DECIMAL
     for i, expected in enumerate(totals_dec):
-        seg_sum = quantize_money(sum((s["values"][i] for s in segments_dec), ZERO_DECIMAL))
+        if expected is None:
+            continue
+        seg_sum = quantize_money(
+            sum((s["values"][i] for s in segments_dec if s["values"][i] is not None), ZERO_DECIMAL)
+        )
         diff = abs(quantize_money(expected - seg_sum))
         seg_max_diff = max(seg_max_diff, diff)
 
@@ -1792,7 +1841,7 @@ def build_trends_earnings_supplement(
         latest_val = s["values"][-1]
         share_pct = (
             None
-            if s["is_elimination"] or total_latest <= ZERO_DECIMAL
+            if s["is_elimination"] or total_latest is None or total_latest <= ZERO_DECIMAL
             else _pct_ratio(latest_val, total_latest, places="0.1")
         )
         prior_val = s["prior_val"] if len(period_ids) >= 2 or need_prior else None
@@ -1818,7 +1867,9 @@ def build_trends_earnings_supplement(
     tot_opex_latest = _extract_metric_value(latest_report, "Laba_Rugi", "GRP-6100")
     tot_overhead = _pct_ratio(abs(tot_opex_latest) if tot_opex_latest is not None else None, tot_rev_latest, places="0.1")
     span_change_idr = (
-        _fmt(quantize_money(totals_dec[-1] - totals_dec[0])) if len(totals_dec) >= 2 else None
+        _fmt(quantize_money(totals_dec[-1] - totals_dec[0]))
+        if len(totals_dec) >= 2 and totals_dec[-1] is not None and totals_dec[0] is not None
+        else None
     )
     span_change_pct = _pct_change(totals_dec[-1], totals_dec[0]) if len(totals_dec) >= 2 else None
 

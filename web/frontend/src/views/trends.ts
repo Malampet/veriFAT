@@ -149,30 +149,41 @@ function fmtShortLabel(label: string, compact: boolean, totalCount: number): str
   return label;
 }
 
-function renderMixLegendAndStrip(
+function buildTrendsTapStripInnerHtml(
   data: TrendsEarningsSupplementResponse,
-  focusIdx: number,
+  idx: number,
   mixMode: TrendsMixMode,
-): { stripHtml: string; legendHtml: string } {
-  const tot = parseNumeric(data.totals_idr[focusIdx]) ?? 0;
-  const prevTot = focusIdx > 0 ? parseNumeric(data.totals_idr[focusIdx - 1]) : null;
+  isHover = false,
+): string {
+  const totNum = parseNumeric(data.totals_idr[idx]);
+  const prevTot = idx > 0 ? parseNumeric(data.totals_idr[idx - 1]) : null;
   let momText = "n.a.";
   let momCls = "val-na";
-  if (prevTot !== null && Math.abs(prevTot) >= 0.005) {
-    const pct = ((tot - prevTot) / Math.abs(prevTot)) * 100;
+  if (totNum !== null && prevTot !== null && Math.abs(prevTot) >= 0.005) {
+    const pct = ((totNum - prevTot) / Math.abs(prevTot)) * 100;
     momText = fmtCompactPercent(pct, true);
     momCls = versusClass(pct, true, data.higher_better ?? true);
   }
 
-  const absSum = data.segments.reduce((acc, s) => acc + Math.abs(parseNumeric(s.values_idr[focusIdx]) ?? 0), 0);
-  const hasNeg = data.segments.some((s) => (parseNumeric(s.values_idr[focusIdx]) ?? 0) < 0);
+  const absSum = data.segments.reduce((acc, s) => {
+    const v = parseNumeric(s.values_idr[idx]);
+    return acc + (v === null ? 0 : Math.abs(v));
+  }, 0);
+  const hasNeg = data.segments.some((s) => {
+    const v = parseNumeric(s.values_idr[idx]);
+    return v !== null && v < 0;
+  });
 
   const chips = data.segments
     .map((seg, sIdx) => {
-      const val = parseNumeric(seg.values_idr[focusIdx]) ?? 0;
-      const denom = hasNeg ? absSum : tot;
-      const share = Math.abs(denom) >= 0.005 ? Math.round((Math.abs(val) / Math.abs(denom)) * 100) : null;
-      const shareText = share !== null ? ` (${val < 0 ? "-" : ""}${share}%)` : "";
+      const val = parseNumeric(seg.values_idr[idx]);
+      const valHtml = val === null ? `<span class="val-na">n.a.</span>` : esc(fmtCompactRp(val));
+      const denom = totNum === null || hasNeg ? absSum : totNum;
+      const share =
+        val !== null && Math.abs(denom) >= 0.005
+          ? Math.round((Math.abs(val) / Math.abs(denom)) * 100)
+          : null;
+      const shareText = share !== null && val !== null ? ` (${val < 0 ? "-" : ""}${share}%)` : "";
       return `
         <div class="trends-tap-chip">
           <div class="trends-tap-chip-name">
@@ -180,7 +191,7 @@ function renderMixLegendAndStrip(
             <span>${esc(seg.label)}</span>
           </div>
           <div class="trends-tap-chip-val tabular">
-            ${esc(fmtCompactRp(val))}
+            ${valHtml}
             <span class="trends-tap-share">${esc(shareText)}</span>
           </div>
         </div>
@@ -188,26 +199,69 @@ function renderMixLegendAndStrip(
     })
     .join("");
 
-  const noteHtml = hasNeg && mixMode === "pct"
-    ? `<p class="trends-inline-note">Porsi dihitung terhadap total nilai absolut segmen karena terdapat angka negatif atau eliminasi.</p>`
-    : "";
+  const noteHtml =
+    hasNeg && mixMode === "pct"
+      ? `<p class="trends-inline-note">Persentase dihitung terhadap total nilai absolut karena terdapat angka negatif atau eliminasi.</p>`
+      : "";
+
+  const totalSummaryHtml =
+    totNum === null
+      ? `Total <strong class="val-na">n.a.</strong> (Konsolidasi tertahan) | <span class="val-na">n.a.</span> dibanding periode lalu`
+      : `Total <strong>${esc(fmtCompactRp(totNum))}</strong> | <span class="${momCls}">${esc(momText)}</span> dibanding periode lalu`;
+
+  const prefixLabel = isHover ? "Menyorot bulan:" : "Bulan dipilih:";
+
+  return `
+    <div class="trends-tap-head">
+      <span>${prefixLabel} <strong>${esc(data.period_labels[idx] ?? data.period_id)}</strong></span>
+      <span class="tabular">${totalSummaryHtml}</span>
+    </div>
+    <div class="trends-tap-chips">${chips}</div>
+    ${noteHtml}
+  `;
+}
+
+function updateTrendsTapStripDom(
+  slot: HTMLElement,
+  data: TrendsEarningsSupplementResponse,
+  idx: number,
+  mixMode: TrendsMixMode,
+  isHover = false,
+): void {
+  const strip = slot.querySelector<HTMLElement>("#trends-tap-strip");
+  if (!strip) return;
+  strip.innerHTML = buildTrendsTapStripInnerHtml(data, idx, mixMode, isHover);
+}
+
+function renderMixLegendAndStrip(
+  data: TrendsEarningsSupplementResponse,
+  focusIdx: number,
+  mixMode: TrendsMixMode,
+): { stripHtml: string; legendHtml: string } {
+  const totNum = parseNumeric(data.totals_idr[focusIdx]);
+  const absSum = data.segments.reduce((acc, s) => {
+    const v = parseNumeric(s.values_idr[focusIdx]);
+    return acc + (v === null ? 0 : Math.abs(v));
+  }, 0);
+  const hasNeg = data.segments.some((s) => {
+    const v = parseNumeric(s.values_idr[focusIdx]);
+    return v !== null && v < 0;
+  });
 
   const stripHtml = `
     <div class="trends-tap-strip" id="trends-tap-strip" aria-live="polite">
-      <div class="trends-tap-head">
-        <span>Periode dipilih: <strong>${esc(data.period_labels[focusIdx] ?? data.period_id)}</strong></span>
-        <span class="tabular">Total <strong>${esc(fmtCompactRp(tot))}</strong> | <span class="${momCls}">${esc(momText)}</span> vs lalu</span>
-      </div>
-      <div class="trends-tap-chips">${chips}</div>
-      ${noteHtml}
+      ${buildTrendsTapStripInnerHtml(data, focusIdx, mixMode, false)}
     </div>
   `;
 
   const legendHtml = data.segments
     .map((seg, idx) => {
-      const val = parseNumeric(seg.values_idr[focusIdx]) ?? 0;
-      const denom = hasNeg ? absSum : tot;
-      const share = Math.abs(denom) >= 0.005 ? `${val < 0 ? "-" : ""}${Math.round((Math.abs(val) / Math.abs(denom)) * 100)}%` : "n.a.";
+      const val = parseNumeric(seg.values_idr[focusIdx]);
+      const denom = totNum === null || hasNeg ? absSum : totNum;
+      const share =
+        val !== null && Math.abs(denom) >= 0.005
+          ? `${val < 0 ? "-" : ""}${Math.round((Math.abs(val) / Math.abs(denom)) * 100)}%`
+          : "n.a.";
       return `<span class="trends-legend-item"><i class="trends-legend-swatch" style="background:${segmentColor(seg, idx)};"></i><strong>${esc(seg.label)}</strong> <span class="tabular">(${esc(share)})</span></span>`;
     })
     .join("");
@@ -226,7 +280,7 @@ function renderMixChartSvg(
 
   if (n === 0) {
     return {
-      svgHtml: `<div class="state-box"><p>Belum ada data seri periode untuk grafik komposisi ini.</p></div>`,
+      svgHtml: `<div class="state-box"><p>Belum ada data bulan untuk grafik ini.</p></div>`,
       needsSwipe: false,
       hasNegGlobal: false,
     };
@@ -297,8 +351,11 @@ function renderMixChartSvg(
   for (let i = 0; i < n; i++) {
     const cx = padL + slotW * i + slotW / 2;
     const bx = cx - barW / 2;
-    const tot = parseNumeric(data.totals_idr[i]) ?? 0;
-    const absSum = data.segments.reduce((acc, s) => acc + Math.abs(parseNumeric(s.values_idr[i]) ?? 0), 0);
+    const totNum = parseNumeric(data.totals_idr[i]);
+    const absSum = data.segments.reduce((acc, s) => {
+      const v = parseNumeric(s.values_idr[i]);
+      return acc + (v === null ? 0 : Math.abs(v));
+    }, 0);
 
     let posRunning = 0;
     let negRunning = 0;
@@ -335,7 +392,9 @@ function renderMixChartSvg(
       ? absSum >= 0.005
         ? `${Math.round((Math.abs(parseNumeric(data.segments[0]?.values_idr[i]) ?? 0) / absSum) * 100)}%`
         : "n.a."
-      : fmtShortAxis(tot);
+      : totNum === null
+        ? "n.a."
+        : fmtShortAxis(totNum);
     const isFocus = i === focusIdx;
     const xLabel = fmtShortLabel(data.period_labels[i] ?? "", compact, n);
     const topTextY = Math.max(13, peakY - 6);
@@ -343,7 +402,7 @@ function renderMixChartSvg(
     const highlightBot = Math.max(zeroY, scaleY(negRunning)) + 4;
 
     colsSvg +=
-      `<g class="trends-bar-col" data-trends-col="${i}" role="button" tabindex="0" aria-label="Pilih periode ${esc(data.period_labels[i])}, total ${esc(fmtCompactRp(tot))}">` +
+      `<g class="trends-bar-col" data-trends-col="${i}" role="button" tabindex="0" aria-label="Pilih bulan ${esc(data.period_labels[i])}, total ${esc(totNum === null ? "n.a." : fmtCompactRp(totNum))}">` +
       `<rect x="${(padL + slotW * i).toFixed(1)}" y="${padT - 12}" width="${slotW.toFixed(1)}" height="${plotH + 38}" fill="transparent"/>` +
       (isFocus
         ? `<rect x="${(bx - 4).toFixed(1)}" y="${highlightTop.toFixed(1)}" width="${(barW + 8).toFixed(1)}" height="${Math.max(16, highlightBot - highlightTop).toFixed(1)}" rx="8" fill="rgba(82,102,235,0.08)" stroke="rgba(82,102,235,0.34)" stroke-dasharray="3,2"/>`
@@ -355,7 +414,7 @@ function renderMixChartSvg(
   }
 
   const svgStyle = needsSwipe ? `style="min-width:580px;"` : "";
-  const svgHtml = `<svg class="trends-chart-svg" id="trends-mix-svg" ${svgStyle} viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik komposisi ${esc(data.metric_label)}">${gridSvg}${colsSvg}</svg>`;
+  const svgHtml = `<svg class="trends-chart-svg" id="trends-mix-svg" ${svgStyle} viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik rincian ${esc(data.metric_label)} per ${esc(data.segment_type_label)}">${gridSvg}${colsSvg}</svg>`;
   return { svgHtml, needsSwipe, hasNegGlobal };
 }
 
@@ -402,7 +461,7 @@ function buildBridgeNodes(data: TrendsEarningsSupplementResponse): WaterfallNode
       y0: Math.min(running, next),
       y1: Math.max(running, next),
       val: delta,
-      detail: f.detail || `Kontribusi ${f.label} pada jembatan pendorong.`,
+      detail: f.detail || `Kontribusi ${f.label} terhadap perubahan nilai.`,
       entityId: f.entity_id || data.entity_id,
       accountKey: f.drilldown_account_key || defaultKey,
     });
@@ -431,7 +490,7 @@ function renderBridgeBody(
   const b = data.bridge;
   if (!b.available) {
     return {
-      html: `<div class="state-box trends-unavail-box" role="status"><p>${esc(b.unavailable_reason || "Jembatan pendorong belum tersedia untuk cakupan dan basis pembanding ini.")}</p></div>`,
+      html: `<div class="state-box trends-unavail-box" role="status"><p>${esc(b.unavailable_reason || "Rincian penyebab perubahan belum tersedia untuk cakupan dan pembanding ini.")}</p></div>`,
       nodes: [],
     };
   }
@@ -525,9 +584,9 @@ function renderBridgeBody(
       `</g>`;
   });
 
-  const svgEl = `<svg class="trends-chart-svg" id="trends-bridge-svg"${compact ? ` style="min-width:480px;"` : ""} viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik jembatan pendorong kinerja">${svgBody}</svg>`;
+  const svgEl = `<svg class="trends-chart-svg" id="trends-bridge-svg"${compact ? ` style="min-width:480px;"` : ""} viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik penyebab perubahan kinerja">${svgBody}</svg>`;
   const html = compact
-    ? `<div class="trends-swipe-cue">Geser grafik jembatan ke samping untuk membaca seluruh faktor.</div><div class="trends-chart-scroll-x">${svgEl}</div>`
+    ? `<div class="trends-swipe-cue">Geser grafik ke samping untuk melihat seluruh penyebab perubahan.</div><div class="trends-chart-scroll-x">${svgEl}</div>`
     : svgEl;
   return { html, nodes };
 }
@@ -558,11 +617,11 @@ function renderSupplementSegments(
                 <span class="trends-legend-swatch" style="background:${segmentColor(seg, idx)};"></span>
                 <span>${esc(seg.label)}</span>
               </span>
-              <span class="trends-mob-seg-val tabular">${esc(fmtCompactRp(latestVal))}</span>
+              <span class="trends-mob-seg-val tabular${latestVal === null ? " val-na" : ""}">${esc(fmtCompactRp(latestVal))}</span>
             </div>
             <div class="trends-mob-seg-metrics">
               <div class="trends-mob-seg-m">
-                <small>Overhead</small>
+                <small>Beban Usaha (%)</small>
                 <strong class="tabular ${seg.overhead_ratio_pct === null ? "val-na" : ""}">${esc(fmtPctNullable(seg.overhead_ratio_pct, false))}</strong>
               </div>
               <div class="trends-mob-seg-m">
@@ -575,7 +634,7 @@ function renderSupplementSegments(
               </div>
             </div>
             <div class="trends-mob-seg-foot">
-              <span>${esc(seg.tag || data.segment_type_label)} | Tren rentang: <strong class="tabular ${spanCls}">${esc(fmtPctNullable(seg.span_change_pct, true))}</strong></span>
+              <span>${esc(seg.tag || data.segment_type_label)} | Perubahan rentang: <strong class="tabular ${spanCls}">${esc(fmtPctNullable(seg.span_change_pct, true))}</strong></span>
               <span>Rincian</span>
             </div>
           </button>
@@ -590,11 +649,11 @@ function renderSupplementSegments(
       <div class="trends-mob-seg-card is-total">
         <div class="trends-mob-seg-top">
           <span class="trends-mob-seg-name"><span>${esc(tot.label)}</span></span>
-          <span class="trends-mob-seg-val tabular">${esc(fmtCompactRp(totVal))}</span>
+          <span class="trends-mob-seg-val tabular${totVal === null ? " val-na" : ""}">${esc(fmtCompactRp(totVal))}</span>
         </div>
         <div class="trends-mob-seg-metrics">
           <div class="trends-mob-seg-m">
-            <small>Overhead</small>
+            <small>Beban Usaha (%)</small>
             <strong class="tabular ${tot.overhead_ratio_pct === null ? "val-na" : ""}">${esc(fmtPctNullable(tot.overhead_ratio_pct, false))}</strong>
           </div>
           <div class="trends-mob-seg-m">
@@ -607,8 +666,8 @@ function renderSupplementSegments(
           </div>
         </div>
         <div class="trends-mob-seg-foot">
-          <span>Tren rentang: <strong class="tabular ${versusClass(tot.span_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</strong></span>
-          <span class="tabular">Porsi 100%</span>
+          <span>Perubahan rentang: <strong class="tabular ${versusClass(tot.span_change_pct, true, higherBetter)}">${esc(fmtPctNullable(tot.span_change_pct, true))}</strong></span>
+          <span class="tabular">${totVal === null ? "n.a." : "Porsi 100%"}</span>
         </div>
       </div>
     `
@@ -651,7 +710,10 @@ function renderSupplementSegments(
 
   const tot = data.totals_row;
   const totCells = data.period_labels
-    .map((_, pIdx) => `<td class="num${pIdx === lastIdx ? " col-focus" : ""}">${esc(fmtCompactRp(tot.values_idr[pIdx] ?? null))}</td>`)
+    .map((_, pIdx) => {
+      const val = tot.values_idr[pIdx] ?? null;
+      return `<td class="num${pIdx === lastIdx ? " col-focus" : ""}${val === null ? " val-na" : ""}">${esc(fmtCompactRp(val))}</td>`;
+    })
     .join("");
   const totalRowHtml = showTotalRow
     ? `<tr class="is-total">
@@ -666,15 +728,15 @@ function renderSupplementSegments(
 
   return `
     <div class="table-scroll">
-      <table class="trends-fin-table" aria-label="Suplemen kinerja per ${esc(data.segment_type_label)}">
+      <table class="trends-fin-table" aria-label="Rincian kinerja per ${esc(data.segment_type_label)}">
         <thead>
           <tr>
             <th scope="col" class="trends-sticky-col">${esc(data.segment_type_label)}</th>
             ${periodHeaders}
-            <th scope="col" class="num">Overhead</th>
+            <th scope="col" class="num">Beban Usaha (%)</th>
             <th scope="col" class="num">Periode Lalu</th>
             <th scope="col" class="num">YoY</th>
-            <th scope="col" class="num">Tren Rentang</th>
+            <th scope="col" class="num">Perubahan Rentang</th>
           </tr>
         </thead>
         <tbody>
@@ -690,9 +752,9 @@ function buildTrendsDrawerInnerHtml(state: AppState): string {
   const meta = state.trendsDrawerMeta;
   const data = state.trendsDrilldownData;
 
-  let bodyHtml = `<p class="subline">Pilih segmen atau batang jembatan pendorong untuk memeriksa rincian jurnal sumber.</p>`;
+  let bodyHtml = `<p class="subline">Pilih baris tabel atau batang grafik untuk melihat rincian jurnal sumber.</p>`;
   if (state.trendsDrilldownLoading) {
-    bodyHtml = renderCardBlockSkeleton(5, "Memuat rincian jurnal sumber dan jembatan varians...");
+    bodyHtml = renderCardBlockSkeleton(5, "Memuat rincian jurnal sumber...");
   } else if (data) {
     const bridgeHtml = data.variance_bridge
       .map(
@@ -729,7 +791,7 @@ function buildTrendsDrawerInnerHtml(state: AppState): string {
         <div class="trends-drawer-stat"><small>Jumlah Jurnal</small><strong class="tabular">${data.summary.line_count} baris</strong></div>
       </div>
       ${meta?.detail ? `<p class="subline" style="margin:0 0 12px;">${esc(meta.detail)}</p>` : ""}
-      ${bridgeHtml ? `<h4 class="trends-drawer-subhead">Jembatan Varians Akun</h4><div class="trends-drawer-meta">${bridgeHtml}</div>` : ""}
+      ${bridgeHtml ? `<h4 class="trends-drawer-subhead">Rincian Selisih Akun</h4><div class="trends-drawer-meta">${bridgeHtml}</div>` : ""}
       <div class="table-scroll">
         <table class="trends-fin-table" aria-label="Rincian jurnal sumber">
           <thead><tr><th>Tanggal</th><th>Referensi &amp; Uraian</th><th class="num">Nominal</th></tr></thead>
@@ -750,10 +812,10 @@ function buildTrendsDrawerInnerHtml(state: AppState): string {
   return `
     <div class="trends-drawer-head">
       <div style="min-width:0;">
-        <h3 id="trends-drawer-title">${esc(meta?.title ?? "Laci Audit Drill-Down")}</h3>
+        <h3 id="trends-drawer-title">${esc(meta?.title ?? "Rincian Jurnal Sumber")}</h3>
         <p>${esc(meta?.subtitle ?? "Verifikasi sumber jurnal Rp 0")}</p>
       </div>
-      <button type="button" class="trends-drawer-close" id="btn-close-trends-drawer" aria-label="Tutup laci audit">&times;</button>
+      <button type="button" class="trends-drawer-close" id="btn-close-trends-drawer" aria-label="Tutup rincian jurnal sumber">&times;</button>
     </div>
     <div class="trends-drawer-body">${bodyHtml}</div>
     <div class="trends-drawer-foot">
@@ -834,7 +896,7 @@ export function renderTrendsView(
   if (state.trendsLoading && !state.trendsData) {
     slot.innerHTML = `
       <div class="card" aria-busy="true">
-        ${renderCardBlockSkeleton(6, "Memuat data tren perubahan dan suplemen kinerja...")}
+        ${renderCardBlockSkeleton(6, "Memuat data tren kinerja...")}
       </div>
     `;
     return;
@@ -853,7 +915,7 @@ export function renderTrendsView(
 
   const data = state.trendsData;
   if (!data) {
-    slot.innerHTML = `<div class="state-box"><p>Belum ada data tren perubahan untuk cakupan dan periode ini.</p></div>`;
+    slot.innerHTML = `<div class="state-box"><p>Belum ada data tren kinerja untuk cakupan dan periode ini.</p></div>`;
     return;
   }
 
@@ -895,17 +957,17 @@ export function renderTrendsView(
     : "Basis belum tersedia";
 
   const bridgeTitles: Record<TrendsBridgeMode, string> = {
-    span: `Jembatan Pendorong (${data.bridge.start_label} ke ${data.bridge.end_label})`,
-    mom: `Jembatan Periode Terakhir (${data.bridge.start_label} ke ${data.bridge.end_label})`,
-    budget: `Jembatan Deviasi vs Anggaran (${data.bridge.end_label})`,
+    span: `Penyebab Perubahan (${data.bridge.start_label} ke ${data.bridge.end_label})`,
+    mom: `Perubahan dari Bulan Lalu (${data.bridge.start_label} ke ${data.bridge.end_label})`,
+    budget: `Selisih terhadap Anggaran (${data.bridge.end_label})`,
   };
 
   const suppHeading =
     data.segment_type_label !== "Pos Akun"
-      ? "Suplemen Segmen"
+      ? `Rincian per ${data.segment_type_label}`
       : data.segments.length >= 2
-        ? "Rincian Pos Pembentuk"
-        : "Ringkasan Per Periode";
+        ? "Rincian Akun Pembentuk"
+        : "Ringkasan per Bulan";
 
   const suppContentHtml = renderSupplementSegments(data, state, focusIdx);
 
@@ -914,17 +976,16 @@ export function renderTrendsView(
         <article class="card">
           <div class="card-head">
             <div>
-              <h2>Komposisi ${esc(data.metric_label)} per ${esc(data.segment_type_label)}</h2>
-              <p class="subline">Ketuk atau pilih kolom periode untuk meninjau kontribusi rincian.</p>
+              <h2>Rincian ${esc(data.metric_label)} per ${esc(data.segment_type_label)}</h2>
+              <p class="subline">Arahkan kursor atau pilih bulan untuk melihat rincian tiap unit.</p>
             </div>
-            <div class="seg-group" role="group" aria-label="Mode tampilan komposisi">
-              <button type="button" class="seg-btn" data-trends-mix="rp" aria-pressed="${state.trendsMixMode === "rp"}">Nominal (Rp)</button>
-              <button type="button" class="seg-btn" data-trends-mix="pct" aria-pressed="${state.trendsMixMode === "pct"}">Porsi (100%)</button>
+            <div class="seg-group" role="group" aria-label="Mode tampilan grafik rincian">
+              <button type="button" class="seg-btn" data-trends-mix="rp" aria-pressed="${state.trendsMixMode === "rp"}">Nilai (Rp)</button>
+              <button type="button" class="seg-btn" data-trends-mix="pct" aria-pressed="${state.trendsMixMode === "pct"}">Persentase (%)</button>
             </div>
           </div>
 
           <div class="trends-chart-stage" id="trends-mix-stage">
-            <div class="trends-dark-tooltip" id="trends-mix-tooltip" role="tooltip" aria-hidden="true"></div>
             ${mixChart.needsSwipe ? `<div class="trends-swipe-cue">Geser grafik ke samping untuk melihat seluruh ${n} periode.</div>` : ""}
             <div class="trends-chart-scroll-x">
               ${mixChart.svgHtml}
@@ -939,15 +1000,15 @@ export function renderTrendsView(
           <div class="card-head">
             <div>
               <h2>${esc(bridgeTitles[state.trendsBridgeMode])}</h2>
-              <p class="subline">Maksimal 5 faktor material utama; selisih kecil dikelompokkan ke Lainnya.</p>
+              <p class="subline">Menampilkan 5 penyebab terbesar; selisih kecil digabung ke Lainnya.</p>
             </div>
             <div class="trends-bridge-controls">
-              <div class="seg-group" role="group" aria-label="Basis pembanding jembatan">
+              <div class="seg-group" role="group" aria-label="Dasar pembanding penyebab perubahan">
                 <button type="button" class="seg-btn" data-trends-bridge="span" aria-pressed="${state.trendsBridgeMode === "span"}">Rentang</button>
                 <button type="button" class="seg-btn" data-trends-bridge="mom" aria-pressed="${state.trendsBridgeMode === "mom"}">MoM</button>
                 <button type="button" class="seg-btn" data-trends-bridge="budget" aria-pressed="${state.trendsBridgeMode === "budget"}">vs Anggaran</button>
               </div>
-              <div class="trends-mob-bridge-switch seg-group" role="group" aria-label="Tampilan jembatan ponsel">
+              <div class="trends-mob-bridge-switch seg-group" role="group" aria-label="Tampilan grafik penyebab perubahan ponsel">
                 <button type="button" class="seg-btn" data-trends-mob-bridge="chart" aria-pressed="${state.trendsMobBridgeView === "chart"}">Grafik</button>
                 <button type="button" class="seg-btn" data-trends-mob-bridge="list" aria-pressed="${state.trendsMobBridgeView === "list"}">Daftar</button>
               </div>
@@ -957,7 +1018,7 @@ export function renderTrendsView(
           <div class="trends-bridge-slot">${bridge.html}</div>
 
           <div class="trends-bridge-hint">
-            <span>Klik batang atau baris faktor untuk membuka laci audit jurnal sumber.</span>
+            <span>Klik batang atau baris penyebab untuk membuka rincian jurnal sumber.</span>
             <span class="badge ${data.bridge.available ? (bridgeNetCls.includes("pos") ? "is-ok" : bridgeNetCls.includes("neg") ? "is-danger" : "") : ""}">
               <span class="tabular">${esc(bridgeNetText)}</span>
             </span>
@@ -975,9 +1036,9 @@ export function renderTrendsView(
     <div id="trends-root" class="trends-root ${state.trendsLoading ? "is-refreshing" : ""}" ${state.trendsLoading ? 'aria-busy="true"' : ""}>
       ${state.trendsError ? `<div class="feedback-banner is-error" role="alert"><span>${esc(state.trendsError)}</span><button type="button" class="btn" id="btn-trends-retry">Muat Ulang</button></div>` : ""}
 
-      <div class="trends-toolbar" aria-label="Pemilih pos tren utama">
+      <div class="trends-toolbar" aria-label="Pemilih data yang ditampilkan">
         <div class="trends-toolbar-left">
-          <span class="trends-toolbar-label" id="lbl-trends-metric">Pos Tren Utama</span>
+          <span class="trends-toolbar-label" id="lbl-trends-metric">Data yang Ditampilkan</span>
           <div class="trends-metric-controls">
             <div class="seg-group" role="group" aria-labelledby="lbl-trends-metric">
               ${METRIC_OPTIONS.map(
@@ -992,7 +1053,7 @@ export function renderTrendsView(
         </div>
         <div class="trends-toolbar-right">
           <div class="trends-delta-pill">
-            <span>${esc(latestLabel)}: <strong class="tabular">${metricAvailable ? esc(fmtCompactRp(latestTotal)) : `<span class="val-na">n.a.</span>`}</strong></span>
+            <span>${esc(latestLabel)}: <strong class="tabular${!metricAvailable || parseNumeric(latestTotal) === null ? " val-na" : ""}">${metricAvailable ? esc(fmtCompactRp(latestTotal)) : "n.a."}</strong></span>
             <span>Rentang: ${metricAvailable ? spanSummary : `<span class="val-na">n.a.</span>`}</span>
           </div>
           <button
@@ -1000,7 +1061,7 @@ export function renderTrendsView(
             class="btn btn-soft"
             id="btn-trends-export"
             ${state.trendsExporting ? 'disabled aria-busy="true"' : ""}
-          >${state.trendsExporting ? "Mengekspor..." : "Ekspor Suplemen (.xlsx)"}</button>
+          >${state.trendsExporting ? "Mengunduh..." : "Unduh Excel (.xlsx)"}</button>
         </div>
       </div>
 
@@ -1011,7 +1072,7 @@ export function renderTrendsView(
           <h2 class="trends-supp-heading">${esc(suppHeading)}</h2>
           ${
             metricAvailable
-              ? `<div class="trends-mob-view-switch seg-group" role="group" aria-label="Tampilan suplemen ponsel">
+              ? `<div class="trends-mob-view-switch seg-group" role="group" aria-label="Tampilan tabel rincian ponsel">
                   <button type="button" class="seg-btn" data-trends-mob-view="cards" aria-pressed="${state.trendsMobSuppView === "cards"}">Kartu Ringkas</button>
                   <button type="button" class="seg-btn" data-trends-mob-view="table" aria-pressed="${state.trendsMobSuppView === "table"}">Tabel Penuh</button>
                 </div>`
@@ -1020,7 +1081,7 @@ export function renderTrendsView(
         </div>
         ${
           !metricAvailable
-            ? `<div class="state-box trends-unavail-box" role="status"><p>${esc(data.metric_unavailable_reason || "Suplemen segmen belum tersedia untuk pos ini pada cakupan entitas aktif.")}</p></div>`
+            ? `<div class="state-box trends-unavail-box" role="status"><p>${esc(data.metric_unavailable_reason || "Rincian per unit belum tersedia untuk pos ini pada cakupan entitas aktif.")}</p></div>`
             : suppContentHtml
         }
         <div class="trends-supplement-foot">
@@ -1089,60 +1150,21 @@ export function renderTrendsView(
   });
 
   const svgEl = slot.querySelector<SVGElement>("#trends-mix-svg");
-  const tooltip = slot.querySelector<HTMLElement>("#trends-mix-tooltip");
-  const stage = slot.querySelector<HTMLElement>("#trends-mix-stage");
   const hasFineHover = typeof window !== "undefined" && window.matchMedia("(hover: hover)").matches;
 
   svgEl?.querySelectorAll<SVGElement>("[data-trends-col]").forEach((col) => {
     const idx = Number(col.dataset.trendsCol ?? 0);
-    if (hasFineHover && tooltip && stage) {
+    if (hasFineHover) {
       col.addEventListener("mouseenter", () => {
         svgEl.classList.add("has-hover");
         col.classList.add("is-hovered");
-        const tot = parseNumeric(data.totals_idr[idx]) ?? 0;
-        const prevTot = idx > 0 ? parseNumeric(data.totals_idr[idx - 1]) : null;
-        const absSum = data.segments.reduce((acc, s) => acc + Math.abs(parseNumeric(s.values_idr[idx]) ?? 0), 0);
-        let momTxt = "n.a.";
-        let momColor = "#9CB4E8";
-        if (prevTot !== null && Math.abs(prevTot) >= 0.005) {
-          const pct = ((tot - prevTot) / Math.abs(prevTot)) * 100;
-          momTxt = fmtCompactPercent(pct, true);
-          momColor = pct > 0.004 ? "#86EFAC" : pct < -0.004 ? "#FCA5A5" : "#9CB4E8";
-        }
-        const rowsHtml = data.segments
-          .map((seg, sIdx) => {
-            const v = parseNumeric(seg.values_idr[idx]) ?? 0;
-            const pctStr = absSum >= 0.005 ? `${((Math.abs(v) / absSum) * 100).toFixed(1).replace(".", ",")}%` : "n.a.";
-            return `
-              <div class="trends-tt-row">
-                <span><i class="trends-tt-dot" style="background:${segmentColor(seg, sIdx)};"></i>${esc(seg.label)}</span>
-                <strong class="tabular">${esc(fmtCompactRp(v))} (${esc(pctStr)})</strong>
-              </div>
-            `;
-          })
-          .join("");
-
-        tooltip.innerHTML =
-          `<div class="trends-tt-title"><span>${esc(data.period_labels[idx] ?? "")}</span><span class="tabular">${esc(fmtCompactRp(tot))}</span></div>` +
-          rowsHtml +
-          `<div class="trends-tt-foot"><span>vs Periode Lalu</span><strong style="color:${momColor};">${esc(momTxt)}</strong></div>`;
-
-        const stageRect = stage.getBoundingClientRect();
-        const colRect = col.getBoundingClientRect();
-        const ttWidth = tooltip.offsetWidth || 340;
-        const rawLeft = colRect.left - stageRect.left + colRect.width / 2 - ttWidth / 2;
-        const clampedLeft = Math.max(8, Math.min(Math.max(8, stageRect.width - ttWidth - 8), rawLeft));
-        tooltip.style.left = `${clampedLeft}px`;
-        tooltip.style.top = "10px";
-        tooltip.classList.add("is-visible");
-        tooltip.setAttribute("aria-hidden", "false");
+        updateTrendsTapStripDom(slot, data, idx, state.trendsMixMode, true);
       });
 
       col.addEventListener("mouseleave", () => {
         svgEl.classList.remove("has-hover");
         col.classList.remove("is-hovered");
-        tooltip.classList.remove("is-visible");
-        tooltip.setAttribute("aria-hidden", "true");
+        updateTrendsTapStripDom(slot, data, focusIdx, state.trendsMixMode, false);
       });
     }
 
@@ -1163,7 +1185,7 @@ export function renderTrendsView(
       if (!node) return;
       const lastPIdx = Math.max(0, data.period_ids.length - 1);
       void handlers.onOpenDrilldown({
-        title: `Faktor Pendorong: ${node.label}`,
+        title: `Penyebab Perubahan: ${node.label}`,
         subtitle: `${data.metric_label} | ${data.entity_name}`,
         amount: String(node.val),
         detail: node.detail,

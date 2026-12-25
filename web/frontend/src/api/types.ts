@@ -2146,7 +2146,7 @@ export interface TrendsSegmentItem {
   tag: string;
   entity_id: string;
   drilldown_account_key: string;
-  values_idr: MoneyString[];
+  values_idr: NullableMoneyString[];
   share_latest_pct: NullableMoneyString;
   overhead_ratio_pct: NullableMoneyString;
   prior_change_pct: NullableMoneyString;
@@ -2157,7 +2157,7 @@ export interface TrendsSegmentItem {
 
 export interface TrendsTotalsRow {
   label: string;
-  values_idr: MoneyString[];
+  values_idr: NullableMoneyString[];
   overhead_ratio_pct: NullableMoneyString;
   prior_change_pct: NullableMoneyString;
   yoy_change_pct: NullableMoneyString;
@@ -2232,7 +2232,7 @@ export interface TrendsEarningsSupplementResponse {
   tie_out: TrendsTieOutMeta;
   period_labels: string[];
   period_ids: string[];
-  totals_idr: MoneyString[];
+  totals_idr: NullableMoneyString[];
   span_change_idr: NullableMoneyString;
   span_change_pct: NullableMoneyString;
   segment_type_label: "Unit Bisnis" | "Cabang" | "Pos Akun";

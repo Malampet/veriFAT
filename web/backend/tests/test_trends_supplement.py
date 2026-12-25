@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 from openpyxl import load_workbook
 
+from engine.duckdb_loader import duckdb
+from web.backend.services.financial_reports import invalidate_report_cache
 from web.backend.services.trends_supplement import invalidate_trends_cache
 from web.backend.tools.seed_2026_jan_sep import COMPANY_ID
 
@@ -400,3 +402,90 @@ def test_trends_lru_cache_hit_faster_than_miss(api_env: dict[str, Any]) -> None:
     assert first.json() == second.json()
     print(f"TRENDS_CACHE_TIMING miss_ms={miss_ms:.2f} hit_ms={hit_ms:.2f}")
     assert hit_ms < miss_ms
+
+
+@pytest.mark.parametrize("metric", ["ocf", "revenue"])
+@pytest.mark.parametrize("bridge_mode", ["span", "mom", "budget"])
+def test_group_blocked_mismatch_dec_returns_null_without_fake_elimination(
+    api_env: dict[str, Any],
+    metric: str,
+    bridge_mode: str,
+) -> None:
+    db_path = api_env["db"]
+    with duckdb.connect(str(db_path)) as conn:
+        conn.execute(
+            """
+            UPDATE fact_ledger_monthly
+            SET amount_decimal = amount_decimal + 5000000.00
+            WHERE entity_id = 'bu_02_retail'
+              AND period_id = '2026-12'
+              AND group_account_code = 'GRP-4900'
+              AND basis_type = 'actual'
+            """
+        )
+    invalidate_report_cache()
+    invalidate_trends_cache()
+
+    admin = api_env["admin"]
+    resp = admin.get(
+        BASE_URL,
+        params={
+            "company_id": COMPANY_ID,
+            "entity_id": COMPANY_ID,
+            "cycle": "monthly",
+            "period_id": "2026-12",
+            "range_months": 12,
+            "metric": metric,
+            "bridge_mode": bridge_mode,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["period_ids"][-1] == "2026-12"
+    assert data["totals_idr"][-1] is None
+    assert data["totals_row"]["values_idr"][-1] is None
+    assert data["span_change_idr"] is None
+    assert data["span_change_pct"] is None
+    assert data["totals_row"]["prior_change_pct"] is None
+    assert data["totals_row"]["span_change_pct"] is None
+
+    # Pastikan tidak ada baris Eliminasi Antarunit semu pada indeks tertahan.
+    elims = [s for s in data["segments"] if s["is_elimination"]]
+    for el in elims:
+        assert el["values_idr"][-1] is None
+
+    # Pastikan jembatan nonaktif dengan alasan konsolidasi tertahan.
+    bridge = data["bridge"]
+    assert bridge["available"] is False
+    assert bridge["net_delta_idr"] is None
+    assert bridge["factors"] == []
+    assert "tertahan" in (bridge["unavailable_reason"] or "").lower()
+
+    # Pastikan Jan sampai Nov tetap memiliki angka konsolidasi dan seimbang Rp 0.
+    non_elim = [s for s in data["segments"] if not s["is_elimination"]]
+    assert non_elim
+    for idx, pid in enumerate(data["period_ids"][:-1]):
+        expected = data["totals_idr"][idx]
+        assert expected is not None, pid
+        seg_sum = sum((Decimal(s["values_idr"][idx]) for s in data["segments"]), Decimal("0.00"))
+        assert seg_sum == Decimal(expected), (metric, pid, seg_sum, expected)
+    assert data["tie_out"]["is_balanced"] is True
+    assert Decimal(data["tie_out"]["diff_idr"]) == Decimal("0.00")
+
+    # Ekspor Excel tetap berjalan bersih tanpa crash pada nilai None.
+    xlsx_resp = admin.get(
+        XLSX_URL,
+        params={
+            "company_id": COMPANY_ID,
+            "entity_id": COMPANY_ID,
+            "cycle": "monthly",
+            "period_id": "2026-12",
+            "range_months": 12,
+            "metric": metric,
+            "bridge_mode": bridge_mode,
+        },
+    )
+    assert xlsx_resp.status_code == 200, xlsx_resp.text
+    wb = load_workbook(io.BytesIO(xlsx_resp.content))
+    assert "2_Suplemen_Segmen" in wb.sheetnames
+    assert "3_Jembatan_Pendorong" in wb.sheetnames
