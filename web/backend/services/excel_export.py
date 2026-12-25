@@ -25,13 +25,19 @@ def _to_number(val: Any) -> float | str:
         return str(val)
 
 
+def _neutralize_excel_cell(val: Any) -> Any:
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{val}"
+    return val
+
+
 def _style_sheet(ws: Any, title: str, subtitle: str, headers: list[str], rows: list[list[Any]]) -> None:
-    ws.append([title])
+    ws.append([_neutralize_excel_cell(title)])
     ws["A1"].font = TITLE_FONT
-    ws.append([subtitle])
+    ws.append([_neutralize_excel_cell(subtitle)])
     ws["A2"].font = SUB_FONT
     ws.append([])
-    ws.append(headers)
+    ws.append([_neutralize_excel_cell(h) for h in headers])
     header_row_idx = 4
     for col_idx in range(1, len(headers) + 1):
         cell = ws.cell(row=header_row_idx, column=col_idx)
@@ -40,7 +46,7 @@ def _style_sheet(ws: Any, title: str, subtitle: str, headers: list[str], rows: l
         cell.alignment = Alignment(horizontal="center" if col_idx > 1 else "left", vertical="center")
 
     for r in rows:
-        ws.append(r)
+        ws.append([_neutralize_excel_cell(v) for v in r])
         cur_row = ws.max_row
         for col_idx, val in enumerate(r, start=1):
             c = ws.cell(row=cur_row, column=col_idx)
@@ -211,7 +217,7 @@ def build_trends_supplement_xlsx(supplement: dict[str, Any]) -> bytes:
         ["Perusahaan", str(supplement.get("company_id") or "-"), ""],
         ["Entitas", entity_name, str(supplement.get("entity_level") or "-")],
         ["Lingkup Pelaporan", str(supplement.get("reporting_scope") or "-"), ""],
-        ["Pos Tren Utama", metric_label, str(supplement.get("metric") or "-")],
+        ["Data yang Ditampilkan", metric_label, str(supplement.get("metric") or "-")],
         ["Rekonsiliasi Tie-Out", f"{tie.get('passed_count', 0)}/{tie.get('total_count', 0)} cocok", f"Selisih Rp {tie.get('diff_idr', '0.00')}"],
         ["Perubahan Rentang (IDR)", _to_number(supplement.get("span_change_idr")), _to_number(supplement.get("span_change_pct"))],
         ["Sidik Jari Sumber (SHA-256)", str(supplement.get("source_sha256") or "-"), ""],
@@ -224,7 +230,7 @@ def build_trends_supplement_xlsx(supplement: dict[str, Any]) -> bytes:
                 str(item.get("status_label") or ""),
             ]
         )
-    _style_sheet(ws1, "Ringkasan Suplemen Tren Perubahan", subtitle, ["Indikator", "Nilai", "Keterangan"], summary_rows)
+    _style_sheet(ws1, "Ringkasan Tren Kinerja", subtitle, ["Indikator", "Nilai", "Keterangan"], summary_rows)
 
     # 2. Suplemen Segmen
     ws2 = wb.create_sheet("2_Suplemen_Segmen")
@@ -234,18 +240,25 @@ def build_trends_supplement_xlsx(supplement: dict[str, Any]) -> bytes:
         "Kategori",
         *[f"{lbl} (IDR)" for lbl in period_labels],
         "Porsi Akhir (%)",
-        "Overhead Ratio (%)",
+        "Beban Usaha (%)",
         "Periode Lalu (%)",
         "YoY (%)",
-        "Tren Rentang (%)",
+        "Perubahan Rentang (%)",
     ]
+
+    def _pad_values(vals: list[Any], target_len: int) -> list[Any]:
+        out = [_to_number(v) for v in vals[:target_len]]
+        if len(out) < target_len:
+            out.extend(["n.a."] * (target_len - len(out)))
+        return out
+
     seg_rows: list[list[Any]] = []
     for seg in supplement.get("segments") or []:
         seg_rows.append(
             [
                 str(seg.get("label") or seg.get("key") or ""),
                 str(seg.get("tag") or ""),
-                *[_to_number(v) for v in seg.get("values_idr") or []],
+                *_pad_values(list(seg.get("values_idr") or []), len(period_labels)),
                 _to_number(seg.get("share_latest_pct")),
                 _to_number(seg.get("overhead_ratio_pct")),
                 _to_number(seg.get("prior_change_pct")),
@@ -255,19 +268,26 @@ def build_trends_supplement_xlsx(supplement: dict[str, Any]) -> bytes:
         )
     tot = supplement.get("totals_row") or {}
     if tot:
+        tot_padded = _pad_values(list(tot.get("values_idr") or []), len(period_labels))
+        last_tot = tot_padded[-1] if tot_padded else "n.a."
+        tot_share: float | str = (
+            100.0
+            if supplement.get("metric_available") is True and last_tot != "n.a."
+            else "n.a."
+        )
         seg_rows.append(
             [
                 str(tot.get("label") or "Total"),
                 "Total",
-                *[_to_number(v) for v in tot.get("values_idr") or []],
-                100.0,
+                *tot_padded,
+                tot_share,
                 _to_number(tot.get("overhead_ratio_pct")),
                 _to_number(tot.get("prior_change_pct")),
                 _to_number(tot.get("yoy_change_pct")),
                 _to_number(tot.get("span_change_pct")),
             ]
         )
-    _style_sheet(ws2, "Suplemen Kinerja Segmen dan Efisiensi", subtitle, seg_headers, seg_rows)
+    _style_sheet(ws2, "Rincian Kinerja per Segmen", subtitle, seg_headers, seg_rows)
 
     # 3. Jembatan Pendorong
     ws3 = wb.create_sheet("3_Jembatan_Pendorong")
@@ -287,7 +307,7 @@ def build_trends_supplement_xlsx(supplement: dict[str, Any]) -> bytes:
         bridge_rows.append([str(bridge.get("end_label") or "Akhir"), "Posisi Akhir", _to_number(bridge.get("end_idr")), f"Selisih tie-out: Rp {bridge.get('tie_out_diff_idr', '0.00')}"])
     else:
         bridge_rows.append(["Status", "Tidak tersedia", "n.a.", str(bridge.get("unavailable_reason") or "")])
-    _style_sheet(ws3, "Jembatan Pendorong Antarperiode", subtitle, ["Komponen", "Jenis", "Dampak (IDR)", "Keterangan"], bridge_rows)
+    _style_sheet(ws3, "Penyebab Perubahan Antarperiode", subtitle, ["Komponen", "Jenis", "Dampak (IDR)", "Keterangan"], bridge_rows)
 
     # 4. Neraca 3 Periode dan Tabel Pendukung
     ws4 = wb.create_sheet("4_Neraca_3P_Pendukung")

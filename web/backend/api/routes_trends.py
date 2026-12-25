@@ -16,7 +16,10 @@ from web.backend.api.deps import (
 from web.backend.services.auth import Operator
 from web.backend.services.common import IDENTIFIER_RE
 from web.backend.services.excel_export import build_trends_supplement_xlsx
-from web.backend.services.trends_supplement import build_trends_earnings_supplement
+from web.backend.services.trends_supplement import (
+    build_trends_earnings_supplement,
+    load_trends_pg_state,
+)
 
 router = APIRouter(prefix="/api/v1/trends", tags=["Trends"])
 
@@ -32,6 +35,7 @@ def _compute_supplement(
     range_months: int,
     metric: str,
     bridge_mode: str,
+    include_export_extras: bool,
 ) -> dict[str, Any]:
     if not IDENTIFIER_RE.fullmatch(company_id) or not IDENTIFIER_RE.fullmatch(entity_id):
         raise HTTPException(422, "Identitas perusahaan atau unit tidak sah.")
@@ -40,18 +44,22 @@ def _compute_supplement(
     clean_period = (period_id or "").strip() or None
     try:
         with ctx.pool.transaction() as conn:
-            return build_trends_earnings_supplement(
-                conn=conn,
-                root=ctx.root,
-                db_path=ctx.db_path,
-                company_id=company_id,
-                entity_id=entity_id,
-                cycle=cycle,
-                period_id=clean_period,
-                range_months=range_months,
-                metric=metric,
-                bridge_mode=bridge_mode,
-            )
+            pg_watermark, pg_changes = load_trends_pg_state(conn, company_id, clean_period)
+        return build_trends_earnings_supplement(
+            conn=None,
+            root=ctx.root,
+            db_path=ctx.db_path,
+            company_id=company_id,
+            entity_id=entity_id,
+            cycle=cycle,
+            period_id=clean_period,
+            range_months=range_months,
+            metric=metric,
+            bridge_mode=bridge_mode,
+            include_export_extras=include_export_extras,
+            preloaded_watermark=pg_watermark,
+            preloaded_changes=pg_changes,
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
 
@@ -78,6 +86,7 @@ def get_trends_earnings_supplement(
         range_months=range_months,
         metric=metric,
         bridge_mode=bridge_mode,
+        include_export_extras=False,
     )
 
 
@@ -103,6 +112,7 @@ def export_trends_earnings_supplement_xlsx(
         range_months=range_months,
         metric=metric,
         bridge_mode=bridge_mode,
+        include_export_extras=True,
     )
     xlsx_bytes = build_trends_supplement_xlsx(supplement)
     safe_name = (

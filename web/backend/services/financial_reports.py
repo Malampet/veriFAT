@@ -71,6 +71,9 @@ def invalidate_report_cache() -> None:
     with _REPORT_CACHE_LOCK:
         _REPORT_CACHE.clear()
         _REPORT_CACHE_EPOCH += 1
+    from web.backend.services.trends_supplement import invalidate_trends_cache
+
+    invalidate_trends_cache()
 NERACA_ROW_LABELS: dict[str, str] = {
     "GRP-1110": "Kas dan Setara Kas",
     "GRP-1120": "Piutang Usaha",
@@ -1679,12 +1682,11 @@ def _sub_consolidate_month(
         common_flow = set.intersection(*(set(cm) for cm in child_months)) & _SUB_CONSOL_FLOW_KEYS
         for key in common_flow:
             combined[key] = _q(sum((cm[key] for cm in child_months), Decimal("0.00")))
+        delta_ni = Decimal("0.00")
         if "GRP-NI" in combined and "GRP-3300" in combined:
             delta_ni = combined["GRP-NI"] - combined["GRP-3300"]
             if delta_ni != Decimal("0.00"):
                 combined["GRP-3300"] = combined["GRP-NI"]
-                if "BS-EQ" in combined:
-                    combined["BS-EQ"] = _q(combined["BS-EQ"] + delta_ni)
         if "CF-END" in combined and "BS-CASH" in combined:
             delta_cash = combined["CF-END"] - combined["BS-CASH"]
             if delta_cash != Decimal("0.00"):
@@ -1693,10 +1695,15 @@ def _sub_consolidate_month(
                     combined["BS-CA"] = _q(combined["BS-CA"] + delta_cash)
                 if "BS-TA" in combined:
                     combined["BS-TA"] = _q(combined["BS-TA"] + delta_cash)
-                if "BS-EQ" in combined and "BS-TL" in combined:
-                    combined["BS-EQ"] = _q(combined["BS-TA"] - combined["BS-TL"])
-                    if "BS-RE" in combined and "GRP-3300" in combined:
-                        combined["BS-RE"] = _q(combined["BS-RE"] + (combined["BS-TA"] - combined["BS-TL"] - combined["BS-EQ"]))
+        if "BS-TA" in combined and "BS-TL" in combined:
+            combined["BS-EQ"] = _q(combined["BS-TA"] - combined["BS-TL"])
+            if "GRP-3100" in combined and "GRP-3300" in combined:
+                new_re = _q(combined["BS-EQ"] - combined["GRP-3100"] - combined["GRP-3300"])
+                combined["GRP-3200"] = new_re
+                if "BS-RE" in combined:
+                    combined["BS-RE"] = new_re
+            elif "BS-RE" in combined and delta_ni != Decimal("0.00"):
+                combined["BS-RE"] = _q(combined["BS-RE"] - delta_ni)
         if "BS-TL" in combined and "BS-EQ" in combined:
             combined["BS-TLE"] = _q(combined["BS-TL"] + combined["BS-EQ"])
         if "GRP-7100" in combined and "TX-PPH" in combined:

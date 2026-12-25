@@ -10,9 +10,10 @@ import type {
   ReportSection,
   SectionKey,
 } from "../api/types";
-import { CHEVRON_TOGGLE_SVG } from "../components/context_summary_card";
 import { bindDrilldownDrawer, renderDrilldownDrawerHtml } from "../components/drilldown_drawer";
 import { renderAnalystSkeleton } from "../components/skeleton";
+
+const CHEVRON_TOGGLE_SVG = `<svg class="collapse-chevron-icon" width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5.5 12.25L10 7.75L14.5 12.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 import type { AnalystSubTab, AppState, ComparatorKey, OpenPeriodBasis } from "../state";
 import { hasPerm } from "../state";
 import { esc, fmtCompactPercent, fmtDateId, fmtMoney, fmtValue, isHigherBetter, parseNumeric, versusClass } from "../utils/format";

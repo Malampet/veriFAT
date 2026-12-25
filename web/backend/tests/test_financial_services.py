@@ -386,3 +386,57 @@ def test_resolve_as_of_date_uses_wib_today_without_demo_csv(tmp_path: Path):
     expected = datetime.now(ZoneInfo("Asia/Jakarta")).date()
     got = _resolve_as_of_date(tmp_path, tmp_path / "production.duckdb")
     assert got == expected
+
+
+def test_sub_consolidate_dec_2026_mtd_25_31_keeps_to1_and_to4_balanced(
+    isolated_db: Path,
+    monkeypatch,
+):
+    from datetime import date
+
+    import web.backend.services.financial_reports as fr
+
+    monkeypatch.setattr(fr, "_resolve_as_of_date", lambda root, db_path: date(2026, 12, 25))
+    invalidate_report_cache()
+
+    for entity_id in ("bu_04_coffee", COMPANY_ID):
+        rep = calculate(ROOT, isolated_db, COMPANY_ID, entity_id, "monthly", "2026-12")
+        assert rep["status"] == "ready", (entity_id, rep["status"], rep["checks"])
+        assert rep["ready"] is True
+        to_checks = [c for c in rep["checks"] if str(c.get("code", "")).startswith("TO-")]
+        for chk in to_checks:
+            assert chk["passed"] is True, (entity_id, chk)
+            assert chk["diff_idr"] == "0.00", (entity_id, chk)
+        assert all(c["passed"] is True and c["diff_idr"] == "0.00" for c in rep["checks"])
+
+    # Pastikan fungsi _sub_consolidate_month menyerap delta_ni tanpa merusak TO-4.
+    non_full = fr._sub_consolidate_month(
+        {
+            "GRP-4100": Decimal("100.00"),
+            "GRP-5000": Decimal("40.00"),
+            "GRP-GP": Decimal("60.00"),
+            "GRP-6100": Decimal("20.00"),
+            "GRP-EBIT": Decimal("40.00"),
+            "GRP-7100": Decimal("8.80"),
+            "GRP-NI": Decimal("31.21"),
+            "CF-END": Decimal("50.00"),
+            "BS-CASH": Decimal("50.00"),
+            "BS-CA": Decimal("80.00"),
+            "BS-TA": Decimal("100.00"),
+            "BS-TL": Decimal("30.00"),
+            "BS-EQ": Decimal("70.00"),
+            "GRP-3100": Decimal("20.00"),
+            "GRP-3200": Decimal("18.80"),
+            "BS-RE": Decimal("18.80"),
+            "GRP-3300": Decimal("31.20"),
+            "BS-TLE": Decimal("100.00"),
+        },
+        [
+            {"GRP-NI": Decimal("31.21"), "CF-END": Decimal("50.00")},
+        ],
+        all_children_full_5_fat=False,
+    )
+    assert non_full["GRP-NI"] == non_full["GRP-3300"]
+    assert non_full["BS-TA"] == non_full["BS-TL"] + non_full["BS-EQ"]
+    assert non_full["BS-TA"] == non_full["BS-TLE"]
+    assert non_full["GRP-3100"] + non_full["GRP-3200"] + non_full["GRP-3300"] == non_full["BS-EQ"]

@@ -126,8 +126,8 @@ export function bindInteractiveCharts(container: HTMLElement): void {
           : colRect.top - stageRect.top + 6;
       const clampedTop = Math.max(pad, Math.min(Math.max(pad, stageRect.height - tipH - pad), anchorY));
 
-      tooltip.style.left = `${Math.round(clampedLeft)}px`;
-      tooltip.style.top = `${Math.round(clampedTop)}px`;
+      tooltip.style.setProperty("--tip-x", `${Math.round(clampedLeft)}px`);
+      tooltip.style.setProperty("--tip-y", `${Math.round(clampedTop)}px`);
     };
 
     const activateCol = (col: SVGGElement, clientY?: number): void => {

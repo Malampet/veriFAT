@@ -16,7 +16,6 @@ import type {
   AssistantThreadEntry,
   CloseChecklistResponse,
   CompanyContextEntry,
-  ContextSummaryResponse,
   Cycle,
   DemoStatusResponse,
   DraftPayload,
@@ -319,10 +318,6 @@ export interface AppState {
   alertRulesSaving: boolean;
   waBinding: WhatsappBindingResponse | null;
 
-  // Kartu Ringkasan Konteks Ruang Analis
-  contextSummary: ContextSummaryResponse | null;
-  contextSummaryLoading: boolean;
-  contextSummaryCollapsed: boolean;
   closeChecklistCollapsed: boolean;
 
   drilldownOpen: boolean;
@@ -538,9 +533,6 @@ export function createInitialState(): AppState {
     alertRulesSaving: false,
     waBinding: null,
 
-    contextSummary: null,
-    contextSummaryLoading: false,
-    contextSummaryCollapsed: false,
     closeChecklistCollapsed: false,
 
     drilldownOpen: false,

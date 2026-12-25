@@ -1708,8 +1708,10 @@ svg.chart-svg.has-hover .vf-chart-col.is-hovered {
 /* Kartu Tooltip Kaca Gelap Mercury (Dark Glass Floating Tooltip) */
 .vf-chart-tooltip {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: 0;
+  left: 0;
+  --tip-x: 8px;
+  --tip-y: 8px;
   z-index: 25;
   pointer-events: none;
   min-width: 204px;
@@ -1725,13 +1727,13 @@ svg.chart-svg.has-hover .vf-chart-col.is-hovered {
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
   color: #FFFFFF;
   opacity: 0;
-  transform: translateY(4px) scale(0.97);
-  transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1), left 120ms ease-out, top 120ms ease-out;
+  transform: translate3d(var(--tip-x), var(--tip-y), 0) translateY(4px) scale(0.97);
+  transition: opacity 140ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vf-chart-tooltip.is-visible {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(var(--tip-x), var(--tip-y), 0) translateY(0) scale(1);
 }
 
 .vf-tip-head {
@@ -2901,19 +2903,6 @@ footer.foot {
   accent-color: var(--blue);
 }
 
-/* Kartu Ringkasan Konteks Ruang Analis */
-.ctx-summary-card {
-  background: linear-gradient(180deg, #FFFFFF 0%, #F7F8FE 100%);
-  border: 1px solid var(--blue-border);
-  border-radius: var(--radius-md);
-  padding: 16px 18px;
-  margin-bottom: 16px;
-}
-
-.ctx-summary-card.is-collapsed {
-  padding: 12px 18px;
-}
-
 .close-checklist-card .card-head {
   margin-bottom: 12px;
 }
@@ -3026,90 +3015,6 @@ footer.foot {
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-}
-
-.ctx-summary-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.ctx-summary-title-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.ctx-summary-kicker {
-  font-family: var(--font-display);
-  font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--navy);
-}
-
-.ctx-summary-headline {
-  font-family: var(--font-display);
-  font-size: 0.96rem;
-  font-weight: 500;
-  line-height: 1.46;
-  color: var(--ink);
-  margin: 12px 0 14px;
-}
-
-.ctx-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.ctx-summary-item {
-  background: var(--surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.ctx-summary-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.ctx-summary-lbl {
-  font-size: 0.77rem;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
-.ctx-summary-val {
-  font-family: var(--font-display);
-  font-size: 1.06rem;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.ctx-summary-vs {
-  font-size: 0.79rem;
-  font-variant-numeric: tabular-nums;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  align-items: center;
-}
-
-.ctx-summary-exp {
-  margin: 2px 0 0;
-  font-size: 0.77rem;
-  color: var(--ink-muted);
-  line-height: 1.42;
 }
 
 /* Admin Konfigurasi LLM */
@@ -3412,10 +3317,6 @@ footer.foot {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .ctx-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .nav-user {
     display: none;
   }
@@ -3524,7 +3425,6 @@ footer.foot {
   .kpi-grid-4,
   .grid-3,
   .kv-mini,
-  .ctx-summary-grid,
   .provider-cards,
   .llm-form-grid,
   .notif-rule-grid,
@@ -4674,8 +4574,6 @@ footer.foot {
   transition:
     opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 220ms;
 }
 
@@ -4687,8 +4585,6 @@ footer.foot {
   transition:
     opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0s;
 }
 
@@ -4726,12 +4622,12 @@ footer.foot {
   height: 3px;
   border-radius: 999px;
   background: rgba(156, 180, 232, 0.28);
-  transition: background-color 140ms ease, width 140ms ease;
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .assistant-panel-resize-handle:hover > span,
 .assistant-panel-resize-handle.is-dragging > span {
-  width: 56px;
+  transform: scaleX(1.4);
   background: rgba(195, 200, 247, 0.78);
 }
 
@@ -5446,12 +5342,12 @@ footer.foot {
   height: 3px;
   border-radius: 999px;
   background: rgba(156, 180, 232, 0.28);
-  transition: background-color 140ms ease, width 140ms ease;
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .assistant-input-resize-handle:hover > span,
 .assistant-input-resize-handle.is-dragging > span {
-  width: 52px;
+  transform: scaleX(1.4);
   background: rgba(195, 200, 247, 0.78);
 }
 

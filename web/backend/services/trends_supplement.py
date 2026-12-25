@@ -259,6 +259,36 @@ def _available_actual_periods(dconn: Any, entity_ids: list[str]) -> list[str]:
     return sorted(common)
 
 
+def load_trends_pg_state(
+    conn: Any,
+    company_id: str,
+    up_to_period: str | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Membaca watermark dan koreksi disetujui dalam satu transaksi PostgreSQL singkat."""
+    return (
+        _corrections_watermark(conn, company_id, up_to_period),
+        _load_company_approved_corrections(conn, company_id, up_to_period),
+    )
+
+
+def _total_row_label(is_group: bool, child_ids: list[str], metric_label: str) -> str:
+    if is_group:
+        return "Total Konsolidasi"
+    if child_ids:
+        return "Total Unit"
+    return metric_label if metric_label.startswith("Total ") else f"Total {metric_label}"
+
+
+def _is_group_month_balanced(book_m: dict[str, Decimal]) -> bool:
+    if "BS-TA" in book_m and "BS-TL" in book_m and "BS-EQ" in book_m and quantize_money(book_m["BS-TA"]) != quantize_money(book_m["BS-TL"] + book_m["BS-EQ"]):
+        return False
+    return not (
+        "GRP-NI" in book_m
+        and "GRP-3300" in book_m
+        and quantize_money(book_m["GRP-NI"]) != quantize_money(book_m["GRP-3300"])
+    )
+
+
 def _select_period_window(
     available: list[str],
     *,
@@ -283,6 +313,8 @@ def _select_period_window(
     max_points = range_months if cycle == "monthly" else (4 if cycle == "quarterly" else 3)
     candidates = [_month(end_period, -step * i) for i in range(max_points - 1, -1, -1)]
     avail_set = set(valid_for_cycle)
+    if period_id is not None and end_period not in avail_set:
+        raise ValueError("Data aktual untuk periode yang diminta belum tersedia.")
     selected = [pid for pid in candidates if pid in avail_set]
     if not selected:
         selected = [end_period]
@@ -561,14 +593,18 @@ def _compute_group_series_fast(
                 elims = scaled_elims
             grp_months[m_pid] = _group_accounts([m_books_win[m][m_pid] for m in unit_members], elims)
 
-        if all(p in grp_months for p in win):
+        if all(p in grp_months and _is_group_month_balanced(grp_months[p]) for p in win):
             val = _eval_book_metric(grp_months, win, metric_code)
             group_totals[pid] = val
             if pid == end_period:
                 group_actual_by_pid = grp_months
         else:
             rep = calculate(root, snap_path, company_id, company_id, cycle, pid)
-            group_totals[pid] = _extract_metric_value(rep, _metric_section(metric_code), metric_code)
+            group_totals[pid] = (
+                _extract_metric_value(rep, _metric_section(metric_code), metric_code)
+                if rep.get("status") == "ready"
+                else None
+            )
 
         for m in unit_members:
             if all(p in m_books_win[m] for p in win):
@@ -1226,6 +1262,9 @@ def build_trends_earnings_supplement(
     range_months: int = 6,
     metric: str = "revenue",
     bridge_mode: str = "span",
+    include_export_extras: bool = False,
+    preloaded_watermark: str | None = None,
+    preloaded_changes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Menghitung suplemen tren kinerja lintas periode (Opsi 3) secara deterministik Decimal."""
     if not IDENTIFIER_RE.fullmatch(company_id) or not IDENTIFIER_RE.fullmatch(entity_id):
@@ -1280,12 +1319,18 @@ def build_trends_earnings_supplement(
 
     # Periksa cache LRU aman-thread berbasis sidik jari DuckDB dan watermark koreksi PG.
     cache_key: tuple[Any, ...] | None = None
+    has_wal = False
     try:
         resolved_root = Path(root).resolve()
         resolved_db = Path(db_path).resolve()
+        has_wal = Path(f"{resolved_db}.wal").exists()
         db_stat = resolved_db.stat()
         as_of_date = _resolve_as_of_date(resolved_root, resolved_db)
-        watermark = _corrections_watermark(conn, company_id, period_id)
+        watermark = (
+            preloaded_watermark
+            if preloaded_watermark is not None
+            else _corrections_watermark(conn, company_id, period_id)
+        )
         cache_key = (
             str(resolved_root),
             os.getenv("VERIFAT_CONFIG_PROFILE", ""),
@@ -1301,16 +1346,22 @@ def build_trends_earnings_supplement(
             range_months,
             metric,
             bridge_mode,
+            include_export_extras,
         )
-        with _TRENDS_CACHE_LOCK:
-            cached = _TRENDS_CACHE.get(cache_key)
-            if cached is not None:
-                _TRENDS_CACHE.move_to_end(cache_key)
-                return copy.deepcopy(cached)
+        if not has_wal:
+            with _TRENDS_CACHE_LOCK:
+                cached = _TRENDS_CACHE.get(cache_key)
+                if cached is not None:
+                    _TRENDS_CACHE.move_to_end(cache_key)
+                    return copy.deepcopy(cached)
     except OSError:
         cache_key = None
 
-    changes = _load_company_approved_corrections(conn, company_id, period_id)
+    changes = (
+        preloaded_changes
+        if preloaded_changes is not None
+        else _load_company_approved_corrections(conn, company_id, period_id)
+    )
     with adjusted_book(db_path, company_id, changes) as (snap_path, source_sha, _):
         as_of_date = _resolve_as_of_date(root, snap_path)
         with open_readonly_connection(snap_path) as dconn:
@@ -1328,12 +1379,24 @@ def build_trends_earnings_supplement(
             avail_set = set(available)
 
             latest_report = calculate(root, snap_path, company_id, entity_id, cycle, end_period)
-            balance_3p = _build_balance_3p(
-                latest_report,
-                reporting_scope=reporting_scope,
-                parent_entity_name=parent_entity_name,
-            )
-            liquidity_ratios = _liquidity_ratio_cards(latest_report, reporting_scope)
+            if include_export_extras:
+                balance_3p = _build_balance_3p(
+                    latest_report,
+                    reporting_scope=reporting_scope,
+                    parent_entity_name=parent_entity_name,
+                )
+                liquidity_ratios = _liquidity_ratio_cards(latest_report, reporting_scope)
+                analyst_tables = list(latest_report.get("analyst_tables", []))
+            else:
+                balance_3p = {
+                    "available": False,
+                    "unavailable_reason": None,
+                    "labels": [],
+                    "period_ids": [],
+                    "rows": [],
+                }
+                liquidity_ratios = []
+                analyst_tables = []
             base_checks = list(latest_report.get("checks", []))
             base_passed = sum(1 for c in base_checks if c.get("passed"))
 
@@ -1388,7 +1451,7 @@ def build_trends_earnings_supplement(
                     "segment_type_label": segment_type_label,
                     "segments": [],
                     "totals_row": {
-                        "label": f"Total {metric_label}",
+                        "label": _total_row_label(is_group, child_ids, metric_label),
                         "values_idr": [],
                         "overhead_ratio_pct": None,
                         "prior_change_pct": None,
@@ -1408,9 +1471,9 @@ def build_trends_earnings_supplement(
                     },
                     "balance_3p": balance_3p,
                     "liquidity_ratios": liquidity_ratios,
-                    "analyst_tables": list(latest_report.get("analyst_tables", [])),
+                    "analyst_tables": analyst_tables,
                 }
-                if cache_key is not None:
+                if cache_key is not None and not has_wal:
                     _store_trends_cache(cache_key, result)
                 return result
 
@@ -1896,7 +1959,7 @@ def build_trends_earnings_supplement(
     tie_out = {
         "passed_count": base_passed + extra_passed,
         "total_count": len(base_checks) + extra_total,
-        "is_balanced": seg_max_diff == ZERO_DECIMAL and bridge_diff == ZERO_DECIMAL,
+        "is_balanced": base_passed == len(base_checks) and seg_max_diff == ZERO_DECIMAL and bridge_diff == ZERO_DECIMAL,
         "diff_idr": _fmt(max_diff),
     }
 
@@ -1944,7 +2007,7 @@ def build_trends_earnings_supplement(
         "segment_type_label": segment_type_label,
         "segments": segments_out,
         "totals_row": {
-            "label": "Total Konsolidasi" if is_group else ("Total Unit" if child_ids else f"Total {metric_label}"),
+            "label": _total_row_label(is_group, child_ids, metric_label),
             "values_idr": totals_idr,
             "overhead_ratio_pct": tot_overhead,
             "prior_change_pct": _pct_change(totals_dec[-1], prior_total),
@@ -1954,8 +2017,8 @@ def build_trends_earnings_supplement(
         "bridge": bridge,
         "balance_3p": balance_3p,
         "liquidity_ratios": liquidity_ratios,
-        "analyst_tables": list(latest_report.get("analyst_tables", [])),
+        "analyst_tables": analyst_tables,
     }
-    if cache_key is not None:
+    if cache_key is not None and not has_wal:
         _store_trends_cache(cache_key, result)
     return result

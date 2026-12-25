@@ -66,26 +66,6 @@ export function renderCardBlockSkeleton(
   `;
 }
 
-export function renderContextSummarySkeleton(sectionTitle = "Ringkasan"): string {
-  return `
-    <div class="skel-ctx-wrap" role="status" aria-busy="true" aria-live="polite">
-      <span class="sr-only">Menyusun ringkasan konteks teraudit untuk ${esc(sectionTitle)}...</span>
-      <div class="skel skel-line" style="width:62%; height:14px; margin-bottom:12px;"></div>
-      <div class="ctx-summary-grid">
-        ${Array.from(
-          { length: 3 },
-          () => `
-          <div class="ctx-summary-item">
-            <div class="skel skel-line" style="width:55%; height:12px;"></div>
-            <div class="skel skel-line" style="width:72%; height:22px; margin-top:8px;"></div>
-            <div class="skel skel-line" style="width:88%; height:11px; margin-top:8px;"></div>
-          </div>`,
-        ).join("")}
-      </div>
-    </div>
-  `;
-}
-
 export function renderReportingChapterSkeleton(): string {
   return `
     <div class="skel-wrap" role="status" aria-busy="true" aria-live="polite">
@@ -151,20 +131,6 @@ export function renderAnalystSkeleton(): string {
       </div>
       <div class="skel-tabs">
         ${Array.from({ length: 6 }, () => `<div class="skel skel-pill" style="width:104px;"></div>`).join("")}
-      </div>
-      <div class="card skel-card-pad">
-        <div class="skel skel-line" style="width:54%; height:14px; margin-bottom:12px;"></div>
-        <div class="ctx-summary-grid">
-          ${Array.from(
-            { length: 3 },
-            () => `
-            <div class="ctx-summary-item">
-              <div class="skel skel-line" style="width:50%; height:12px;"></div>
-              <div class="skel skel-line" style="width:68%; height:22px; margin-top:8px;"></div>
-              <div class="skel skel-line" style="width:84%; height:11px; margin-top:8px;"></div>
-            </div>`,
-          ).join("")}
-        </div>
       </div>
       <div class="card skel-card-pad">
         <div class="skel skel-line" style="width:40%; height:16px; margin-bottom:14px;"></div>

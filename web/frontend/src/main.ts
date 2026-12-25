@@ -315,6 +315,7 @@ interface WorkspaceCacheEntry {
 }
 
 const WORKSPACE_CACHE_MAX = 24;
+const TRENDS_CACHE_MAX = 48;
 const workspaceCache = new Map<string, WorkspaceCacheEntry>();
 const trendsCache = new Map<string, TrendsEarningsSupplementResponse>();
 
@@ -338,6 +339,16 @@ function storeWorkspaceCacheEntry(key: string, entry: WorkspaceCacheEntry): void
     const oldest = workspaceCache.keys().next().value;
     if (oldest === undefined) break;
     workspaceCache.delete(oldest);
+  }
+}
+
+function storeTrendsCacheEntry(key: string, entry: TrendsEarningsSupplementResponse): void {
+  if (trendsCache.has(key)) trendsCache.delete(key);
+  trendsCache.set(key, entry);
+  while (trendsCache.size > TRENDS_CACHE_MAX) {
+    const oldest = trendsCache.keys().next().value;
+    if (oldest === undefined) break;
+    trendsCache.delete(oldest);
   }
 }
 
@@ -999,6 +1010,7 @@ async function loadTrends(bypassCache = false): Promise<void> {
   if (!bypassCache) {
     const cached = trendsCache.get(cacheKey);
     if (cached) {
+      storeTrendsCacheEntry(cacheKey, cached);
       ++trendsReqSeq;
       state.trendsData = cached;
       state.trendsLoading = false;
@@ -1030,7 +1042,7 @@ async function loadTrends(bypassCache = false): Promise<void> {
       bridge_mode: state.trendsBridgeMode,
     });
     if (seq !== trendsReqSeq) return;
-    trendsCache.set(cacheKey, res);
+    storeTrendsCacheEntry(cacheKey, res);
     state.trendsData = res;
     const len = res.period_labels.length;
     if (len > 0 && (state.trendsFocusedIdx === null || state.trendsFocusedIdx >= len)) {
