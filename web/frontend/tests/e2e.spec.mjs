@@ -195,6 +195,7 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
       ...process.env,
       PYTHONPATH: REPO_ROOT,
       VERIFAT_ROOT: REPO_ROOT,
+      VERIFAT_CONFIG_PROFILE: "demo",
       VERIFAT_PG_DSN: pgDsn,
       VERIFAT_DUCKDB_PATH: isolatedDb,
     };
@@ -222,6 +223,9 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
         "bu_01_fnb",
         "bu_02_retail",
         "bu_03_services",
+        "bu_04_coffee",
+        "bu_04_coffee_pusat",
+        "bu_04_coffee_selatan",
         "--permissions",
         "read",
         "edit",
@@ -312,10 +316,14 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
     // 2. Verifikasi Ruang 1 (Monitoring Harian) pada semua 3 unit + Konsolidasi Grup via popover unit tunggal navbar atas
     const entitiesToCheck = ["bu_01_fnb", "bu_02_retail", "bu_03_services", "induk_group_01"];
     for (const ent of entitiesToCheck) {
-      await cdp.evalJS(`
+      const clickedScope = await cdp.evalJS(`
         document.getElementById("btn-unit-popover").click();
-        document.querySelector('[data-popover-scope="induk_group_01::${ent}"]').click();
+        const el = document.querySelector('[data-popover-scope="induk_group_01::${ent}"]');
+        if (!el) return { ok: false, avail: Array.from(document.querySelectorAll('[data-popover-scope]')).map(x => x.dataset.popoverScope) };
+        el.click();
+        return { ok: true };
       `);
+      assert.equal(clickedScope.ok, true, `Scope ${ent} tidak ditemukan di popover: ${JSON.stringify(clickedScope.avail)}`);
       await waitForText(cdp, "Operasional Utang, Piutang, dan Rekonsiliasi Bank");
       const monCheck = await cdp.evalJS(`
         const txt = document.querySelector("main").innerText;
@@ -338,7 +346,10 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
       document.querySelector('[data-popover-scope="induk_group_01::bu_01_fnb"]').click();
     `);
     await sleep(300);
-    await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
+    await cdp.evalJS(`
+      document.getElementById("btn-analyst-dropdown")?.click();
+      document.querySelector('#analyst-dropdown [data-ws="analyst"]')?.click();
+    `);
     await waitForSelector(cdp, "#ctx-period");
 
     // Cek adaptif Triwulanan -> Q1..Q4 2026 dan Tahunan -> FY 2026
@@ -363,17 +374,12 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
     `);
     await waitForSelector(cdp, "#btn-save-draft");
 
-    // Isi catatan kerja internal + 4 kandidat temuan (1 terpilih) untuk seluruh 5 laporan FAT
+    // Isi 4 kandidat temuan (1 terpilih) untuk seluruh 5 laporan FAT
     const fatTabs = ["Laba_Rugi", "Arus_Kas", "Proyeksi_Kas", "Neraca", "Pajak"];
     for (const tab of fatTabs) {
       await cdp.evalJS(`document.querySelector('[data-an-sub="${tab}"]').click();`);
       await waitForSelector(cdp, "#cand-topic-0");
       await cdp.evalJS(`
-        const notes = document.getElementById("inp-general-notes");
-        if (notes && !notes.value) {
-          notes.value = "Catatan penutupan buku bulanan E2E terverifikasi.";
-          notes.dispatchEvent(new Event("input"));
-        }
         for (let i = 0; i < 4; i++) {
           const evSel = document.getElementById("cand-ev-" + i);
           const firstValid = Array.from(evSel.options).find(o => o.value);
@@ -410,17 +416,19 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
     await waitForText(cdp, "revisi 1 tersimpan");
 
     await cdp.evalJS(`document.getElementById("btn-reload-work").click();`);
-    await waitForSelector(cdp, "#inp-general-notes");
+    await waitForSelector(cdp, "#cand-topic-0");
     await sleep(300);
-    const persistedNote = await cdp.evalJS(`return document.getElementById("inp-general-notes").value;`);
+    const persistedTopic = await cdp.evalJS(`return document.getElementById("cand-topic-0").value;`);
     assert.equal(
-      persistedNote,
-      "Catatan penutupan buku bulanan E2E terverifikasi.",
-      "Catatan draf wajib tersimpan dan dimuat kembali dari PostgreSQL",
+      persistedTopic,
+      "Tinjauan penutupan buku",
+      "Kandidat temuan draf wajib tersimpan dan dimuat kembali dari PostgreSQL",
     );
 
-    // Jalankan Simulasi What-If (tampil label Simulasi)
-    await cdp.evalJS(`document.querySelector('[data-an-sub="Simulasi"]').click();`);
+    // Jalankan Simulasi What-If di Anggaran & Prakiraan (tampil label Simulasi)
+    await cdp.evalJS(`document.querySelector('[data-ws="planning"]').click();`);
+    await waitForSelector(cdp, '[data-plan-subview="whatif"]');
+    await cdp.evalJS(`document.querySelector('[data-plan-subview="whatif"]').click();`);
     await waitForSelector(cdp, "#form-sim-unit");
     await cdp.evalJS(`
       document.getElementById("sim-harga").value = "5";
@@ -428,7 +436,12 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
     `);
     await waitForText(cdp, "Matriks Sensitivitas Laba Bersih");
 
-    // Simpan draf pasca simulasi lalu jalankan Pemeriksaan 6 Tie-Out (PDF Ya)
+    // Kembali ke Ruang Analis, simpan draf pasca simulasi, lalu jalankan Pemeriksaan 6 Tie-Out (PDF Ya)
+    await cdp.evalJS(`
+      document.getElementById("btn-analyst-dropdown")?.click();
+      document.querySelector('#analyst-dropdown [data-ws="analyst"]')?.click();
+    `);
+    await waitForSelector(cdp, "#btn-save-draft");
     await cdp.evalJS(`document.getElementById("btn-save-draft").click();`);
     await waitForText(cdp, "revisi 2 tersimpan");
 
@@ -525,8 +538,8 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
                  printText.includes("2. Laporan Laba Rugi") &&
                  printText.includes("3. Laporan Arus Kas") &&
                  printText.includes("4. Neraca") &&
-                 printText.includes("5. Proyeksi Kas") &&
-                 printText.includes("6. Laporan Pajak")
+                 printText.includes("5. Laporan Pajak") &&
+                 printText.includes("6. Proyeksi Kas")
       };
     `);
     assert.deepEqual(printCheck, {
@@ -537,16 +550,23 @@ test("E2E peramban nyata: FastAPI + PostgreSQL Docker + DuckDB 2026 (Monitoring,
       hasAll6: true,
     });
 
-    // 5. Verifikasi responsivitas ponsel 390x844 pada seluruh 3 ruang kerja (0 overflow)
+    // 5. Verifikasi responsivitas ponsel 390x844 pada seluruh ruang kerja (0 overflow)
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await sleep(200);
-    for (const ws of ["monitoring", "analyst", "reporting"]) {
-      await cdp.evalJS(`
-        const btns = Array.from(document.querySelectorAll('[data-ws="${ws}"]'));
-        const vis = btns.find((b) => b.offsetParent !== null);
-        if (vis) vis.click();
-      `);
-      await sleep(260);
+    for (const ws of ["monitoring", "planning", "analyst", "trends", "reporting"]) {
+      if (ws === "analyst" || ws === "trends") {
+        await cdp.evalJS(`
+          document.getElementById("btn-mob-analyst")?.click();
+          document.querySelector('#mobile-analyst-sheet [data-ws="${ws}"]')?.click();
+        `);
+      } else {
+        await cdp.evalJS(`
+          const btns = Array.from(document.querySelectorAll('[data-ws="${ws}"]'));
+          const vis = btns.find((b) => b.offsetParent !== null);
+          if (vis) vis.click();
+        `);
+      }
+      await sleep(280);
       const ovf = await cdp.evalJS(`return document.documentElement.scrollWidth - window.innerWidth;`);
       assert.ok(ovf <= 0, `Horizontal overflow ponsel 390px pada ${ws}: ${ovf}px`);
     }

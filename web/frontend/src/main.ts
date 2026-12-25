@@ -91,7 +91,7 @@ import { renderMonitoringView, syncMonitoringDrawerDom } from "./views/monitorin
 import { renderPlanningView, resolveFourScoredDrivers } from "./views/planning";
 import { populatePrintDocument, renderReportingView, type PrintMode } from "./views/reporting";
 import { renderTrendsView, syncTrendsDrawerDom, type TrendsHandlers } from "./views/trends";
-import { fmtCyclePeriodLabel, parseNumeric, snapPeriodForCycle } from "./utils/format";
+import { parseNumeric, snapPeriodForCycle } from "./utils/format";
 
 const rootEl = document.getElementById("app") as HTMLElement;
 const state = createInitialState();
@@ -106,17 +106,9 @@ let entityNotesReqSeq = 0;
 let trendsReqSeq = 0;
 let trendsDrillReqSeq = 0;
 let workspaceScopeKey: string | null = null;
-let assistantStepTimer: number | null = null;
 let assistantCloseTimer: number | null = null;
 let lastRenderedTab: WorkspaceTab | null = null;
 let lastAdminFocusId: string | null = null;
-
-function stopAssistantStepTimer(): void {
-  if (assistantStepTimer !== null) {
-    window.clearInterval(assistantStepTimer);
-    assistantStepTimer = null;
-  }
-}
 
 function stopAssistantCloseTimer(): void {
   if (assistantCloseTimer !== null) {
@@ -227,7 +219,6 @@ function handleChangeKpiSlots(scopeKey: string, nextKeys: string[] | null): void
 }
 
 function resetSessionState(): void {
-  stopAssistantStepTimer();
   stopAssistantCloseTimer();
   setAuthToken(null);
   clearWorkspaceCache();
@@ -1163,25 +1154,19 @@ function normalizeFourCandidates(raw: FindingCandidate[] | undefined): FindingCa
   return out;
 }
 
-function recordAssistantContextSwitch(): void {
-  const hasMessages = state.assistantThread.some((e) => e.kind === "message");
-  const nextKey = `${state.entityId}::${state.period}`;
-  if (!hasMessages) {
-    state.assistantLastContextKey = nextKey;
+function syncAssistantContextFromScope(): void {
+  const scope = activeScope(state);
+  if (!scope) {
+    state.assistantCycle = state.cycle;
+    state.assistantPeriod = state.period;
     return;
   }
-  if (state.assistantLastContextKey === nextKey) return;
-  const entityName = activeScope(state)?.entity_name ?? state.entityId;
-  const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
-  state.assistantThread.push({
-    kind: "context_switch",
-    id: `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    entity_name: entityName,
-    entity_id: state.entityId,
-    period_label: periodLabel,
-    timestamp: fmtClockShort(),
-  });
-  state.assistantLastContextKey = nextKey;
+  const allowed = allowedCyclesForScope(scope);
+  state.assistantCycle = allowed.includes(state.cycle) ? state.cycle : allowed[0];
+  state.assistantPeriod =
+    scope.periods.length > 0
+      ? snapPeriodForCycle(state.period, state.assistantCycle, scope.periods)
+      : state.period;
 }
 
 const shellHandlers: ShellHandlers = {
@@ -1199,6 +1184,7 @@ const shellHandlers: ShellHandlers = {
       state.companyId = firstScope.company_id;
       state.entityId = firstScope.entity_id;
       syncCycleAndPeriodForCurrentScope();
+      syncAssistantContextFromScope();
       state.activeTab = "monitoring";
       lastRenderedTab = null;
       setFeedback("ok", `Selamat datang, ${res.session.full_name}.`);
@@ -1226,6 +1212,7 @@ const shellHandlers: ShellHandlers = {
       state.companyId = firstScope.company_id;
       state.entityId = firstScope.entity_id;
       syncCycleAndPeriodForCurrentScope();
+      syncAssistantContextFromScope();
       state.activeTab = "monitoring";
       lastRenderedTab = null;
       setFeedback("info", `Masuk dalam Mode Demo (Baca Saja): ${res.session.full_name}.`);
@@ -1258,6 +1245,7 @@ const shellHandlers: ShellHandlers = {
         state.companyId = firstScope.company_id;
         state.entityId = firstScope.entity_id;
         syncCycleAndPeriodForCurrentScope();
+        syncAssistantContextFromScope();
       }
       state.activeTab = "monitoring";
       lastRenderedTab = null;
@@ -1330,6 +1318,7 @@ const shellHandlers: ShellHandlers = {
     state.trendsDrawerOpen = false;
     state.planCommitModalOpen = false;
     syncCycleAndPeriodForCurrentScope();
+    syncAssistantContextFromScope();
     state.monOverview = null;
     state.monPayables = null;
     state.trendsData = null;
@@ -1354,9 +1343,8 @@ const shellHandlers: ShellHandlers = {
     state.entityNotesError = null;
     state.assistantError = null;
     state.feedback = null;
-    recordAssistantContextSwitch();
     render();
-    syncAssistantDockDom(state);
+    syncAssistantDockDom(state, { scrollBottom: false });
     void loadNotifications();
     void loadPendingApprovals();
     void loadActiveTabData();
@@ -1378,7 +1366,6 @@ const shellHandlers: ShellHandlers = {
     state.trendsData = null;
     state.trendsFocusedIdx = null;
     state.trendsDrawerOpen = false;
-    recordAssistantContextSwitch();
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
@@ -1399,7 +1386,6 @@ const shellHandlers: ShellHandlers = {
     state.trendsData = null;
     state.trendsFocusedIdx = null;
     state.trendsDrawerOpen = false;
-    recordAssistantContextSwitch();
     render();
     if (state.activeTab === "trends") {
       void loadTrends();
@@ -1492,7 +1478,7 @@ const shellHandlers: ShellHandlers = {
       state.mobileSheetOpen = false;
       state.notifDrawerOpen = false;
       syncNotificationDrawerDom(false);
-      if (!syncAssistantDockDom(state)) {
+      if (!syncAssistantDockDom(state, { forceScrollBottom: true })) {
         render();
       }
       window.setTimeout(() => {
@@ -1504,17 +1490,45 @@ const shellHandlers: ShellHandlers = {
 
     state.assistantOpen = false;
     state.assistantClosing = true;
-    if (!syncAssistantDockDom(state)) {
+    if (!syncAssistantDockDom(state, { scrollBottom: false })) {
       state.assistantClosing = false;
       render();
     } else {
       assistantCloseTimer = window.setTimeout(() => {
         state.assistantClosing = false;
-        syncAssistantDockDom(state);
+        syncAssistantDockDom(state, { scrollBottom: false });
         assistantCloseTimer = null;
-      }, 200);
+      }, 220);
     }
     document.getElementById("assistant-launcher")?.focus();
+  },
+
+  onToggleAssistantExpand(expanded: boolean) {
+    state.assistantExpanded = expanded;
+    if (!syncAssistantDockDom(state, { scrollBottom: false })) {
+      render();
+    }
+  },
+
+  onToggleAssistantQuickPrompts(open: boolean) {
+    state.assistantQuickPromptsOpen = open;
+    if (!syncAssistantDockDom(state, { scrollBottom: false })) {
+      render();
+    }
+  },
+
+  onChangeAssistantCycle(cycle: Cycle) {
+    const scope = activeScope(state);
+    state.assistantCycle = cycle;
+    if (scope && scope.periods.length > 0) {
+      state.assistantPeriod = snapPeriodForCycle(state.assistantPeriod, cycle, scope.periods);
+    }
+    syncAssistantDockDom(state, { scrollBottom: false });
+  },
+
+  onChangeAssistantPeriod(period: string) {
+    state.assistantPeriod = period;
+    syncAssistantDockDom(state, { scrollBottom: false });
   },
 
   async onSendAssistantMessage(message: string) {
@@ -1524,10 +1538,9 @@ const shellHandlers: ShellHandlers = {
 
     const reqCompanyId = state.companyId;
     const reqEntityId = state.entityId;
-    const reqCycle = state.cycle;
-    const reqPeriod = state.period;
+    const reqCycle = state.assistantCycle;
+    const reqPeriod = state.assistantPeriod;
 
-    state.assistantLastContextKey = `${reqEntityId}::${reqPeriod}`;
     state.assistantThread.push({
       kind: "message",
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1538,23 +1551,10 @@ const shellHandlers: ShellHandlers = {
       period_id: reqPeriod,
     });
     state.assistantSending = true;
-    state.assistantStepIndex = 0;
     state.assistantError = null;
-    if (!syncAssistantDockDom(state)) {
+    if (!syncAssistantDockDom(state, { forceScrollBottom: true })) {
       render();
     }
-
-    stopAssistantStepTimer();
-    assistantStepTimer = window.setInterval(() => {
-      if (!state.assistantSending) {
-        stopAssistantStepTimer();
-        return;
-      }
-      if (state.assistantStepIndex < 2) {
-        state.assistantStepIndex += 1;
-        syncAssistantDockDom(state);
-      }
-    }, 900);
 
     try {
       const res = await api.sendAssistantChat({
@@ -1588,12 +1588,10 @@ const shellHandlers: ShellHandlers = {
       if (err instanceof ApiError && err.status === 429) {
         state.assistantError = err.detail || "Permintaan sebelumnya masih diproses. Mohon tunggu hingga jawaban selesai.";
       } else {
-        state.assistantError = err instanceof Error ? err.message : "Gagal memperoleh jawaban dari Asisten veriFAT.";
+        state.assistantError = err instanceof Error ? err.message : "Gagal memperoleh jawaban dari Fiannce.";
       }
     } finally {
-      stopAssistantStepTimer();
       state.assistantSending = false;
-      state.assistantStepIndex = 0;
       if (state.session) {
         if (!syncAssistantDockDom(state)) {
           render();
@@ -1646,26 +1644,6 @@ const shellHandlers: ShellHandlers = {
   },
 
   onDecideApproval: handleDecideApproval,
-
-  async onResetAssistantThread() {
-    if (state.assistantSending || !state.session) return;
-    try {
-      await api.resetAssistantThread();
-      state.assistantThread = [];
-      state.assistantExpandedCitationMsgId = null;
-      state.assistantError = null;
-      state.assistantLastContextKey = `${state.entityId}::${state.period}`;
-      if (!syncAssistantDockDom(state)) {
-        render();
-      }
-    } catch (err) {
-      if (handleAuthFailure(err)) return;
-      state.assistantError = err instanceof Error ? err.message : "Gagal memulai percakapan baru.";
-      if (!syncAssistantDockDom(state)) {
-        render();
-      }
-    }
-  },
 
   onToggleAssistantCitation(msgId: string) {
     state.assistantExpandedCitationMsgId =
@@ -2152,6 +2130,7 @@ const trendsHandlers: TrendsHandlers = {
   onAskFiannce(meta: TrendsDrawerMeta) {
     state.trendsDrawerOpen = false;
     syncTrendsDrawerDom(state, trendsHandlers);
+    syncAssistantContextFromScope();
     shellHandlers.onToggleAssistant(true);
     const prompt = `Jelaskan rincian dan penyebab perubahan untuk ${meta.title} (${meta.accountKey}) pada ${meta.subtitle}.`;
     void shellHandlers.onSendAssistantMessage(prompt);

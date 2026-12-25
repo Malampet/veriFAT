@@ -1253,12 +1253,9 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       if (pathname === "/api/v1/admin/llm-config/test" && req.method === "POST") {
         return reply(200, { ok: true, provider: body.provider || fx.adminLlm.provider, model_name: body.model_name || fx.adminLlm.model_name, latency_ms: 142, message: "Koneksi penyedia LLM terverifikasi dengan fallback deterministik siaga." });
       }
-      if (pathname === "/api/v1/assistant/thread/reset" && req.method === "POST") {
-        fx.assistantResetCalls = (fx.assistantResetCalls || 0) + 1;
-        return reply(200, { reset: true, channel: "web" });
-      }
       if (pathname === "/api/v1/assistant/chat" && req.method === "POST") {
         fx.assistantRequests = (fx.assistantRequests || 0) + 1;
+        fx.lastAssistantBody = body;
         const msg = String(body.message || "");
         if (msg.includes("__429__")) {
           return reply(429, { detail: "Permintaan sebelumnya masih diproses. Mohon tunggu hingga jawaban selesai." });
@@ -1581,6 +1578,173 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       }
       if (pathname.endsWith("/ar") && req.method === "GET") {
         return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", as_of: "2026-12-31", summary: { total_open_ar_idr: "0.00", total_overdue_ar_idr: "0.00", open_count: 0, buckets: [] }, invoices: [] });
+      }
+      if (pathname === "/api/v1/trends/earnings-supplement.xlsx" && req.method === "GET") {
+        res.writeHead(200, {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": 'attachment; filename="suplemen_tren.xlsx"',
+        });
+        res.end(Buffer.from("PK-mock-xlsx"));
+        return;
+      }
+      if (pathname === "/api/v1/trends/earnings-supplement" && req.method === "GET") {
+        fx.trendsRequests = (fx.trendsRequests || 0) + 1;
+        const entId = urlObj.searchParams.get("entity_id") || "unit_01";
+        const cycle = urlObj.searchParams.get("cycle") || "monthly";
+        const periodId = urlObj.searchParams.get("period_id") || "2026-12";
+        const rangeMonths = Number(urlObj.searchParams.get("range_months") || "6");
+        const metric = urlObj.searchParams.get("metric") || "revenue";
+        const bridgeMode = urlObj.searchParams.get("bridge_mode") || "span";
+        const metricLabels = { revenue: "Pendapatan Bersih", ebitda: "EBITDA", ebit: "Laba Usaha", ocf: "Arus Kas Operasi" };
+        const scale = metric === "revenue" ? 1 : metric === "ebitda" ? 0.25 : metric === "ebit" ? 0.19 : 0.16;
+        const labels = cycle === "quarterly"
+          ? ["Q1 2026", "Q2 2026", "Q3 2026", "Q4 2026"]
+          : cycle === "annual"
+            ? ["FY 2024", "FY 2025", "FY 2026"]
+            : rangeMonths === 12
+              ? ["Jan 26", "Feb 26", "Mar 26", "Apr 26", "Mei 26", "Jun 26", "Jul 26", "Agt 26", "Sep 26", "Okt 26", "Nov 26", "Des 26"]
+              : rangeMonths === 3
+                ? ["Okt 26", "Nov 26", "Des 26"]
+                : ["Jul 26", "Agt 26", "Sep 26", "Okt 26", "Nov 26", "Des 26"];
+        const pids = labels.map((_, idx) => `${periodId.slice(0, 4)}-${String(Math.min(12, idx + 1)).padStart(2, "0")}`);
+        const baseSeq = labels.map((_, idx) => Math.round((1250000000 + idx * 42000000) * scale));
+        const segA = baseSeq.map((v) => Math.round(v * 0.62));
+        const segB = baseSeq.map((v, i) => v - segA[i]);
+        const startVal = baseSeq[0] || 0;
+        const endVal = baseSeq[baseSeq.length - 1] || 0;
+        const deltaVal = endVal - startVal;
+        const f1 = Math.round(deltaVal * 0.55);
+        const f2 = Math.round(deltaVal * 0.3);
+        const f3 = deltaVal - f1 - f2;
+        const isBranch = entId === "unit_01_cabang_a";
+        return reply(200, {
+          company_id: urlObj.searchParams.get("company_id") || "induk_group_01",
+          entity_id: entId,
+          entity_name: isBranch ? "Cabang Kemang" : "Unit 01 Kuliner dan Restoran",
+          entity_level: isBranch ? "branch" : "unit",
+          reporting_scope: isBranch ? "pnl_cash_only" : "full_5_fat",
+          cycle,
+          period_id: periodId,
+          range_months: rangeMonths,
+          metric,
+          metric_label: metricLabels[metric] || "Pendapatan Bersih",
+          bridge_mode: bridgeMode,
+          source_sha256: "abc12345def67890",
+          tie_out: { passed_count: 6, total_count: 6, is_balanced: true, diff_idr: "0.00" },
+          period_labels: labels,
+          period_ids: pids,
+          totals_idr: baseSeq.map((v) => v.toFixed(2)),
+          span_change_idr: deltaVal.toFixed(2),
+          span_change_pct: startVal ? ((deltaVal / startVal) * 100).toFixed(2) : null,
+          segment_type_label: isBranch ? "Pos Akun" : "Cabang",
+          segments: [
+            {
+              key: "seg_a",
+              label: isBranch ? "Penjualan Gerai" : "Cabang Kemang",
+              tag: "Utama",
+              entity_id: entId,
+              drilldown_account_key: "GRP-4100",
+              values_idr: segA.map((v) => v.toFixed(2)),
+              share_latest_pct: "62.00",
+              overhead_ratio_pct: "14.20",
+              prior_change_pct: "4.10",
+              yoy_change_pct: null,
+              span_change_pct: "11.50",
+              is_elimination: false,
+            },
+            {
+              key: "seg_b",
+              label: isBranch ? "Katering Eksternal" : "Cabang Menteng",
+              tag: "Tumbuh",
+              entity_id: entId,
+              drilldown_account_key: "GRP-4100",
+              values_idr: segB.map((v) => v.toFixed(2)),
+              share_latest_pct: "38.00",
+              overhead_ratio_pct: "16.80",
+              prior_change_pct: "-1.20",
+              yoy_change_pct: "8.40",
+              span_change_pct: "6.20",
+              is_elimination: false,
+            },
+          ],
+          totals_row: {
+            label: "Total",
+            values_idr: baseSeq.map((v) => v.toFixed(2)),
+            overhead_ratio_pct: "15.19",
+            prior_change_pct: "2.05",
+            yoy_change_pct: "8.40",
+            span_change_pct: startVal ? ((deltaVal / startVal) * 100).toFixed(2) : null,
+          },
+          bridge: {
+            start_label: labels[0] || "Awal",
+            end_label: labels[labels.length - 1] || "Akhir",
+            start_idr: startVal.toFixed(2),
+            end_idr: endVal.toFixed(2),
+            net_delta_idr: deltaVal.toFixed(2),
+            tie_out_diff_idr: "0.00",
+            available: true,
+            unavailable_reason: null,
+            factors: [
+              { key: "vol", label: "Volume Transaksi", delta_idr: f1.toFixed(2), detail: "Peningkatan pesanan katering korporat.", entity_id: entId, drilldown_account_key: "GRP-4100", is_other: false },
+              { key: "price", label: "Harga dan Bauran", delta_idr: f2.toFixed(2), detail: "Peningkatan porsi menu margin tinggi.", entity_id: entId, drilldown_account_key: "GRP-4100", is_other: false },
+              { key: "other", label: "Lainnya", delta_idr: f3.toFixed(2), detail: "Penyesuaian pembulatan dan pos kecil.", entity_id: entId, drilldown_account_key: "GRP-4100", is_other: true },
+            ],
+          },
+          balance_3p: isBranch
+            ? { available: false, unavailable_reason: "Neraca 3 periode dikonsolidasikan pada Unit Induk karena cabang ini bercakupan Laba Rugi dan Kas.", labels: [], period_ids: [], rows: [] }
+            : {
+                available: true,
+                unavailable_reason: null,
+                labels: ["Okt 2026", "Nov 2026", "Des 2026"],
+                period_ids: ["2026-10", "2026-11", "2026-12"],
+                rows: [
+                  { code: "GRP-1110", label: "Kas dan Setara Kas", values_idr: ["620000000.00", "650000000.00", "685400000.00"], delta_3p_pct: "10.55", higher_better: true, is_total: false },
+                  { code: "GRP-1000", label: "Total Aset", values_idr: ["2410000000.00", "2450000000.00", "2520000000.00"], delta_3p_pct: "4.56", higher_better: true, is_total: true },
+                ],
+              },
+          liquidity_ratios: [
+            { key: "cash_runway", label: "Ketahanan Kas", subtitle: "Cakupan biaya operasional harian", value_display: "42 hari", status_label: "Aman", status_tone: "ok" },
+            { key: "current_ratio", label: "Rasio Lancar", subtitle: "Aset lancar dibanding liabilitas lancar", value_display: "2,15x", status_label: "Sehat", status_tone: "ok" },
+            { key: "ocf_to_ebitda", label: "Konversi Kas Operasi", subtitle: "OCF dibanding EBITDA", value_display: "0,78x", status_label: "Baik", status_tone: "blue" },
+            { key: "debt_to_equity", label: "Utang terhadap Ekuitas", subtitle: "Leverage neraca akhir periode", value_display: "0,34x", status_label: "Rendah", status_tone: "ok" },
+          ],
+          analyst_tables: fx.work.report.analyst_tables,
+        });
+      }
+      if (pathname.endsWith("/drilldown") && req.method === "GET") {
+        const accountKey = urlObj.searchParams.get("account_key") || "GRP-4100";
+        return reply(200, {
+          company_id: "induk_group_01",
+          entity_id: "unit_01",
+          cycle: "monthly",
+          period_id: "2026-12",
+          account_key: accountKey,
+          group_codes: [accountKey],
+          summary: {
+            ledger_actual_idr: "1480000000.00",
+            budget_idr: "1400000000.00",
+            variance_idr: "80000000.00",
+            reconciled: true,
+            reconciliation_diff_idr: "0.00",
+            line_count: 1,
+          },
+          variance_bridge: [
+            { label: "Efek Volume", amount_idr: "52000000.00" },
+            { label: "Efek Harga dan Bauran", amount_idr: "28000000.00" },
+          ],
+          lines: [
+            {
+              txn_date: "2026-12-20",
+              doc_ref: "JRN-2026-019",
+              description: "Penjualan katering korporat Desember",
+              counterparty: "PT Klien Nusantara",
+              amount_idr: "1480000000.00",
+              unit_volume: "1",
+              unit_price_idr: "1480000000.00",
+              source_type: "journal",
+            },
+          ],
+        });
       }
       if (pathname.endsWith("/bank-recon") && req.method === "GET") {
         return reply(200, { company_id: "induk_group_01", entity_id: "unit_01", summary: { book_cash_idr: "685400000.00", bank_balance_idr: null, variance_idr: null, total_lines: 0, matched_count: 0, unmatched_count: 0 }, lines: [] });
@@ -2183,9 +2347,54 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     assert.equal(commitDone, true, "Penetapan Anggaran Resmi 2027 wajib memperbarui penanda versi resmi");
     assert.ok(fx.idempotencyHeaders.length > idempBeforeCommit, "Penetapan Anggaran Resmi wajib mengirim header Idempotency-Key");
 
-    // Verify Ruang 3 (Analyst): kontrol Siklus bersegmen + opsi periode adaptif (Triwulanan -> Q1-Q4, Tahunan -> FY)
-    await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
-    await waitMs(400);
+    // Verifikasi header desktop tetap 4 tab operasional + Admin (0 teks baru)
+    const headerTabTexts = await cdp.evalJS(`
+      return Array.from(document.querySelectorAll("header.focus-nav .nav-tabs > .nav-tab, header.focus-nav .nav-tabs > .nav-tab-wrap > .nav-tab"))
+        .map((el) => el.textContent.replace(/\\u25be/g, "").trim());
+    `);
+    assert.deepEqual(
+      headerTabTexts,
+      ["Monitoring Harian", "Anggaran & Prakiraan", "Ruang Analis", "Laporan Resmi", "Admin"],
+      "Header desktop wajib tetap tepat 4 tab operasional + Admin tanpa teks baru",
+    );
+
+    const openAnalystMenuItem = async (targetWs) => {
+      await cdp.evalJS(`
+        const mobBtn = document.getElementById("btn-mob-analyst");
+        if (mobBtn && mobBtn.offsetParent !== null) {
+          mobBtn.click();
+          document.querySelector('#mobile-analyst-sheet [data-ws="${targetWs}"]')?.click();
+        } else {
+          document.getElementById("btn-analyst-dropdown")?.click();
+          document.querySelector('#analyst-dropdown [data-ws="${targetWs}"]')?.click();
+        }
+      `);
+      await waitMs(350);
+    };
+
+    // Uji Ruang 2: Simulasi What-If di Anggaran & Prakiraan (akses langsung sebelum membuka Ruang Analis)
+    fx.work = JSON.parse(JSON.stringify(fx.work));
+    await cdp.evalJS(`document.querySelector('[data-plan-subview="whatif"]')?.click();`);
+    await waitMs(350);
+    const whatifTabCheck = await cdp.evalJS(`
+      const tabs = Array.from(document.querySelectorAll("[data-plan-subview]")).map((b) => b.textContent.trim());
+      const hasForm = Boolean(document.getElementById("form-sim-unit"));
+      return { tabs, hasForm };
+    `);
+    assert.deepEqual(
+      whatifTabCheck,
+      { tabs: ["Anggaran (Budget)", "Prakiraan (Forecast)", "Simulasi What-If"], hasForm: true },
+      "Anggaran & Prakiraan wajib menyediakan 3 tab sejajar termasuk Simulasi What-If",
+    );
+    await cdp.evalJS(`document.querySelector('#form-sim-unit button[type="submit"]')?.click();`);
+    await waitMs(280);
+    const simOkFromPlan = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Simulasi") && document.querySelector("main").innerText.includes("Rp 1.628.000.000");`);
+    assert.equal(simOkFromPlan, true, "Simulasi What-If di Anggaran & Prakiraan harus menghitung dan menampilkan label Simulasi");
+    await cdp.evalJS(`document.querySelector('[data-plan-subview="forecast"]')?.click();`);
+    await waitMs(250);
+
+    // Verify Ruang 3 (Analyst) melalui dropdown Ruang Analis -> Kertas Kerja 5 FAT
+    await openAnalystMenuItem("analyst");
 
     const cycleAdaptCheck = await cdp.evalJS(`
       const noEntitySelect = document.getElementById("ctx-entity") === null;
@@ -2225,19 +2434,21 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const analystChecks = await cdp.evalJS(`
       const txt = document.querySelector("main").innerText;
       const noPdfInHeader = document.getElementById("btn-pdf-ya") === null && document.getElementById("btn-pdf-tidak") === null;
-      const hasCtxSummary = Boolean(document.getElementById("card-context-summary")) &&
-                            txt.includes("Terverifikasi SHA-256") &&
-                            document.querySelectorAll(".ctx-summary-item").length === 3;
+      const removedItemsGone =
+        document.getElementById("btn-investigate-anomaly") === null &&
+        document.getElementById("analyst-ctx-summary-slot") === null &&
+        document.getElementById("inp-general-notes") === null &&
+        document.querySelector('[data-an-sub="Analisis_Pendukung"]') === null &&
+        document.querySelector('[data-an-sub="Simulasi"]') === null;
       const hasFourCuration = txt.includes("Kurasi 4 Kandidat Temuan");
       const tabOrder = Array.from(document.querySelectorAll("[data-an-sub]")).map((el) => el.dataset.anSub);
-      const orderOk = tabOrder.indexOf("Pajak") > -1 && tabOrder.indexOf("Proyeksi_Kas") > tabOrder.indexOf("Pajak");
-      const ctxBtn = document.getElementById("btn-toggle-ctx-summary");
-      const ctxArrowOnly = Boolean(ctxBtn && ctxBtn.innerText.trim() === "" && ctxBtn.querySelector("svg"));
-      ctxBtn.click();
-      const collapsedOk = document.getElementById("card-context-summary").classList.contains("is-collapsed") &&
-                          ctxBtn.getAttribute("aria-expanded") === "false";
-      ctxBtn.click();
-      const reopenedOk = !document.getElementById("card-context-summary").classList.contains("is-collapsed");
+      const expectedOrder = ["Laba_Rugi", "Arus_Kas", "Neraca", "Pajak", "Proyeksi_Kas", "Pemeriksaan"];
+      const orderOk = JSON.stringify(tabOrder) === JSON.stringify(expectedOrder);
+      const coreKept =
+        Boolean(document.getElementById("btn-save-draft")) &&
+        Boolean(document.getElementById("btn-open-analyst-drawer")) &&
+        Boolean(document.getElementById("btn-reload-work")) &&
+        Boolean(document.getElementById("card-entity-notes")?.classList.contains("is-collapsed"));
       const hasRp0 = txt.includes("Rp 0");
       document.querySelector('[data-cmp="YoY"]').click();
       const hasNa = document.querySelector("main").innerText.includes("n.a.");
@@ -2256,77 +2467,51 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       const expenseOverBudgetRed = hppExtCells[2].classList.contains("vs-neg");
       const expenseSavingGreen = hppIcCells[2].classList.contains("vs-pos");
 
-      return { noPdfInHeader, hasCtxSummary, hasFourCuration, orderOk, ctxArrowOnly, collapsedOk, reopenedOk, hasRp0, hasNa, nonVersusClean, versusColored, expenseOverBudgetRed, expenseSavingGreen };
+      return { noPdfInHeader, removedItemsGone, hasFourCuration, orderOk, coreKept, hasRp0, hasNa, nonVersusClean, versusColored, expenseOverBudgetRed, expenseSavingGreen };
     `);
-    assert.deepEqual(analystChecks, { noPdfInHeader: true, hasCtxSummary: true, hasFourCuration: true, orderOk: true, ctxArrowOnly: true, collapsedOk: true, reopenedOk: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
+    assert.deepEqual(analystChecks, { noPdfInHeader: true, removedItemsGone: true, hasFourCuration: true, orderOk: true, coreKept: true, hasRp0: true, hasNa: true, nonVersusClean: true, versusColored: true, expenseOverBudgetRed: true, expenseSavingGreen: true });
 
-    // Uji Neraca memetakan kode GRP-1110/GRP-1000/GRP-2300 ke nama bahasa Indonesia dan label tab cukup "Neraca"
+    // Uji tab Neraca tetap ringkas (tanpa tabel neraca_3p ganda yang sudah pindah ke Tren Perubahan)
     await cdp.evalJS(`document.querySelector('[data-an-sub="Neraca"]').click();`);
     await waitMs(150);
-    const neraca3pLabelsOk = await cdp.evalJS(`
+    const neracaOnlyFatOk = await cdp.evalJS(`
       const tabLabel = document.querySelector('[data-an-sub="Neraca"]').innerText.trim();
-      const tbl = document.querySelector('table[aria-label="Neraca"]');
-      const headers = Array.from(tbl.querySelectorAll("tbody th")).map((el) => el.innerText.trim());
-      return tabLabel === "Neraca" &&
-             headers.includes("Kas dan Setara Kas") &&
-             headers.includes("Total Aset") &&
-             headers.includes("Total Liabilitas dan Ekuitas") &&
-             !headers.includes("GRP-1110") && !headers.includes("GRP-1000");
+      const dupTable = document.querySelector('table[aria-label="Neraca"]');
+      return tabLabel === "Neraca" && dupTable === null;
     `);
-    assert.equal(neraca3pLabelsOk, true, "Neraca wajib berlabel 'Neraca' dan memetakan GRP-1110..GRP-2300 ke nama bahasa Indonesia");
-    // Verifikasi tab Analisis Pendukung memformat Rp, hari, desimal Indonesia, dan label formal
-    await cdp.evalJS(`document.querySelector('[data-an-sub="Analisis_Pendukung"]').click();`);
-    await waitMs(150);
-    const apCheck = await cdp.evalJS(`
-      const txt = document.querySelector("main").innerText;
-      const wcRows = Array.from(document.querySelectorAll('table[aria-label="Modal kerja dan belanja modal"] tbody tr')).map((tr) => tr.innerText);
-      return {
-        hasIndonesianLabels: txt.includes("Pendapatan Bersih") && txt.includes("Tren Linier") && !txt.includes("net_revenue") && !txt.includes("linear_trend"),
-        hasFormattedRp: txt.includes("Rp 912.500.000") && txt.includes("Rp 9.250.000"),
-        hasFormattedDays: wcRows.some((r) => r.includes("5,4") && !r.includes("n.a.")),
-        hasFormattedR2: txt.includes("0,5565"),
-      };
-    `);
-    assert.deepEqual(
-      apCheck,
-      { hasIndonesianLabels: true, hasFormattedRp: true, hasFormattedDays: true, hasFormattedR2: true },
-      "Tab Analisis Pendukung wajib menampilkan label bahasa Indonesia dan format angka Rupiah/hari/R2 rapi",
-    );
+    assert.equal(neracaOnlyFatOk, true, "Tab Neraca di Ruang Analis tidak boleh lagi menduplikasi tabel Neraca 3 periode");
     await cdp.evalJS(`document.querySelector('[data-an-sub="Laba_Rugi"]').click();`);
-    await waitMs(280);
+    await waitMs(220);
 
     // Regresi Bug #1, #2, #3 & Non-Destruktif Periode Final (is_open=false)
     const bugFixesCheck = await cdp.evalJS(`
-      // Bug #1: pastikan aturan hover .seg-btn aktif tidak mengubah latar menjadi putih
       const activeSub = document.querySelector('[data-an-sub="Laba_Rugi"]');
       const activeSt = getComputedStyle(activeSub);
       const activeContrastOk = activeSt.color === "rgb(255, 255, 255)" && activeSt.backgroundColor !== "rgba(255, 255, 255, 0.72)" && activeSt.backgroundColor !== "rgb(255, 255, 255)";
       const noOpenBannerOnFinal = document.getElementById("analyst-open-period-banner") === null && document.getElementById("open-period-basis-wrap") === null;
 
-      // Bug #2: ganti ke FvA lalu klik Telusuri wajib membuka laci drilldown
       document.querySelector('[data-cmp="FvA"]').click();
       document.querySelector('[data-drilldown-key]')?.click();
       const ddAfterFva = Boolean(document.getElementById("drilldown-drawer")?.classList.contains("is-open"));
       document.getElementById("btn-close-drilldown")?.click();
 
-      // Bug #3: pindah ke Simulasi lalu kembali ke Laba Rugi, tombol Inspeksi wajib muncul lagi
-      document.querySelector('[data-an-sub="Simulasi"]').click();
-      const hiddenInSim = document.getElementById("btn-open-analyst-drawer")?.style.display === "none";
+      document.querySelector('[data-an-sub="Pemeriksaan"]').click();
+      const hiddenInChecks = document.getElementById("btn-open-analyst-drawer")?.style.display === "none";
       document.querySelector('[data-an-sub="Laba_Rugi"]').click();
       const visibleBackInLr = document.getElementById("btn-open-analyst-drawer")?.style.display === "";
       document.querySelector('[data-cmp="BvA"]').click();
-      return { activeContrastOk, noOpenBannerOnFinal, ddAfterFva, hiddenInSim, visibleBackInLr };
+      return { activeContrastOk, noOpenBannerOnFinal, ddAfterFva, hiddenInChecks, visibleBackInLr };
     `);
     assert.deepEqual(
       bugFixesCheck,
-      { activeContrastOk: true, noOpenBannerOnFinal: true, ddAfterFva: true, hiddenInSim: true, visibleBackInLr: true },
+      { activeContrastOk: true, noOpenBannerOnFinal: true, ddAfterFva: true, hiddenInChecks: true, visibleBackInLr: true },
       "Perbaikan Bug #1/#2/#3 dan tampilan non-destruktif periode final wajib lulus",
     );
 
     // Uji Mode Periode Belum Selesai (MTD is_open=true) di Ruang Analis & Laporan Resmi
     fx.openPeriodMock = true;
     await cdp.evalJS(`document.getElementById("btn-reload-work").click();`);
-    await waitMs(300);
+    await waitMs(350);
     const openPeriodAnalystCheck = await cdp.evalJS(`
       const bannerTxt = document.getElementById("analyst-open-period-banner")?.innerText || "";
       const hasBasisToggle = Boolean(document.getElementById("open-period-basis-wrap"));
@@ -2359,8 +2544,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       "Mode periode belum selesai di Laporan Resmi wajib menampilkan spanduk Pratinjau Sementara dan mengunci tombol Terbitkan",
     );
     fx.openPeriodMock = false;
-    await cdp.evalJS(`document.querySelector('[data-ws="analyst"]').click();`);
-    await waitMs(300);
+    await openAnalystMenuItem("analyst");
     await cdp.evalJS(`document.getElementById("btn-reload-work").click();`);
     await waitMs(300);
 
@@ -2388,31 +2572,21 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     // Conflict 409 test preserving operator input
     fx.conflictNextDraft = true;
     await cdp.evalJS(`
-      const ta = document.getElementById("inp-general-notes");
-      ta.value = "Catatan penting operator yang wajib dipertahankan.";
-      ta.dispatchEvent(new Event("input"));
+      const topic = document.getElementById("cand-topic-0");
+      topic.value = "Topik penting operator wajib bertahan";
+      topic.dispatchEvent(new Event("input"));
       document.getElementById("btn-save-draft").click();
     `);
     await waitMs(300);
     const conflictPreserved = await cdp.evalJS(`
       return document.body.innerText.includes("HTTP 409") &&
-        document.getElementById("inp-general-notes").value === "Catatan penting operator yang wajib dipertahankan.";
+        document.getElementById("cand-topic-0").value === "Topik penting operator wajib bertahan";
     `);
     assert.equal(conflictPreserved, true, "Konflik 409 wajib mempertahankan ketikan operator");
 
-    // Reload conflict and run Simulasi + Pemeriksaan
+    // Reload conflict and run Pemeriksaan 6 tie-out
     await cdp.evalJS(`document.getElementById("btn-reload-conflict").click();`);
     await waitMs(300);
-    await cdp.evalJS(`document.querySelector('[data-an-sub="Simulasi"]').click();`);
-    await waitMs(150);
-    await cdp.evalJS(`document.querySelector('#form-sim-unit button[type="submit"]').click();`);
-    await waitMs(250);
-    const simOk = await cdp.evalJS(`return document.querySelector("main").innerText.includes("Simulasi") && document.querySelector("main").innerText.includes("Rp 1.628.000.000");`);
-    assert.equal(simOk, true, "Simulasi What-If harus menampilkan hasil berlabel Simulasi");
-
-    // Simpan draf setelah simulasi, lalu jalankan pemeriksaan 6 tie-out + verifikasi kotak centang izin cetak PDF
-    await cdp.evalJS(`document.getElementById("btn-save-draft").click();`);
-    await waitMs(250);
     await cdp.evalJS(`document.querySelector('[data-an-sub="Pemeriksaan"]').click();`);
     await waitMs(150);
     const pdfChkExists = await cdp.evalJS(`return document.getElementById("chk-allow-pdf")?.checked === true;`);
@@ -2421,7 +2595,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await waitMs(250);
     assert.ok(fx.idempotencyHeaders.length >= 1 && Boolean(fx.idempotencyHeaders[0]), "Header Idempotency-Key wajib dikirim pada POST /runs");
 
-    // Verify Ruang 3 (Reporting) — ALL 6 CHAPTERS + Bab 1 bersih tanpa kartu Status Verifikasi + KPI GRP-NM & CP-END + Lazy Print
+    // Verify Ruang 3 (Reporting): ALL 6 CHAPTERS + Bab 1 bersih tanpa kartu Status Verifikasi + KPI GRP-NM & CP-END + Lazy Print
     await cdp.evalJS(`
       window.print = () => { window.__printCalled = (window.__printCalled || 0) + 1; };
       document.querySelector('[data-ws="reporting"]').click();
@@ -2471,7 +2645,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     await cdp.evalJS(`document.querySelector('[data-rep-ch="Neraca"]').click();`);
     await waitMs(150);
     const bab4Check = await cdp.evalJS(`
-      const tables = document.querySelectorAll("main table");
+      const tables = Array.from(document.querySelectorAll("main table")).filter((t) => !t.closest("#drilldown-drawer"));
       const txt = document.querySelector("main").innerText;
       return {
         tableCount: tables.length,
@@ -2789,7 +2963,8 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const branchUiCheck = await cdp.evalJS(`
       const switcherItems = Array.from(document.querySelectorAll("#unit-popover-menu .unit-opt"));
       const hasBranchClass = switcherItems.some((el) => el.classList.contains("is-branch"));
-      document.querySelector('[data-ws="analyst"]').click();
+      document.getElementById("btn-analyst-dropdown")?.click();
+      document.querySelector('#analyst-dropdown [data-ws="analyst"]')?.click();
       await new Promise((r) => setTimeout(r, 250));
       const hasScopeBadge = Boolean(document.getElementById("badge-scope-pnl-cash"));
       document.querySelector('[data-an-sub="Neraca"]').click();
@@ -3043,40 +3218,53 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     `);
     assert.equal(kdocDeletedOk, true, "Dokumen pengetahuan yang dihapus wajib hilang dari tabel");
 
-    // 3d. Uji Ruang Analis: Telusuri Anomali & Catatan Konteks Unit (Lapis 2)
-    await cdp.evalJS(`
-      const btns = Array.from(document.querySelectorAll('[data-ws="analyst"]'));
-      const vis = btns.find((b) => b.offsetParent !== null);
-      if (vis) vis.click();
-    `);
-    await waitMs(350);
-    await cdp.evalJS(`document.getElementById("btn-investigate-anomaly").click();`);
-    await waitMs(40);
-    const invLoadingCheck = await cdp.evalJS(`
+    // 3d. Uji Halaman Tren Perubahan (Opsi 3) + Ruang Analis (Catatan Konteks Unit Lapis 2)
+    await openAnalystMenuItem("trends");
+    const trendsMainCheck = await cdp.evalJS(`
+      const h1Txt = document.querySelector("h1")?.innerText || "";
+      const metrics = Array.from(document.querySelectorAll("[data-trends-metric]")).map((b) => b.textContent.trim());
+      const hasMix = Boolean(document.getElementById("trends-mix-svg"));
+      const hasBridge = ["span", "mom", "budget"].every((k) => Boolean(document.querySelector('[data-trends-bridge="' + k + '"]')));
       return {
-        disabled: document.getElementById("btn-investigate-anomaly")?.disabled === true,
-        busyCard: document.getElementById("card-investigation-result")?.getAttribute("aria-busy") === "true",
+        titleOk: h1Txt.includes("Tren Perubahan"),
+        metricsOk: JSON.stringify(metrics) === JSON.stringify(["Pendapatan Bersih", "EBITDA", "Laba Usaha", "Arus Kas Operasi"]),
+        hasMix,
+        hasBridge,
       };
     `);
-    assert.deepEqual(invLoadingCheck, { disabled: true, busyCard: true }, "Telusuri Anomali wajib menampilkan skeleton dan menonaktifkan klik ganda");
-    await waitMs(320);
-    const invResultCheck = await cdp.evalJS(`
-      const card = document.getElementById("card-investigation-result")?.innerText || "";
-      return {
-        hasBadge: card.includes("Teraudit Decimal"),
-        hasSummary: card.includes("beban operasional naik"),
-        hasToolChip: [
-          "Ringkasan 5 Laporan",
-          "Konteks Entitas",
-          "Kalkulator Metrik Decimal",
-        ].every((lbl) => card.includes(lbl)),
-      };
+    assert.deepEqual(trendsMainCheck, { titleOk: true, metricsOk: true, hasMix: true, hasBridge: true }, "Halaman Tren Perubahan Opsi 3 wajib menampilkan 4 metrik, grafik komposisi, dan 3 basis jembatan");
+    await cdp.evalJS(`document.querySelector('[data-trends-metric="ebitda"]')?.click();`);
+    await waitMs(220);
+    await cdp.evalJS(`document.querySelector('[data-trends-mix="pct"]')?.click();`);
+    await waitMs(120);
+    await cdp.evalJS(`document.querySelector('[data-trends-bridge="budget"]')?.click();`);
+    await waitMs(220);
+    await cdp.evalJS(`document.querySelector('[data-trends-supp="balance3p"]')?.click();`);
+    await waitMs(140);
+    const trendsB3pOk = await cdp.evalJS(`
+      const txt = document.querySelector("main").innerText;
+      return txt.includes("Kas dan Setara Kas") && txt.includes("Ketahanan Kas") && txt.includes("0,5565");
     `);
-    assert.deepEqual(invResultCheck, { hasBadge: true, hasSummary: true, hasToolChip: true }, "Hasil penelusuran anomali wajib menampilkan lencana Teraudit Decimal, ringkasan, dan daftar alat");
-    await cdp.evalJS(`document.getElementById("btn-close-investigation").click();`);
-    await waitMs(100);
-    const invClosed = await cdp.evalJS(`return document.getElementById("card-investigation-result") === null;`);
-    assert.equal(invClosed, true, "Tombol Tutup wajib menyembunyikan kartu hasil penelusuran anomali");
+    assert.equal(trendsB3pOk, true, "Tab Neraca 3 Periode pada Tren Perubahan wajib menampilkan neraca, 4 indikator likuiditas, dan tabel pendukung");
+    await cdp.evalJS(`document.querySelector('[data-trends-supp="segments"]')?.click();`);
+    await waitMs(120);
+    await cdp.evalJS(`document.querySelector('[data-trends-seg-idx="0"]')?.click();`);
+    await waitMs(240);
+    const trendsDrawerOk = await cdp.evalJS(`
+      const d = document.getElementById("trends-audit-drawer");
+      return Boolean(d?.classList.contains("is-open")) && Boolean(document.getElementById("btn-trends-ask-fiannce"));
+    `);
+    assert.equal(trendsDrawerOk, true, "Klik segmen di Tren Perubahan wajib membuka Laci Audit Rp 0 dengan tombol Tanya Fiannce");
+    await cdp.evalJS(`document.getElementById("btn-trends-ask-fiannce")?.click();`);
+    await waitMs(260);
+    const askFiannceOpened = await cdp.evalJS(`
+      return document.getElementById("assistant-panel")?.classList.contains("is-open") === true;
+    `);
+    assert.equal(askFiannceOpened, true, "Tombol Tanya Fiannce tentang Pos Ini wajib membuka Fiannce");
+    await cdp.evalJS(`document.getElementById("btn-assistant-close")?.click();`);
+    await waitMs(240);
+
+    await openAnalystMenuItem("analyst");
 
     // Catatan Konteks Unit (Lapis 2): buka, tambah, ubah, hapus
     await cdp.evalJS(`document.getElementById("btn-toggle-entity-notes").click();`);
@@ -3105,19 +3293,81 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const noteDeletedOk = await cdp.evalJS(`return document.getElementById("card-entity-notes")?.innerText.includes("terkendali pada minggu keempat") === false;`);
     assert.equal(noteDeletedOk, true, "Catatan Konteks Unit yang dihapus wajib hilang");
 
-    // 3e. Uji Kotak Obrolan Produksi Konsep 1 Obsidian Dock
+    // 3e. Uji Asisten Web Fiannce (logo bulat, sapaan awal, perbesar melayang, WA typing, Paket Direksi, pemilih internal, Ke Bawah)
     const reqsBeforeChat = fx.assistantRequests || 0;
+    const launcherCheck = await cdp.evalJS(`
+      const btn = document.getElementById("assistant-launcher");
+      return {
+        noText: (btn?.textContent || "").trim() === "",
+        ariaLabel: btn?.getAttribute("aria-label"),
+        hasSvg: Boolean(btn?.querySelector("svg")),
+      };
+    `);
+    assert.deepEqual(launcherCheck, { noText: true, ariaLabel: "Buka Fiannce", hasSvg: true }, "Peluncur Fiannce wajib bulat logo saja tanpa teks");
+
     await cdp.evalJS(`document.getElementById("assistant-launcher").click();`);
     await waitMs(120);
     const dockOpenCheck = await cdp.evalJS(`
       const p = document.getElementById("assistant-panel");
+      const txt = p?.innerText || "";
       return {
         open: p?.classList.contains("is-open") === true,
         ariaHidden: p?.getAttribute("aria-hidden"),
-        hasNoPrototype: !document.getElementById("assistant-dock-root")?.innerText.includes("PROTOTYPE"),
+        hasWelcome: txt.includes("Selamat datang di Fiannce"),
+        hasNoNewThreadBtn: document.getElementById("btn-assistant-new-thread") === null,
+        hasNoDivider: document.querySelectorAll(".assistant-context-divider").length === 0,
+        hasNoHint: document.querySelectorAll(".assistant-composer-hint").length === 0,
+        hasNoPrototype: !txt.includes("PROTOTYPE"),
       };
     `);
-    assert.deepEqual(dockOpenCheck, { open: true, ariaHidden: "false", hasNoPrototype: true }, "Panel Asisten Obsidian Dock wajib terbuka tanpa label PROTOTYPE");
+    assert.deepEqual(
+      dockOpenCheck,
+      { open: true, ariaHidden: "false", hasWelcome: true, hasNoNewThreadBtn: true, hasNoDivider: true, hasNoHint: true, hasNoPrototype: true },
+      "Panel Fiannce wajib menampilkan sapaan awal tanpa tombol Baru, divider lama, hint statis, atau PROTOTYPE",
+    );
+
+    // Uji mode perbesar melayang (#btn-assistant-expand) bukan sidebar
+    const expandCheck = await cdp.evalJS(`
+      const btn = document.getElementById("btn-assistant-expand");
+      const panel = document.getElementById("assistant-panel");
+      btn.click();
+      const expanded = panel.classList.contains("is-expanded") && btn.getAttribute("aria-pressed") === "true";
+      const posFixed = getComputedStyle(panel).position === "fixed";
+      btn.click();
+      const collapsed = !panel.classList.contains("is-expanded") && btn.getAttribute("aria-pressed") === "false";
+      return { expanded, posFixed, collapsed };
+    `);
+    assert.deepEqual(expandCheck, { expanded: true, posFixed: true, collapsed: true }, "Mode perbesar Fiannce wajib melayang (fixed) dan dapat dikecilkan kembali");
+
+    // Uji Pertanyaan Cepat (Paket Direksi) lipat: default terlipat, berisi tepat 3 butir baku, otomatis tertutup setelah diklik
+    const qpBefore = await cdp.evalJS(`
+      const t = document.getElementById("btn-assistant-qp-toggle");
+      const d = document.getElementById("assistant-qp-drawer");
+      const prompts = Array.from(document.querySelectorAll(".fd-qp-btn")).map((b) => b.dataset.assistantPrompt);
+      return { expanded: t?.getAttribute("aria-expanded"), drawerOpen: d?.classList.contains("is-open"), prompts };
+    `);
+    assert.deepEqual(
+      qpBefore,
+      {
+        expanded: "false",
+        drawerOpen: false,
+        prompts: ["Ringkas kondisi periode ini", "Penyimpangan terbesar vs anggaran", "Kecukupan kas 14 hari"],
+      },
+      "Pertanyaan Cepat (Paket Direksi) wajib default terlipat dan berisi tepat 3 pertanyaan baku",
+    );
+
+    // Uji pemilih siklus/periode internal tidak memicu reload halaman utama dan terkirim di payload chat
+    const trendsCountBeforePicker = fx.trendsRequests || 0;
+    await cdp.evalJS(`
+      const cycSel = document.getElementById("assistant-cycle");
+      cycSel.value = "quarterly";
+      cycSel.dispatchEvent(new Event("change"));
+      const perSel = document.getElementById("assistant-period");
+      perSel.value = "2026-09";
+      perSel.dispatchEvent(new Event("change"));
+    `);
+    await waitMs(120);
+    assert.equal(fx.trendsRequests || 0, trendsCountBeforePicker, "Mengubah siklus/periode di Fiannce tidak boleh memuat ulang halaman utama");
 
     // Uji Escape menutup panel & mengembalikan fokus ke launcher
     const escCloseOk = await cdp.evalJS(`
@@ -3127,13 +3377,14 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         focusedLauncher: document.activeElement?.id === "assistant-launcher",
       };
     `);
-    assert.deepEqual(escCloseOk, { closed: true, focusedLauncher: true }, "Tombol Escape wajib menutup panel asisten dan mengembalikan fokus ke tombol pemicu");
+    assert.deepEqual(escCloseOk, { closed: true, focusedLauncher: true }, "Tombol Escape wajib menutup panel Fiannce dan mengembalikan fokus ke peluncur");
     await waitMs(260);
 
-    // Uji pembatasan kirim saat proses (delayed response): klik & Enter kedua tetap menghasilkan tepat 1 fetch
+    // Uji indikator mengetik ala WhatsApp + penguncian kirim ganda + payload siklus/periode internal
     await cdp.evalJS(`document.getElementById("assistant-launcher").click();`);
     await waitMs(100);
     await cdp.evalJS(`
+      document.getElementById("btn-assistant-qp-toggle").click();
       const inp = document.getElementById("assistant-input");
       inp.value = "Uji __DELAY__ varians";
       document.getElementById("assistant-form").requestSubmit();
@@ -3142,40 +3393,30 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     const lockStateCheck = await cdp.evalJS(`
       const inp = document.getElementById("assistant-input");
       const btn = document.getElementById("assistant-send-btn");
-      const newThreadBtn = document.getElementById("btn-assistant-new-thread");
-      const chips = Array.from(document.querySelectorAll(".assistant-chip"));
-      const hint = document.getElementById("assistant-composer-hint")?.textContent || "";
-      // Coba kirim ulang lewat klik, submit, dan Enter saat sedang proses
+      const qpBtns = Array.from(document.querySelectorAll(".fd-qp-btn"));
+      const typingTxt = document.getElementById("assistant-typing-card")?.innerText || "";
+      const hasDots = document.querySelectorAll("#assistant-typing-card .typing-dots span").length === 3;
       inp.value = "Percobaan ganda";
       btn.click();
-      newThreadBtn?.click();
       document.getElementById("assistant-form").requestSubmit();
       inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      chips[0]?.click();
+      qpBtns[0]?.click();
       return {
         textareaDisabled: inp.disabled === true,
-        textareaBusy: inp.getAttribute("aria-busy") === "true",
         btnDisabled: btn.disabled === true,
-        btnLabel: btn.textContent?.trim(),
-        newThreadDisabled: newThreadBtn?.disabled === true,
-        allChipsDisabled: chips.length > 0 && chips.every((c) => c.disabled === true),
-        hintMatches: hint.includes("Jawaban sedang diproses"),
+        allQpDisabled: qpBtns.length === 3 && qpBtns.every((c) => c.disabled === true),
+        typingOk: typingTxt.includes("Fiannce sedang mengetik") && hasDots,
       };
     `);
     assert.deepEqual(
       lockStateCheck,
-      {
-        textareaDisabled: true,
-        textareaBusy: true,
-        btnDisabled: true,
-        btnLabel: "Memproses...",
-        newThreadDisabled: true,
-        allChipsDisabled: true,
-        hintMatches: true,
-      },
-      "Saat jawaban sedang diproses, input, tombol kirim, chip cepat, dan Percakapan Baru wajib dinonaktifkan dengan pesan status jelas",
+      { textareaDisabled: true, btnDisabled: true, allQpDisabled: true, typingOk: true },
+      "Saat Fiannce mengetik, input, tombol kirim, dan seluruh pertanyaan cepat wajib dikunci dengan gelembung mengetik WA",
     );
-    await waitMs(750);
+    await waitMs(760);
+    assert.equal(fx.lastAssistantBody?.cycle, "quarterly", "Payload chat wajib mengirim siklus internal Fiannce");
+    assert.equal(fx.lastAssistantBody?.period_id, "2026-09", "Payload chat wajib mengirim periode internal Fiannce");
+
     const afterDelayCheck = await cdp.evalJS(`
       const rootTxt = document.getElementById("assistant-messages")?.innerText || "";
       const inp = document.getElementById("assistant-input");
@@ -3204,20 +3445,22 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     assert.deepEqual(
       afterDelayCheck,
       { textareaEnabled: true, btnEnabled: true, hasVerifiedBadge: true, hasToolChip: true, hasCitationBtn: true, hasReply: true },
-      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal, lencana Bukti, dan chip 10 alat",
+      "Setelah selesai, kontrol wajib aktif kembali beserta lencana Teraudit Decimal, Bukti, dan chip 10 alat",
     );
 
-    // Uji klik lencana Bukti membuka dan menutup detail sitasi alat/entitas/periode/SHA-256
-    await cdp.evalJS(`document.querySelector("[data-citation-toggle]")?.click();`);
+    // Uji klik lencana Bukti membuka dan menutup detail sitasi alat/entitas/periode/SHA-256 pada pesan terbaru
+    await cdp.evalJS(`const btns = document.querySelectorAll("[data-citation-toggle]"); btns[btns.length - 1]?.click();`);
     await waitMs(120);
     const citationExpandedOk = await cdp.evalJS(`
-      const btn = document.querySelector("[data-citation-toggle]");
-      const panel = document.querySelector(".assistant-citation-panel");
+      const btns = document.querySelectorAll("[data-citation-toggle]");
+      const btn = btns[btns.length - 1];
+      const panels = document.querySelectorAll(".assistant-citation-panel");
+      const panel = panels[panels.length - 1];
       const txt = panel?.innerText || "";
       return {
         expanded: btn?.getAttribute("aria-expanded") === "true",
         hasTool: txt.includes("Bandingkan Antarunit") && txt.includes("Ringkasan 5 Laporan") && txt.includes("Pengetahuan Perusahaan"),
-        hasEntityPeriod: txt.includes("unit_01") && txt.includes("2026-12"),
+        hasEntityPeriod: txt.includes("unit_01") && txt.includes("2026-09"),
         hasSha: txt.includes("a1b2c3d4") && txt.includes("12345678"),
         hasLabel: txt.includes("Laba usaha Rp 282.400.000") && txt.includes("SOP Tutup Buku Bulanan"),
       };
@@ -3227,62 +3470,43 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       { expanded: true, hasTool: true, hasEntityPeriod: true, hasSha: true, hasLabel: true },
       "Klik lencana Bukti wajib membuka detail sitasi alat, entitas, periode, label, dan SHA-256",
     );
-    await cdp.evalJS(`document.querySelector("[data-citation-toggle]")?.click();`);
+    await cdp.evalJS(`const btns = document.querySelectorAll("[data-citation-toggle]"); btns[btns.length - 1]?.click();`);
     await waitMs(80);
-    const citationCollapsedOk = await cdp.evalJS(`return !document.querySelector(".assistant-citation-panel");`);
-    assert.equal(citationCollapsedOk, true, "Klik ulang lencana Bukti wajib menutup panel sitasi");
 
-    // Uji Pendekatan A: satu utas kontinu saat pindah unit (unit_01 -> unit_01_cabang_a)
-    await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01_cabang_a"]')?.click();`);
-    await waitMs(260);
-    const continuousThreadOk = await cdp.evalJS(`
-      const txt = document.getElementById("assistant-messages")?.innerText || "";
-      const ctxTxt = document.getElementById("assistant-context-bar")?.innerText || "";
-      return {
-        keptHistoryFromUnit1: txt.includes("Rp 282.400.000"),
-        hasSwitchDivider: txt.includes("Konteks layar beralih ke: Cabang Kemang"),
-        ctxShowsBranch: ctxTxt.includes("Cabang Kemang"),
-      };
-    `);
-    assert.deepEqual(
-      continuousThreadOk,
-      { keptHistoryFromUnit1: true, hasSwitchDivider: true, ctxShowsBranch: true },
-      "Pindah unit wajib mempertahankan riwayat percakapan dan menyisipkan pembatas Konteks layar beralih ke",
-    );
-
-    // Uji respons HTTP 429 tidak menghapus riwayat & kembali ke unit_01
-    await cdp.evalJS(`document.querySelector('[data-popover-scope="induk_group_01::unit_01"]')?.click();`);
+    // Uji klik Pertanyaan Cepat otomatis menutup drawer dan mengirim pesan
+    await cdp.evalJS(`document.querySelector('.fd-qp-btn[data-assistant-prompt="Kecukupan kas 14 hari"]')?.click();`);
     await waitMs(220);
+    const qpAutoCloseOk = await cdp.evalJS(`
+      return document.getElementById("btn-assistant-qp-toggle")?.getAttribute("aria-expanded") === "false" &&
+             !document.getElementById("assistant-qp-drawer")?.classList.contains("is-open");
+    `);
+    assert.equal(qpAutoCloseOk, true, "Mengklik pertanyaan cepat wajib otomatis melipat drawer kembali");
+
+    // Uji respons HTTP 429 tidak menghapus riwayat dan tombol Ke Bawah muncul saat menggulir ke atas
     await cdp.evalJS(`
       const inp = document.getElementById("assistant-input");
       inp.value = "Uji __429__";
       document.getElementById("assistant-form").requestSubmit();
     `);
     await waitMs(200);
-    const err429Check = await cdp.evalJS(`
-      const txt = document.getElementById("assistant-messages")?.innerText || "";
+    const err429AndScrollCheck = await cdp.evalJS(`
+      const msgs = document.getElementById("assistant-messages");
+      const txt = msgs?.innerText || "";
+      msgs.scrollTop = 0;
+      msgs.dispatchEvent(new Event("scroll"));
+      const btn = document.getElementById("btn-assistant-scroll-bottom");
+      const visibleWhenTop = btn?.classList.contains("is-visible") === true;
+      btn?.click();
       return {
         keptHistory: txt.includes("Rp 282.400.000"),
         hasFriendly429: txt.includes("Permintaan sebelumnya masih diproses"),
-      };
-    `);
-    assert.deepEqual(err429Check, { keptHistory: true, hasFriendly429: true }, "HTTP 429 wajib menampilkan pesan ramah tanpa menghapus riwayat percakapan");
-
-    // Uji tombol Percakapan Baru memanggil /assistant/thread/reset dan mengosongkan utas
-    await cdp.evalJS(`document.getElementById("btn-assistant-new-thread")?.click();`);
-    await waitMs(240);
-    const resetThreadCheck = await cdp.evalJS(`
-      const txt = document.getElementById("assistant-messages")?.innerText || "";
-      return {
-        clearedMessages: !txt.includes("Rp 282.400.000"),
-        clearedDividers: document.querySelectorAll(".assistant-context-divider").length === 0,
-        stillOpen: document.getElementById("assistant-panel")?.classList.contains("is-open") === true,
+        visibleWhenTop,
       };
     `);
     assert.deepEqual(
-      { ...resetThreadCheck, resetCalls: fx.assistantResetCalls || 0 },
-      { clearedMessages: true, clearedDividers: true, stillOpen: true, resetCalls: 1 },
-      "Tombol Percakapan Baru wajib memanggil /assistant/thread/reset dan mengosongkan seluruh utas",
+      err429AndScrollCheck,
+      { keptHistory: true, hasFriendly429: true, visibleWhenTop: true },
+      "HTTP 429 wajib mempertahankan riwayat dan tombol Ke Bawah muncul saat pengguna menggulir ke atas",
     );
 
     // Uji aturan cetak @media print menyembunyikan .assistant-dock-root
@@ -3461,11 +3685,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       { account: "KAS", party: "unit_01", source: "685400000.00", effective: "685400000.00", value: "686400000.00", reason: "Penyesuaian kas kecil", evidence: "BA-001" },
     ];
     fx.work.latest_runs = [{ id: "run-apr-01", revision: fx.work.revision, ready: true, pdf: true, issues: [] }];
-    await cdp.evalJS(`
-      const anBtn = Array.from(document.querySelectorAll('[data-ws="analyst"]')).find((b) => b.offsetParent !== null);
-      anBtn?.click();
-    `);
-    await waitMs(250);
+    await openAnalystMenuItem("analyst");
     await cdp.evalJS(`document.getElementById("btn-reload-work")?.click();`);
     await waitMs(300);
     await cdp.evalJS(`document.querySelector('[data-an-sub="Pemeriksaan"]')?.click();`);
@@ -3544,13 +3764,26 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
     for (const vp of viewports) {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile });
       await waitMs(150);
-      for (const tab of ["monitoring", "planning", "analyst", "reporting", "admin"]) {
-        await cdp.evalJS(`
-          const btns = Array.from(document.querySelectorAll('[data-ws="${tab}"]'));
-          const vis = btns.find((b) => b.offsetParent !== null);
-          if (vis) vis.click();
-        `);
-        await waitMs(220);
+      for (const tab of ["monitoring", "planning", "analyst", "trends", "reporting", "admin"]) {
+        if (tab === "analyst" || tab === "trends") {
+          await openAnalystMenuItem(tab);
+        } else {
+          await cdp.evalJS(`
+            const btns = Array.from(document.querySelectorAll('[data-ws="${tab}"]'));
+            const vis = btns.find((b) => b.offsetParent !== null);
+            if (vis) vis.click();
+          `);
+          await waitMs(220);
+        }
+        if (tab === "trends" && vp.mobile) {
+          const mobTrendsCheck = await cdp.evalJS(`
+            const hasCards = document.querySelectorAll(".trends-mob-seg-card").length > 0;
+            const bridgeRows = Array.from(document.querySelectorAll(".trends-mob-bridge-row"));
+            const bridgeTall = bridgeRows.length > 0 && bridgeRows.every((r) => r.getBoundingClientRect().height >= 51.5);
+            return { hasCards, bridgeTall };
+          `);
+          assert.deepEqual(mobTrendsCheck, { hasCards: true, bridgeTall: true }, "Tren Perubahan ponsel 390px wajib menampilkan kartu segmen dan daftar air terjun >= 52px");
+        }
         if (tab === "admin") {
           for (const sub of ["users", "llm", "alerts"]) {
             await cdp.evalJS(`document.querySelector('[data-admin-tab="${sub}"]')?.click();`);
@@ -3624,12 +3857,7 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
       await waitMs(120);
       if (vp.mobile) {
         // Pastikan strip sub-tab Ruang Analis di ponsel 390px tampil 1 baris geser horizontal (flex-wrap: nowrap)
-        await cdp.evalJS(`
-          const btns = Array.from(document.querySelectorAll('[data-ws="analyst"]'));
-          const vis = btns.find((b) => b.offsetParent !== null);
-          if (vis) vis.click();
-        `);
-        await waitMs(220);
+        await openAnalystMenuItem("analyst");
         const rail1Row = await cdp.evalJS(`
           const grp = document.querySelector(".seg-scroll-rail > .seg-group");
           const st = grp ? getComputedStyle(grp) : null;
@@ -3653,7 +3881,13 @@ test("uji peramban nyata 3 ukuran layar (1440, 768, 390): login, 3 ruang kerja, 
         `);
         assert.equal(sheetOk, true, "Menu Unit ponsel harus terbuka dan tertutup dengan Escape");
 
-        // Pastikan tombol pemicu dan panel Asisten Obsidian Dock aman di atas nav.mobile-bottom-bar pada 390x844
+        // Pastikan tombol pemicu dan panel Fiannce aman di atas nav.mobile-bottom-bar pada 390x844
+        const mobFabCheck = await cdp.evalJS(`
+          const navRect = document.querySelector("nav.mobile-bottom-bar")?.getBoundingClientRect();
+          const fabRect = document.getElementById("assistant-launcher")?.getBoundingClientRect();
+          return navRect && fabRect ? fabRect.bottom <= navRect.top + 1 : false;
+        `);
+        assert.equal(mobFabCheck, true, "Peluncur Fiannce pada ponsel 390x844 wajib aman di atas nav.mobile-bottom-bar");
         await cdp.evalJS(`document.getElementById("assistant-launcher")?.click();`);
         await waitMs(180);
         const mobDockCheck = await cdp.evalJS(`

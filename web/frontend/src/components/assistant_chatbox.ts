@@ -5,34 +5,73 @@ import type {
   AssistantCitationItem,
   AssistantMessageItem,
   AssistantThreadEntry,
+  Cycle,
 } from "../api/types";
 import type { AppState } from "../state";
-import { activeScope } from "../state";
-import { esc, fmtCycleLabel, fmtCyclePeriodLabel } from "../utils/format";
+import { activeScope, allowedCyclesForScope } from "../state";
+import { esc, fmtCycleLabel, periodOptionsForCycle } from "../utils/format";
 
 export interface AssistantHandlers {
   onToggleAssistant: (open: boolean) => void;
+  onToggleAssistantExpand: (expanded: boolean) => void;
+  onToggleAssistantQuickPrompts: (open: boolean) => void;
+  onChangeAssistantCycle: (cycle: Cycle) => void;
+  onChangeAssistantPeriod: (period: string) => void;
   onSendAssistantMessage: (message: string) => Promise<void>;
-  onResetAssistantThread: () => Promise<void>;
   onToggleAssistantCitation: (msgId: string) => void;
   onDecideApproval: (ticketCode: string, decision: ApprovalDecision, note: string) => Promise<void>;
 }
 
+const DEFAULT_ASSISTANT_PERIODS = [
+  "2026-12",
+  "2026-11",
+  "2026-10",
+  "2026-09",
+  "2026-08",
+  "2026-07",
+  "2026-06",
+  "2026-05",
+  "2026-04",
+  "2026-03",
+  "2026-02",
+  "2026-01",
+];
+
+const FIANCE_MONOGRAM_SVG = `<svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+  <rect x="6" y="5" width="20" height="4.4" rx="2.2" fill="#FFFFFF"/>
+  <rect x="6" y="13.5" width="14.5" height="4.4" rx="2.2" fill="#C7D5FE"/>
+  <rect x="6" y="5" width="4.6" height="22" rx="2.3" fill="#FFFFFF"/>
+  <circle cx="23.5" cy="23.5" r="3.4" fill="#86EFAC"/>
+</svg>`;
+
+const EXPAND_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <polyline points="15 3 21 3 21 9"></polyline>
+  <polyline points="9 21 3 21 3 15"></polyline>
+  <line x1="21" y1="3" x2="14" y2="10"></line>
+  <line x1="3" y1="21" x2="10" y2="14"></line>
+</svg>`;
+
+const COLLAPSE_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <polyline points="4 14 10 14 10 20"></polyline>
+  <polyline points="20 10 14 10 14 4"></polyline>
+  <line x1="14" y1="10" x2="21" y2="3"></line>
+  <line x1="3" y1="21" x2="10" y2="14"></line>
+</svg>`;
+
+const CLOSE_ICON_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <line x1="18" y1="6" x2="6" y2="18"></line>
+  <line x1="6" y1="6" x2="18" y2="18"></line>
+</svg>`;
+
+const QUICK_PROMPTS: ReadonlyArray<string> = [
+  "Ringkas kondisi periode ini",
+  "Penyimpangan terbesar vs anggaran",
+  "Kecukupan kas 14 hari",
+];
+
 function approvalActionLabel(actionType: ApprovalActionType): string {
   return actionType === "publish_report" ? "Penerbitan Laporan Resmi" : "Pengesahan Koreksi";
 }
-
-export const ASSISTANT_LOADING_STEPS = [
-  "Membaca laporan Decimal",
-  "Mengecek varians dan catatan unit",
-  "Memverifikasi audit angka",
-];
-
-const QUICK_PROMPTS = [
-  { label: "Ringkas varians BvA", text: "Ringkas varians BvA laba usaha pada periode aktif." },
-  { label: "Cek lantai kas 14 hari", text: "Periksa status kas likuid dan batas aman kas 14 hari unit ini." },
-  { label: "Delta beban terbesar", text: "Sebutkan pos beban dengan selisih terbesar terhadap anggaran." },
-];
 
 export const TOOL_LABELS: Record<string, string> = {
   get_financial_statement_summary: "Ringkasan 5 Laporan",
@@ -53,6 +92,44 @@ function toolLabel(raw: string): string {
 
 function renderMultilineSafe(text: string): string {
   return esc(text).replace(/\n/g, "<br>");
+}
+
+function isNearBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+}
+
+function renderContextPickersInnerHtml(state: AppState): {
+  entityName: string;
+  cycleOptionsHtml: string;
+  periodOptionsHtml: string;
+} {
+  const scope = activeScope(state);
+  const entityName = scope?.entity_name ?? state.entityId;
+  const cycles = allowedCyclesForScope(scope);
+  const effectiveCycle = cycles.includes(state.assistantCycle) ? state.assistantCycle : cycles[0];
+  const availablePeriods =
+    scope && scope.periods.length > 0 ? scope.periods : DEFAULT_ASSISTANT_PERIODS;
+  const periodOptions = periodOptionsForCycle(availablePeriods, effectiveCycle);
+  const hasActivePeriod = periodOptions.some((o) => o.value === state.assistantPeriod);
+  const periodOptionsHtml = (
+    hasActivePeriod || !state.assistantPeriod
+      ? periodOptions
+      : [{ value: state.assistantPeriod, label: state.assistantPeriod }, ...periodOptions]
+  )
+    .map(
+      (opt) =>
+        `<option value="${esc(opt.value)}" ${opt.value === state.assistantPeriod ? "selected" : ""}>${esc(opt.label)}</option>`,
+    )
+    .join("");
+
+  const cycleOptionsHtml = cycles
+    .map(
+      (c) =>
+        `<option value="${esc(c)}" ${c === effectiveCycle ? "selected" : ""}>${esc(fmtCycleLabel(c))}</option>`,
+    )
+    .join("");
+
+  return { entityName, cycleOptionsHtml, periodOptionsHtml };
 }
 
 function renderCitationsHtml(
@@ -132,7 +209,7 @@ function renderMessageRowHtml(msg: AssistantMessageItem, citationExpanded: boole
     <div class="assistant-msg is-bot">
       <div class="assistant-bubble">
         <div class="assistant-bot-head">
-          <span class="assistant-sender">Asisten veriFAT</span>
+          <span class="assistant-sender">Fiannce</span>
           ${verifiedBadge}
         </div>
         <div class="assistant-msg-copy tabular">${renderMultilineSafe(msg.text)}</div>
@@ -145,33 +222,12 @@ function renderMessageRowHtml(msg: AssistantMessageItem, citationExpanded: boole
   `;
 }
 
-function renderLoadingStepTrackerHtml(activeIndex: number): string {
-  const checkSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
-  const rows = ASSISTANT_LOADING_STEPS.map((label, idx) => {
-    const isDone = idx < activeIndex;
-    const isActive = idx === activeIndex;
-    const cls = isDone ? "is-done" : isActive ? "is-active" : "";
-    const mark = isDone ? checkSvg : String(idx + 1);
-    return `
-      <div class="assistant-step-item ${cls}" data-ast-step="${idx}">
-        <span class="assistant-step-mark" aria-hidden="true">${mark}</span>
-        <span>${idx + 1}. ${esc(label)}</span>
-      </div>
-    `;
-  }).join("");
-
+function renderTypingBubbleHtml(): string {
   return `
-    <div class="assistant-msg is-bot" id="assistant-loading-card" role="status" aria-live="polite">
-      <div class="assistant-bubble assistant-loading-bubble">
-        <div class="assistant-bot-head">
-          <span class="assistant-sender">Memproses Jawaban</span>
-        </div>
-        <div class="assistant-step-tracker">${rows}</div>
-        <div class="assistant-skel-stack" aria-hidden="true">
-          <div class="skel-dark-line w-85"></div>
-          <div class="skel-dark-line w-65"></div>
-          <div class="skel-dark-line h-block"></div>
-        </div>
+    <div class="assistant-msg is-bot" id="assistant-typing-card" role="status" aria-live="polite">
+      <div class="assistant-typing-bubble">
+        <span>Fiannce sedang mengetik</span>
+        <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
       </div>
     </div>
   `;
@@ -233,37 +289,20 @@ function renderApprovalStripHtml(state: AppState): string {
   `;
 }
 
-function renderThreadEntryHtml(entry: AssistantThreadEntry, expandedCitationMsgId: string | null): string {
-  if (entry.kind === "context_switch") {
-    return `
-      <div class="assistant-context-divider" role="separator" data-ctx-switch="${esc(entry.id)}">
-        <span>Konteks layar beralih ke: <strong>${esc(entry.entity_name)}</strong> | <span class="tabular">${esc(entry.period_label)}</span></span>
-      </div>
-    `;
-  }
-  return renderMessageRowHtml(entry, expandedCitationMsgId === entry.id);
-}
-
 function renderMessagesInnerHtml(state: AppState): string {
-  const entityName = activeScope(state)?.entity_name ?? state.entityId;
-  const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
-
   const welcomeHtml = `
-    <div class="assistant-msg is-bot assistant-welcome">
-      <div class="assistant-bubble">
-        <div class="assistant-bot-head">
-          <span class="assistant-sender">Asisten veriFAT</span>
-          <span class="assistant-context-pill">Konteks Aktif</span>
-        </div>
-        <p class="assistant-msg-copy">Tanyakan varians anggaran, posisi kas likuid, tagihan jatuh tempo, atau catatan konteks untuk <strong>${esc(entityName)}</strong> pada periode <strong>${esc(periodLabel)}</strong>.</p>
-      </div>
+    <div class="assistant-welcome-card">
+      <strong>Selamat datang di Fiannce</strong>
+      <p>Saya siap membantu membedah tren kinerja, penyimpangan anggaran, dan kecukupan kas berdasarkan data teraudit pada layar aktif Anda.</p>
     </div>
   `;
 
   const msgsHtml = state.assistantThread
-    .map((entry) => renderThreadEntryHtml(entry, state.assistantExpandedCitationMsgId))
+    .map((entry: AssistantThreadEntry) =>
+      renderMessageRowHtml(entry, state.assistantExpandedCitationMsgId === entry.id),
+    )
     .join("");
-  const loadingHtml = state.assistantSending ? renderLoadingStepTrackerHtml(state.assistantStepIndex) : "";
+  const loadingHtml = state.assistantSending ? renderTypingBubbleHtml() : "";
   const errHtml = state.assistantError
     ? `<div class="assistant-error-box" role="alert">${esc(state.assistantError)}</div>`
     : "";
@@ -274,23 +313,21 @@ function renderMessagesInnerHtml(state: AppState): string {
 export function renderAssistantDockHtml(state: AppState): string {
   if (!state.session) return "";
 
-  const scope = activeScope(state);
-  const entityName = scope?.entity_name ?? state.entityId;
-  const cycleLabel = fmtCycleLabel(state.cycle);
-  const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
   const isOpen = state.assistantOpen;
   const isClosing = state.assistantClosing;
+  const isExpanded = state.assistantExpanded;
+  const isQpOpen = state.assistantQuickPromptsOpen;
   const isSending = state.assistantSending;
 
-  const panelClass = isOpen
-    ? "assistant-panel is-open"
-    : isClosing
-      ? "assistant-panel is-closing"
-      : "assistant-panel";
+  const { entityName, cycleOptionsHtml, periodOptionsHtml } = renderContextPickersInnerHtml(state);
 
-  const hintText = isSending
-    ? "Jawaban sedang diproses. Pengiriman pesan berikutnya dibuka setelah selesai."
-    : "Enter untuk kirim, Shift+Enter baris baru, Escape untuk menutup.";
+  const panelClasses = ["assistant-panel"];
+  if (isOpen) panelClasses.push("is-open");
+  else if (isClosing) panelClasses.push("is-closing");
+  if (isExpanded) panelClasses.push("is-expanded");
+
+  const expandLabel = isExpanded ? "Kecilkan panel Fiannce" : "Perbesar panel Fiannce";
+  const expandTitle = isExpanded ? "Kecilkan panel" : "Perbesar panel";
 
   return `
     <div class="assistant-dock-root no-print" id="assistant-dock-root">
@@ -298,91 +335,107 @@ export function renderAssistantDockHtml(state: AppState): string {
         type="button"
         class="assistant-launcher ${isOpen ? "is-hidden" : ""}"
         id="assistant-launcher"
+        data-tooltip="Fiannce"
         aria-expanded="${isOpen}"
         aria-controls="assistant-panel"
-        aria-label="Buka Asisten veriFAT"
-      >
-        <span class="assistant-launcher-icon" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-          </svg>
-        </span>
-        <span>Asisten veriFAT</span>
-      </button>
+        aria-label="Buka Fiannce"
+      >${FIANCE_MONOGRAM_SVG}</button>
 
       <aside
-        class="${panelClass}"
+        class="${panelClasses.join(" ")}"
         id="assistant-panel"
         role="dialog"
         aria-modal="false"
         aria-labelledby="assistant-title"
         aria-hidden="${!isOpen}"
       >
-        <div class="assistant-header assistant-stagger-1">
+        <div class="assistant-header">
           <div class="assistant-head-left">
-            <div class="assistant-avatar" aria-hidden="true">vF</div>
+            <div class="assistant-avatar" aria-hidden="true">${FIANCE_MONOGRAM_SVG}</div>
             <div class="assistant-title-wrap">
-              <h2 class="assistant-title" id="assistant-title">Asisten veriFAT</h2>
-              <p class="assistant-subtitle" id="assistant-subtitle">Analisis teraudit untuk unit aktif</p>
+              <h2 class="assistant-title" id="assistant-title">Fiannce</h2>
+              <p class="assistant-subtitle" id="assistant-subtitle">Asisten Analis Keuangan veriFAT</p>
             </div>
           </div>
           <div class="assistant-head-actions">
             <button
               type="button"
-              class="assistant-new-thread-btn"
-              id="btn-assistant-new-thread"
-              aria-label="Mulai percakapan baru"
-              ${isSending ? 'disabled aria-busy="true"' : ""}
-            >Percakapan Baru</button>
+              class="assistant-icon-btn"
+              id="btn-assistant-expand"
+              title="${expandTitle}"
+              aria-label="${expandLabel}"
+              aria-pressed="${isExpanded}"
+            >${isExpanded ? COLLAPSE_ICON_SVG : EXPAND_ICON_SVG}</button>
             <button
               type="button"
-              class="assistant-close-btn"
+              class="assistant-icon-btn"
               id="btn-assistant-close"
-              aria-label="Tutup panel asisten"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
+              title="Tutup Fiannce"
+              aria-label="Tutup panel Fiannce"
+            >${CLOSE_ICON_SVG}</button>
           </div>
         </div>
 
-        <div class="assistant-context-bar assistant-stagger-2" id="assistant-context-bar" aria-label="Konteks laporan aktif">
-          <span class="assistant-ctx-chip">${esc(entityName)}</span>
-          <span class="assistant-ctx-chip">${esc(cycleLabel)}</span>
-          <span class="assistant-ctx-chip tabular">${esc(periodLabel)}</span>
+        <div class="assistant-context-bar" id="assistant-context-bar" aria-label="Konteks pertanyaan Fiannce">
+          <span class="assistant-ctx-scope" id="assistant-ctx-scope" title="${esc(entityName)}">${esc(entityName)}</span>
+          <div class="assistant-ctx-pickers">
+            <select id="assistant-cycle" aria-label="Siklus pertanyaan Fiannce">${cycleOptionsHtml}</select>
+            <select id="assistant-period" aria-label="Periode pertanyaan Fiannce">${periodOptionsHtml}</select>
+          </div>
         </div>
 
         <div class="assistant-approval-slot" id="assistant-approval-slot">${renderApprovalStripHtml(state)}</div>
 
-        <div
-          class="assistant-messages assistant-stagger-3"
-          id="assistant-messages"
-          role="log"
-          aria-live="polite"
-          aria-label="Riwayat percakapan asisten"
-        >
-          ${renderMessagesInnerHtml(state)}
+        <div class="assistant-messages-wrap">
+          <div
+            class="assistant-messages"
+            id="assistant-messages"
+            role="log"
+            aria-live="polite"
+            aria-label="Riwayat percakapan Fiannce"
+          >
+            ${renderMessagesInnerHtml(state)}
+          </div>
+          <button
+            type="button"
+            class="assistant-scroll-bottom-btn"
+            id="btn-assistant-scroll-bottom"
+            aria-label="Gulir ke pesan terbaru"
+          >Ke Bawah</button>
         </div>
 
-        <div class="assistant-quick-chips assistant-stagger-4" aria-label="Pertanyaan cepat">
-          ${QUICK_PROMPTS.map(
-            (q) =>
-              `<button type="button" class="assistant-chip" data-assistant-prompt="${esc(q.text)}" ${isSending ? 'disabled aria-busy="true"' : ""}>${esc(q.label)}</button>`,
-          ).join("")}
+        <div class="fd-qp-wrap">
+          <button
+            type="button"
+            class="fd-qp-toggle"
+            id="btn-assistant-qp-toggle"
+            aria-expanded="${isQpOpen}"
+            aria-controls="assistant-qp-drawer"
+          >
+            <span>Pertanyaan Cepat (Paket Direksi)</span>
+            <span class="fd-qp-caret" aria-hidden="true">&#9662;</span>
+          </button>
+          <div class="fd-qp-drawer ${isQpOpen ? "is-open" : ""}" id="assistant-qp-drawer" aria-hidden="${!isQpOpen}">
+            <div class="fd-qp-inner">
+              <div class="fd-qp-list">
+                ${QUICK_PROMPTS.map(
+                  (prompt, idx) =>
+                    `<button type="button" class="fd-qp-btn" data-assistant-prompt="${esc(prompt)}" ${isSending ? 'disabled aria-busy="true"' : ""}>${idx + 1}. ${esc(prompt)}</button>`,
+                ).join("")}
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="assistant-composer assistant-stagger-4">
+        <div class="assistant-composer">
           <form class="assistant-composer-form" id="assistant-form" novalidate>
-            <label for="assistant-input" class="sr-only">Tulis pertanyaan keuangan</label>
+            <label for="assistant-input" class="sr-only">Tulis pertanyaan keuangan untuk Fiannce</label>
             <textarea
               id="assistant-input"
               class="assistant-input"
               rows="1"
               maxlength="1000"
-              placeholder="Tanyakan varians, kas, atau akun..."
-              aria-describedby="assistant-composer-hint"
+              placeholder="Tanyakan tren, segmen, atau selisih periode..."
               ${isSending ? 'disabled aria-busy="true"' : ""}
             ></textarea>
             <button
@@ -393,7 +446,6 @@ export function renderAssistantDockHtml(state: AppState): string {
               ${isSending ? 'disabled aria-busy="true"' : ""}
             >${isSending ? "Memproses..." : "Kirim"}</button>
           </form>
-          <p class="assistant-composer-hint ${isSending ? "is-busy" : ""}" id="assistant-composer-hint" role="status" aria-live="polite">${esc(hintText)}</p>
         </div>
       </aside>
     </div>
@@ -402,21 +454,27 @@ export function renderAssistantDockHtml(state: AppState): string {
 
 export function syncAssistantDockDom(
   state: AppState,
-  options?: { scrollBottom?: boolean },
+  options?: { scrollBottom?: boolean; forceScrollBottom?: boolean },
 ): boolean {
   const root = document.getElementById("assistant-dock-root");
   const launcher = document.getElementById("assistant-launcher") as HTMLButtonElement | null;
   const panel = document.getElementById("assistant-panel") as HTMLElement | null;
-  const ctxBar = document.getElementById("assistant-context-bar");
+  const expandBtn = document.getElementById("btn-assistant-expand") as HTMLButtonElement | null;
+  const scopeLabel = document.getElementById("assistant-ctx-scope");
+  const cycleSel = document.getElementById("assistant-cycle") as HTMLSelectElement | null;
+  const periodSel = document.getElementById("assistant-period") as HTMLSelectElement | null;
   const msgs = document.getElementById("assistant-messages");
+  const scrollBtn = document.getElementById("btn-assistant-scroll-bottom") as HTMLButtonElement | null;
+  const qpToggle = document.getElementById("btn-assistant-qp-toggle") as HTMLButtonElement | null;
+  const qpDrawer = document.getElementById("assistant-qp-drawer");
   const input = document.getElementById("assistant-input") as HTMLTextAreaElement | null;
   const sendBtn = document.getElementById("assistant-send-btn") as HTMLButtonElement | null;
-  const newThreadBtn = document.getElementById("btn-assistant-new-thread") as HTMLButtonElement | null;
-  const hint = document.getElementById("assistant-composer-hint");
-  if (!root || !launcher || !panel || !msgs || !input || !sendBtn || !hint) return false;
+  if (!root || !launcher || !panel || !msgs || !input || !sendBtn) return false;
 
   const isOpen = state.assistantOpen;
   const isClosing = state.assistantClosing;
+  const isExpanded = state.assistantExpanded;
+  const isQpOpen = state.assistantQuickPromptsOpen;
   const isSending = state.assistantSending;
 
   launcher.classList.toggle("is-hidden", isOpen);
@@ -424,18 +482,26 @@ export function syncAssistantDockDom(
 
   panel.classList.toggle("is-open", isOpen);
   panel.classList.toggle("is-closing", !isOpen && isClosing);
+  panel.classList.toggle("is-expanded", isExpanded);
   panel.setAttribute("aria-hidden", String(!isOpen));
 
-  if (ctxBar) {
-    const scope = activeScope(state);
-    const entityName = scope?.entity_name ?? state.entityId;
-    const cycleLabel = fmtCycleLabel(state.cycle);
-    const periodLabel = fmtCyclePeriodLabel(state.period, state.cycle);
-    ctxBar.innerHTML = `
-      <span class="assistant-ctx-chip">${esc(entityName)}</span>
-      <span class="assistant-ctx-chip">${esc(cycleLabel)}</span>
-      <span class="assistant-ctx-chip tabular">${esc(periodLabel)}</span>
-    `;
+  if (expandBtn) {
+    expandBtn.innerHTML = isExpanded ? COLLAPSE_ICON_SVG : EXPAND_ICON_SVG;
+    expandBtn.setAttribute("aria-pressed", String(isExpanded));
+    expandBtn.setAttribute("aria-label", isExpanded ? "Kecilkan panel Fiannce" : "Perbesar panel Fiannce");
+    expandBtn.setAttribute("title", isExpanded ? "Kecilkan panel" : "Perbesar panel");
+  }
+
+  const { entityName, cycleOptionsHtml, periodOptionsHtml } = renderContextPickersInnerHtml(state);
+  if (scopeLabel) {
+    scopeLabel.textContent = entityName;
+    scopeLabel.setAttribute("title", entityName);
+  }
+  if (cycleSel) {
+    cycleSel.innerHTML = cycleOptionsHtml;
+  }
+  if (periodSel) {
+    periodSel.innerHTML = periodOptionsHtml;
   }
 
   const approvalSlot = document.getElementById("assistant-approval-slot");
@@ -443,21 +509,28 @@ export function syncAssistantDockDom(
     approvalSlot.innerHTML = renderApprovalStripHtml(state);
   }
 
+  const shouldAutoScroll =
+    options?.forceScrollBottom === true ||
+    (options?.scrollBottom !== false && isNearBottom(msgs));
+
   msgs.innerHTML = renderMessagesInnerHtml(state);
-  if (options?.scrollBottom !== false) {
+  if (shouldAutoScroll) {
     msgs.scrollTop = msgs.scrollHeight;
+  }
+  if (scrollBtn) {
+    scrollBtn.classList.toggle("is-visible", !isNearBottom(msgs));
+  }
+
+  if (qpToggle) {
+    qpToggle.setAttribute("aria-expanded", String(isQpOpen));
+  }
+  if (qpDrawer) {
+    qpDrawer.classList.toggle("is-open", isQpOpen);
+    qpDrawer.setAttribute("aria-hidden", String(!isQpOpen));
   }
 
   input.disabled = isSending;
   sendBtn.disabled = isSending;
-  if (newThreadBtn) {
-    newThreadBtn.disabled = isSending;
-    if (isSending) {
-      newThreadBtn.setAttribute("aria-busy", "true");
-    } else {
-      newThreadBtn.removeAttribute("aria-busy");
-    }
-  }
   sendBtn.textContent = isSending ? "Memproses..." : "Kirim";
   sendBtn.setAttribute("aria-label", isSending ? "Memproses pertanyaan" : "Kirim pertanyaan");
 
@@ -469,19 +542,14 @@ export function syncAssistantDockDom(
     sendBtn.removeAttribute("aria-busy");
   }
 
-  root.querySelectorAll<HTMLButtonElement>(".assistant-chip").forEach((chip) => {
-    chip.disabled = isSending;
+  root.querySelectorAll<HTMLButtonElement>(".fd-qp-btn").forEach((btn) => {
+    btn.disabled = isSending;
     if (isSending) {
-      chip.setAttribute("aria-busy", "true");
+      btn.setAttribute("aria-busy", "true");
     } else {
-      chip.removeAttribute("aria-busy");
+      btn.removeAttribute("aria-busy");
     }
   });
-
-  hint.textContent = isSending
-    ? "Jawaban sedang diproses. Pengiriman pesan berikutnya dibuka setelah selesai."
-    : "Enter untuk kirim, Shift+Enter baris baru, Escape untuk menutup.";
-  hint.classList.toggle("is-busy", isSending);
 
   return true;
 }
@@ -492,22 +560,50 @@ export function bindAssistantDock(
   handlers: AssistantHandlers,
 ): void {
   const launcher = container.querySelector<HTMLButtonElement>("#assistant-launcher");
+  const expandBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-expand");
   const closeBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-close");
-  const newThreadBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-new-thread");
+  const cycleSel = container.querySelector<HTMLSelectElement>("#assistant-cycle");
+  const periodSel = container.querySelector<HTMLSelectElement>("#assistant-period");
+  const qpToggle = container.querySelector<HTMLButtonElement>("#btn-assistant-qp-toggle");
+  const scrollBtn = container.querySelector<HTMLButtonElement>("#btn-assistant-scroll-bottom");
   const form = container.querySelector<HTMLFormElement>("#assistant-form");
   const input = container.querySelector<HTMLTextAreaElement>("#assistant-input");
+  const msgs = container.querySelector<HTMLElement>("#assistant-messages");
 
   launcher?.addEventListener("click", () => {
     handlers.onToggleAssistant(true);
+  });
+
+  expandBtn?.addEventListener("click", () => {
+    handlers.onToggleAssistantExpand(!state.assistantExpanded);
   });
 
   closeBtn?.addEventListener("click", () => {
     handlers.onToggleAssistant(false);
   });
 
-  newThreadBtn?.addEventListener("click", () => {
-    if (state.assistantSending) return;
-    void handlers.onResetAssistantThread();
+  cycleSel?.addEventListener("change", () => {
+    const cyc = cycleSel.value as Cycle;
+    if (cyc) handlers.onChangeAssistantCycle(cyc);
+  });
+
+  periodSel?.addEventListener("change", () => {
+    const pid = periodSel.value;
+    if (pid) handlers.onChangeAssistantPeriod(pid);
+  });
+
+  qpToggle?.addEventListener("click", () => {
+    handlers.onToggleAssistantQuickPrompts(!state.assistantQuickPromptsOpen);
+  });
+
+  container.querySelectorAll<HTMLButtonElement>(".fd-qp-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (state.assistantSending) return;
+      const prompt = btn.dataset.assistantPrompt?.trim() ?? "";
+      if (!prompt) return;
+      handlers.onToggleAssistantQuickPrompts(false);
+      void handlers.onSendAssistantMessage(prompt);
+    });
   });
 
   const submitCurrent = () => {
@@ -535,15 +631,6 @@ export function bindAssistantDock(
     }
   });
 
-  container.querySelectorAll<HTMLButtonElement>(".assistant-chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      if (state.assistantSending) return;
-      const prompt = chip.dataset.assistantPrompt?.trim() ?? "";
-      if (!prompt) return;
-      void handlers.onSendAssistantMessage(prompt);
-    });
-  });
-
   const approvalSlot = container.querySelector<HTMLElement>("#assistant-approval-slot");
   approvalSlot?.addEventListener("click", (ev) => {
     const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-dock-approval-decision]");
@@ -554,7 +641,6 @@ export function bindAssistantDock(
     void handlers.onDecideApproval(ticketCode, decision, "");
   });
 
-  const msgs = container.querySelector<HTMLElement>("#assistant-messages");
   msgs?.addEventListener("click", (ev) => {
     const toggleBtn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-citation-toggle]");
     if (!toggleBtn) return;
@@ -562,6 +648,27 @@ export function bindAssistantDock(
     if (!msgId) return;
     handlers.onToggleAssistantCitation(msgId);
   });
+
+  msgs?.addEventListener("scroll", () => {
+    if (scrollBtn) {
+      scrollBtn.classList.toggle("is-visible", !isNearBottom(msgs));
+    }
+  });
+
+  scrollBtn?.addEventListener("click", () => {
+    if (!msgs) return;
+    const reduce =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof msgs.scrollTo === "function") {
+      msgs.scrollTo({ top: msgs.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+    } else {
+      msgs.scrollTop = msgs.scrollHeight;
+    }
+    scrollBtn.classList.remove("is-visible");
+  });
+
   if (msgs) {
     msgs.scrollTop = msgs.scrollHeight;
   }

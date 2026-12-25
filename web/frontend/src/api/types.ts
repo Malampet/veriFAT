@@ -1780,7 +1780,6 @@ export interface AssistantChatRequest {
   entity_id: string;
   cycle: Cycle;
   period_id: string;
-  reset_thread?: boolean;
 }
 
 export interface AssistantChatResponse {
@@ -1797,11 +1796,6 @@ export interface AssistantChatResponse {
   blocked: boolean;
   security_category: string | null;
   memory_turns_count: number;
-}
-
-export interface AssistantResetThreadResponse {
-  reset: boolean;
-  channel: string;
 }
 
 export interface AssistantMessageItem {
@@ -1822,16 +1816,7 @@ export interface AssistantMessageItem {
   security_category?: string | null;
 }
 
-export type AssistantThreadEntry =
-  | ({ kind: "message" } & AssistantMessageItem)
-  | {
-      kind: "context_switch";
-      id: string;
-      entity_name: string;
-      entity_id: string;
-      period_label: string;
-      timestamp: string;
-    };
+export type AssistantThreadEntry = { kind: "message" } & AssistantMessageItem;
 
 export interface AnomalyInvestigationRequest {
   company_id: string;

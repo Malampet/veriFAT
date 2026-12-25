@@ -17,7 +17,7 @@
 | :--- | :--- | :--- |
 | **`agent-orchestra`** | Otomatis menjadi nahkoda percakapan WhatsApp (`/api/v1/bot/whatsapp/*`): klasifikasi maksud 2 lapis, memori 3 sampai 5 giliran per `(user_id, company_id)`, keamanan OWASP, kendali terpandu sumber data/tutup buku, dan keluaran seragam antar-pengguna. | `verifat-orchestra-router`, `verifat-output-standardizer`, `verifat-session-memory-guard`, `verifat-consistency-eval`, `llm-security`, `chief-of-staff` |
 | **`agent-finance`** | Memeriksa angka, RBAC per unit/perusahaan, PII (*fail-closed*), isolasi proses & pengingat per `entity_id`, cek kesehatan data, eliminasi grup, dan Gerbang Promosi. | `finance-supervisor-core`, `group-consolidation-core`, `verifat-continuous-learning`, `verifat-strategic-compact` |
-| **`verifat-bot Core` / `fpa-reporting-agent`** | Menjalankan analitik `Decimal`, Kartu Ringkasan Konteks Web, Laporan Resmi 6 bab terkunci permanen, 5 aturan pengingat AP/AR/Kas/Lonjakan, dan audit angka terhadap JSON sumber. | `fpa-analytical-forecasting-core`, `fpa-reporting-core`, `verifat-iterative-retrieval`, `humanizer-indonesia` |
+| **`verifat-bot Core` / `fpa-reporting-agent`** | Menjalankan analitik `Decimal`, asisten web `Fiannce`, Laporan Resmi 6 bab terkunci permanen, 5 aturan pengingat AP/AR/Kas/Lonjakan, dan audit angka terhadap JSON sumber. | `fpa-analytical-forecasting-core`, `fpa-reporting-core`, `verifat-iterative-retrieval`, `humanizer-indonesia` |
 | ***Ephemeral Worker* (per `entity_id`)** | Pekerja terisolasi sekali pakai per unit bisnis saat memproses multi-entitas agar parameter sektor, profil pendorong, dan data buku besar tidak bercampur lintas entitas. | Mengikuti *skill* yang didelegasikan `agent-finance` secara asiklik (DAG) |
 
 ### B. Tim Pengembang (Di Luar *Runtime*)
@@ -52,7 +52,7 @@
 
 ### Delapan Mode Kerja Resmi FAT (Asiklik DAG)
 1. `MONTHLY_FPA_REPORTING`: Laporan Resmi Web 6 bab terkunci permanen (cetak PDF A4 & ekspor Excel `.xlsx` 6 lembar).
-2. `MONTHLY_FPA_ANALYST`: Ruang Analis Web (Tutup Buku 4 tahap, Kartu Konteks, 4 Kurasi Temuan, *Drill-Down* `Rp 0`, *What-If*).
+2. `MONTHLY_FPA_ANALYST`: Ruang Analis Web (`Kertas Kerja 5 FAT` 6 sub-tab inti dan `Tren Perubahan` Opsi 3, Tutup Buku 4 tahap, 4 Kurasi Temuan, *Drill-Down* `Rp 0`), serta `Simulasi What-If` di `Anggaran & Prakiraan`.
 3. `GROUP_CONSOLIDATION`: Konsolidasi Grup Multi-Unit dan eliminasi antarunit.
 4. `CASH_AND_TREASURY_ALERT`: Audit likuiditas, batas kas 14 hari, rekonsiliasi bank, dan pengingat AP/AR.
 5. `SPEND_AND_AP_REVIEW`: Evaluasi lonjakan biaya (>5%) dan tagihan jatuh tempo.

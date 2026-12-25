@@ -136,7 +136,7 @@ function renderEntityNotesCardHtml(state: AppState): string {
             <h2 id="entity-notes-title">Catatan Konteks Unit (Lapis 2)</h2>
             <span class="badge tabular">${notes.length} catatan</span>
           </div>
-          <p class="subline">Catatan operasional dan kejadian khusus untuk memperkaya jawaban Asisten veriFAT dan Penelusuran Anomali.</p>
+          <p class="subline">Catatan operasional dan kejadian khusus untuk memperkaya konteks analisis Fiannce.</p>
         </div>
         <button
           type="button"

@@ -340,13 +340,15 @@ export interface AppState {
   entityNotesError: string | null;
   entityNoteEditingId: string | null;
 
-  // Kotak obrolan produksi Obsidian Dock
+  // Kotak obrolan produksi Fiannce
   assistantOpen: boolean;
   assistantClosing: boolean;
+  assistantExpanded: boolean;
+  assistantQuickPromptsOpen: boolean;
   assistantSending: boolean;
-  assistantStepIndex: number;
+  assistantCycle: Cycle;
+  assistantPeriod: string;
   assistantThread: AssistantThreadEntry[];
-  assistantLastContextKey: string | null;
   assistantExpandedCitationMsgId: string | null;
   assistantError: string | null;
 
@@ -557,10 +559,12 @@ export function createInitialState(): AppState {
 
     assistantOpen: false,
     assistantClosing: false,
+    assistantExpanded: false,
+    assistantQuickPromptsOpen: false,
     assistantSending: false,
-    assistantStepIndex: 0,
+    assistantCycle: "monthly",
+    assistantPeriod: "2026-12",
     assistantThread: [],
-    assistantLastContextKey: null,
     assistantExpandedCitationMsgId: null,
     assistantError: null,
 
